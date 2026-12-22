@@ -1,0 +1,5 @@
+{
+  "mcpServers": {
+    "skitter": { "command": "node", "args": ["src/mcp.ts"] }
+  }
+}

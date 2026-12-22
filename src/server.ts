@@ -1,0 +1,198 @@
+import fs from 'node:fs'
+import http from 'node:http'
+import os from 'node:os'
+import path from 'node:path'
+import * as agent from './agent.ts'
+import * as chat from './chat.ts'
+import { PRESETS } from './design.ts'
+import { MIME } from './files.ts'
+import { closeBrowser } from './shot.ts'
+import { agentOf, Oops, Store } from './store.ts'
+import type { Item, Op } from './types.ts'
+
+const ROOT = path.join(import.meta.dirname, '..')
+// Run from a copy of the code, work stays in it. Installed with npm, it goes to the home folder.
+const INSTALLED = import.meta.filename.endsWith('.js')
+const DIST = path.join(ROOT, 'dist')
+const PORT = Number(process.env.SKITTER_PORT ?? 4747)
+const BASE = `http://localhost:${PORT}`
+const store = new Store(process.env.SKITTER_DIR ?? (INSTALLED ? path.join(os.homedir(), 'Skitter') : path.join(ROOT, 'projects')))
+const FRAME_JS = fs.readFileSync(path.join(import.meta.dirname, 'frame.js'), 'utf8')
+const FRAME_CSS = fs.readFileSync(path.join(import.meta.dirname, 'frame.css'), 'utf8')
+const CDN = 'https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://esm.sh'
+
+// Frames run agent-written code, so they get their own empty origin and almost no network.
+const FRAME_CSP = `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' ${CDN}; style-src 'unsafe-inline' https:; font-src https: data:; img-src https: data: blob:; media-src https: data: blob:; connect-src ${CDN}; worker-src blob:`
+/** What to type to connect an agent to this copy of Skitter. */
+const MCP = INSTALLED ? ['npx', '-y', 'skitter-canvas', 'mcp'] : ['node', path.join(import.meta.dirname, 'mcp.ts')]
+const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/
+
+/** Only pages from this app may call it. The custom header stops plain cross-site forms. */
+function allowed(req: http.IncomingMessage) {
+  const host = req.headers.host ?? ''
+  if (!LOCAL.test(host)) return false
+  if (req.method === 'GET') return true
+  const { origin } = req.headers
+  return req.headers['x-skitter'] === '1' && (!origin || origin === `http://${host}` || (LOCAL.test(origin.replace(/^http:\/\//, '')) && process.env.SKITTER_DEV === '1'))
+}
+
+async function body(req: http.IncomingMessage, limit: number) {
+  const parts: Buffer[] = []
+  let size = 0
+  for await (const p of req) {
+    size += p.length
+    if (size > limit) throw new Oops(`Too large. The limit is ${Math.round(limit / 1e6)} MB.`)
+    parts.push(p)
+  }
+  return Buffer.concat(parts)
+}
+
+const server = http.createServer(async (req, res) => {
+  const json = (data: unknown, code = 200) => {
+    res.writeHead(code, { 'content-type': 'application/json', 'cache-control': 'no-store' })
+    res.end(JSON.stringify(data))
+  }
+  if (!allowed(req)) return json({ error: 'forbidden' }, 403)
+  try {
+    const url = new URL(req.url!, BASE)
+    const [root, a, b, c] = url.pathname.split('/').slice(1).map(decodeURIComponent)
+    const q = url.searchParams
+
+    if (root === 'frame') {
+      const board = store.get(a, b)
+      const html = board.snap.html[c]
+      if (html === undefined) return json({ error: 'not found' }, 404)
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': FRAME_CSP, 'cache-control': 'no-store' })
+      const design = store.design(a).replace(/<\/style/gi, '')
+      // design.css goes first so its @import lines are valid.
+      return res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${design}</style><style>@layer base{${FRAME_CSS}}</style><script>${FRAME_JS}</script></head><body>${html}</body></html>`)
+    }
+    if (root === 'files') return file(path.join(store.assets(a), path.basename(b)), req, res, true)
+    if (root !== 'api') {
+      const f = path.join(DIST, path.normalize(url.pathname))
+      const ok = f.startsWith(DIST + path.sep) && fs.existsSync(f) && fs.statSync(f).isFile()
+      return file(ok ? f : path.join(DIST, 'index.html'), req, res)
+    }
+
+    if (req.method === 'GET') {
+      if (a === 'health') return json({ skitter: 2, pid: process.pid })
+      if (a === 'tree') return json({ tree: store.tree(), chat: chat.available(), presets: PRESETS, mcp: MCP, dir: store.dir })
+      if (a === 'search') return json({ found: store.search(q.get('q') ?? '') })
+      if (a === 'events') {
+        const board = store.get(q.get('project')!, q.get('canvas')!)
+        res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' })
+        const push = (p: unknown) => void res.write(`data: ${JSON.stringify(p)}\n\n`)
+        push({ state: board.state(), by: 'user', touched: [] })
+        board.listeners.add(push)
+        const beat = setInterval(() => res.write(':\n\n'), 20_000)
+        res.on('close', () => (clearInterval(beat), board.listeners.delete(push)))
+        return
+      }
+      return json({ error: 'not found' }, 404)
+    }
+
+    if (a === 'upload') {
+      const board = store.get(q.get('project')!, q.get('canvas')!)
+      const data = await body(req, 200e6)
+      const n = (k: string) => (q.has(k) ? Number(q.get(k)) : undefined)
+      return json({ ids: board.apply([await agent.fileOp(board, q.get('name') || 'file', data, { x: n('x'), y: n('y'), w: n('w'), h: n('h'), free: true })], 'user') })
+    }
+
+    let d: any
+    try {
+      d = JSON.parse((await body(req, 20e6)).toString() || '{}')
+    } catch (e) {
+      throw e instanceof Oops ? e : new Oops('bad JSON')
+    }
+
+    if (a === 'agent') return await agentOf.run(String(req.headers['x-agent'] ?? 'someone').slice(0, 60), async () => {
+      if (b === 'list') return json({ text: store.names().map((t) => `${t.project}/\n${t.canvases.map((x) => `  ${x}`).join('\n')}`).join('\n') || 'No projects yet. write to "project/canvas" to create one.' })
+      const [p, name, extra] = String(d.canvas ?? '').split('/')
+      if (!name || extra) throw new Oops('canvas must be "project/canvas"')
+      const board = store.get(p, name, b === 'write' || b === 'edit' || b === 'diagram')
+      if (b === 'read') return json({ text: await agent.read(board, d.ids) })
+      if (b === 'write') return json({ text: await agent.write(board, d.items ?? [], d.arrows, d.localFiles === true) })
+      if (b === 'diagram') return json({ text: await agent.diagram(board, String(d.text ?? ''), d) })
+      if (b === 'edit') return json({ text: await agent.edit(board, d.changes, d.arrows, d.arrange, d.design, { remember: d.remember, forget: d.forget }) })
+      if (b === 'see') return json(await agent.see(board, d.ids, BASE))
+      if (b === 'changes') {
+        const gone = new AbortController()
+        res.on('close', () => gone.abort())
+        await board.wait(Math.min(55, Number(d.wait) || 0), gone.signal)
+        return gone.signal.aborted ? undefined : json({ text: board.news() || 'No changes.' })
+      }
+      return json({ error: 'not found' }, 404)
+    })
+
+    if (a === 'rename') return store.rename(d.project, d.canvas, d.to), json({ ok: true })
+    if (a === 'restore') return store.restore(String(d.token), d.project, d.canvas), json({ ok: true })
+    const board = store.get(d.project, d.canvas, a === 'create')
+    switch (a) {
+      case 'create': return json({ ok: true })
+      case 'trash': return json({ token: store.trash(d.project, d.whole ? undefined : d.canvas) })
+      case 'ops': return json({ ids: board.apply(d.ops as Op[], 'user') })
+      case 'undo': board.undo(); return json({ ok: true })
+      case 'redo': board.redo(); return json({ ok: true })
+      case 'link': return json({ ids: await agent.addLink(board, String(d.url), d.at as Partial<Item>) })
+      case 'source': return json({ html: board.snap.html[d.id] ?? null })
+      case 'measure': board.measure(d.id, d.h, d.w); return json({ ok: true })
+      case 'problem':
+        if (d.text) board.problems.set(d.id, String(d.text).slice(0, 300))
+        else board.problems.delete(d.id)
+        return json({ ok: true })
+      case 'chat': return json({ chat: chat.ask(board, d, PORT) })
+      case 'chat-undo': chat.takeBack(board); return json({ ok: true })
+      case 'notes': store.setNotes(d.project, String(d.text ?? '')); return json({ ok: true })
+      case 'chat-stop': chat.stop(board, d.chat); return json({ ok: true })
+      case 'chat-delete':
+        chat.stop(board, d.chat)
+        board.side.chats = board.side.chats.filter((x) => x.id !== d.chat)
+        board.saveSide()
+        board.push('user', [])
+        return json({ ok: true })
+    }
+    json({ error: 'not found' }, 404)
+  } catch (e) {
+    if (!(e instanceof Oops)) console.error(e)
+    if (!res.headersSent) json({ error: (e as Error).message }, e instanceof Oops ? 400 : 500)
+    else res.end()
+  }
+})
+
+function file(f: string, req: http.IncomingMessage, res: http.ServerResponse, users = false) {
+  if (!fs.existsSync(f) || !fs.statSync(f).isFile()) {
+    res.writeHead(users ? 404 : 503, { 'content-type': 'text/plain' })
+    return void res.end(users ? 'Not found' : 'The app is not built yet. Run: npm run build')
+  }
+  const ext = path.extname(f).toLowerCase()
+  const { size } = fs.statSync(f)
+  const head: http.OutgoingHttpHeaders = { 'content-type': MIME[ext] ?? 'application/octet-stream', 'accept-ranges': 'bytes', 'x-content-type-options': 'nosniff' }
+  // Uploaded SVG or HTML must not run as part of the app.
+  if (users) head['content-security-policy'] = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:"
+  else {
+    head['access-control-allow-origin'] = '*' // the sandboxed document viewer loads its own script
+    head['cache-control'] = f.includes(`${path.sep}assets${path.sep}`) ? 'max-age=31536000, immutable' : 'no-store'
+  }
+  const m = req.headers.range?.match(/^bytes=(\d*)-(\d*)$/)
+  if (m && (m[1] || m[2])) {
+    const start = m[1] ? +m[1] : Math.max(0, size - +m[2])
+    const end = m[1] && m[2] ? Math.min(+m[2], size - 1) : size - 1
+    if (start > end) return void res.writeHead(416, { 'content-range': `bytes */${size}` }).end()
+    res.writeHead(206, { ...head, 'content-range': `bytes ${start}-${end}/${size}`, 'content-length': end - start + 1 })
+    return void fs.createReadStream(f, { start, end }).pipe(res)
+  }
+  res.writeHead(200, { ...head, 'content-length': size })
+  fs.createReadStream(f).pipe(res)
+}
+
+server.on('error', (e: NodeJS.ErrnoException) => {
+  console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} is busy. Is Skitter already running? ${BASE}` : e.message)
+  process.exit(1)
+})
+server.listen(PORT, '127.0.0.1', () => console.log(`Skitter is at ${BASE}`))
+for (const s of ['SIGINT', 'SIGTERM'] as const)
+  process.on(s, async () => {
+    chat.stopAll()
+    await closeBrowser()
+    process.exit(0)
+  })

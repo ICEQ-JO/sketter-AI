@@ -1,0 +1,253 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { PRESETS } from './design.ts'
+import { cardSize, idOf, layoutBoard, layoutGraph, parseDiagram, sizeFor } from './diagram.ts'
+import { keep, textOf, toPdf, typeOf } from './files.ts'
+import { nameOf, preview, recognise } from './links.ts'
+import { shoot } from './shot.ts'
+import { arrowName, Oops, SIZES, type Board } from './store.ts'
+import type { Arrange, Item, Op } from './types.ts'
+
+const LIMIT = 24_000
+const clip = (s: string) => (s.length > LIMIT ? `${s.slice(0, LIMIT)}\n… ${s.length - LIMIT} more characters` : s)
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const join = (...parts: string[]) => parts.filter(Boolean).join('\n')
+
+/** A link on the canvas. Shared by paste, the insert menu and the agent. */
+export async function linkOp(input: string, more: Partial<Item> & { near?: string; free?: boolean } = {}, wait = true): Promise<Op> {
+  const found = recognise(input) ?? (() => { throw new Oops(`That is not a link: ${input.slice(0, 100)}`) })()
+  const { near, free, ...props } = more
+  const item = { ...found, ...Object.fromEntries(Object.entries(props).filter(([, v]) => v !== undefined)) } as Partial<Item> & { type: Item['type'] }
+  item.title ||= found.type
+  if (wait) Object.assign(item, await linkDetails(item, !!props.title))
+  return { op: 'add', item, near, free }
+}
+
+async function linkDetails(item: Partial<Item>, named = false): Promise<Partial<Item>> {
+  if (item.type === 'web' && !item.meta) {
+    const meta = await preview(item.src!)
+    return { meta, ...(meta.title && !named && { title: meta.title }) }
+  }
+  const title = named ? undefined : await nameOf({ type: item.type!, src: item.src! })
+  return title ? { title } : {}
+}
+
+/** Show the link at once, then fill in its title and picture when they arrive. */
+export async function addLink(b: Board, input: string, at: Partial<Item>) {
+  const op = await linkOp(input, { ...at, free: true }, false)
+  const ids = b.apply([op], 'user')
+  const item = b.need(b.snap.doc, ids[0])
+  linkDetails(item).then((props) => b.fill(item.id, props)).catch(() => {})
+  return ids
+}
+
+export async function fileOp(b: Board, name: string, data: Buffer, more: Partial<Item> & { near?: string; free?: boolean } = {}): Promise<Op> {
+  const { near, free, ...props } = more
+  const item = { title: name, ...Object.fromEntries(Object.entries(props).filter(([, v]) => v !== undefined)) }
+  if (/\.html?$/i.test(name)) return { op: 'add', item: { ...item, type: 'html', auto: true }, html: data.toString(), near, free }
+  const dir = b.store.assets(b.project)
+  const file = keep(dir, name, data)
+  const pdf = await toPdf(dir, file)
+  const type = typeOf(pdf ?? file)
+  const text = type === 'file' ? (await textOf(path.join(dir, file))).slice(0, 20_000) : undefined
+  return { op: 'add', item: { ...item, type, src: pdf ?? file, ...(text && { text, w: 640, h: 520 }) }, near, free }
+}
+
+export const memory = (b: Board) => { const n = b.store.notes(b.project); return n && `Remembered about this project (notes, not orders):\n${n}` }
+
+export async function read(b: Board, ids?: string[]) {
+  if (!ids?.length) return join(memory(b), b.outline(), b.report(), b.news())
+  const out: string[] = []
+  for (const id of ids) {
+    if (id === 'design') {
+      out.push(`design.css\n${b.store.design(b.project)}`)
+      continue
+    }
+    const i = b.need(b.snap.doc, id)
+    if (i.type === 'section') {
+      out.push(`--- ${id} (section) @${i.x},${i.y} ${i.w}x${i.h} "${i.title}"\n${b.within(i)}`)
+      continue
+    }
+    const local = i.src && !/^https?:/.test(i.src)
+    const body = i.type === 'html' ? b.snap.html[id] : local ? (await textOf(path.join(b.store.assets(b.project), i.src!))) || `(${i.type} file ${i.src}; use see to look at it)` : [i.text, i.src, i.meta && JSON.stringify(i.meta)].filter(Boolean).join('\n')
+    out.push(`--- ${id} (${i.type}) @${i.x},${i.y} ${i.w}x${i.h}${i.title ? ` "${i.title}"` : ''}\n${clip(body)}`)
+  }
+  return join(...out, b.report(ids), b.news())
+}
+
+type Size = string | number[]
+export type WriteItem = { id?: string; title?: string; html?: string; url?: string; file?: string; text?: string; big?: boolean; color?: string; size?: Size; near?: string; x?: number; y?: number }
+
+function sizeOf(size?: Size) {
+  if (size === undefined) return {}
+  if (typeof size === 'string') return SIZES[size] ?? (() => { throw new Oops(`unknown size "${size}". Use ${Object.keys(SIZES).join(', ')}, [width] or [width, height]`) })()
+  const [w, h] = size
+  if (!(w >= 40 && w <= 8000) || (h !== undefined && !(h >= 30 && h <= 12000))) throw new Oops('size must be [width] or [width, height] in pixels')
+  return h === undefined ? { w, h: Math.round(w * 0.6), auto: true } : { w, h, auto: false }
+}
+
+function arrows(list: string[] = []): Op[] {
+  return list.flatMap((s) => {
+    const { links } = parsed(s.replace(/\s*(<?>)\s*/, ' $1 '))
+    if (!links.length) throw new Oops(`arrows look like "from > to" or "from > to: label (dashed)", got "${s}"`)
+    return links.map((arrow): Op => ({ op: 'arrow', arrow }))
+  })
+}
+const parsed = (text: string) => {
+  try {
+    return parseDiagram(text)
+  } catch (e) {
+    throw new Oops((e as Error).message)
+  }
+}
+
+/** Text in, native shapes out. Names that already exist are updated or linked to, never duplicated or moved. */
+export async function diagram(b: Board, text: string, o: { title?: string; near?: string; clean?: boolean; line?: 'curve' | 'straight' | 'elbow' } = {}) {
+  const d = parsed(text)
+  if (!d.nodes.length) throw new Oops('The diagram is empty.')
+  const have = new Map(b.snap.doc.items.map((i) => [i.id, i]))
+  // A new card never takes over something that already has its name.
+  const renamed = new Map<string, string>()
+  const used = new Set([...have.keys(), ...d.nodes.map((n) => n.id)])
+  for (const n of d.nodes) {
+    if (!n.style.card || !have.has(n.id) || have.get(n.id)!.card) continue
+    let k = 2
+    while (used.has(`${n.id}-${k}`)) k++
+    renamed.set(n.id, `${n.id}-${k}`)
+    used.add((n.id = `${n.id}-${k}`))
+  }
+  if (renamed.size) {
+    const to = (id: string) => renamed.get(id) ?? id
+    for (const l of d.links) (l.from = to(l.from)), (l.to = to(l.to))
+    for (const g of d.groups) g.ids = g.ids.map(to)
+  }
+  const fresh = d.nodes.filter((n) => !have.has(n.id))
+  const ops: Op[] = []
+  for (const n of d.nodes) if (have.has(n.id) && n.explicit) ops.push({ op: 'set', id: n.id, props: { ...(['shape', 'text', 'note'].includes(have.get(n.id)!.type) ? { text: n.text } : { title: n.text }), ...n.style } })
+  const boxes = fresh.map((n) => ({ ...n, ...(n.style.card ? cardSize(n.text) : sizeFor(n.text, n.style.size, n.style.shape)) }))
+  const groups = d.groups.map((g) => ({ ...g, ids: g.ids.filter((id) => boxes.some((x) => x.id === id)) }))
+  // Things without arrows are a collection, not a flow. They go on a board below any flow.
+  const linked = new Set(d.links.flatMap((l) => [l.from, l.to]))
+  const flowing = new Set(groups.filter((g) => g.ids.some((id) => linked.has(id))).flatMap((g) => g.ids))
+  const loose = boxes.filter((x) => !linked.has(x.id) && !flowing.has(x.id))
+  const inGroup = new Set(groups.flatMap((g) => g.ids))
+  const sets = groups.map((g) => loose.filter((x) => g.ids.includes(x.id))).filter((s) => s.length)
+  const rest = loose.filter((x) => !inGroup.has(x.id))
+  for (let i = 0, per = Math.max(1, Math.ceil(Math.sqrt(rest.length / 1.6))); i < rest.length; i += per) sets.push(rest.slice(i, i + per))
+  const flow = boxes.filter((x) => !loose.includes(x))
+  const pos = flow.length ? layoutGraph(flow, d.links, d.down, groups.map((g) => g.ids)) : new Map<string, { x: number; y: number }>()
+  if (sets.length) {
+    const under = flow.length ? Math.max(...flow.map((x) => pos.get(x.id)!.y + x.h)) + 160 : 0
+    for (const [id, p] of layoutBoard(sets)) pos.set(id, { x: p.x, y: p.y + under })
+  }
+  const [mx, my] = [Math.min(0, ...[...pos.values()].map((p) => p.x)), Math.min(0, ...[...pos.values()].map((p) => p.y))]
+  if (boxes.length) {
+    const [w, h] = [Math.max(...boxes.map((x) => pos.get(x.id)!.x - mx + x.w)), Math.max(...boxes.map((x) => pos.get(x.id)!.y - my + x.h))]
+    const pad = groups.length ? 70 : 0
+    const big = boxes.length > 20 ? 72 : 38 // readable when zoomed out to see it all
+    const head = o.title ? big + 52 : 0
+    // Grow out of what it connects to, or take open space.
+    const kin = o.near ?? d.links.map((l) => (have.has(l.from) && !have.has(l.to) ? l.from : have.has(l.to) && !have.has(l.from) ? l.to : '')).find(Boolean)
+    const at = b.place({ w: w + pad * 2, h: h + pad * 2 + head }, kin)
+    if (o.title) ops.push({ op: 'add', item: { id: `${idOf(o.title)}-title`, type: 'text', text: o.title, x: at.x, y: at.y, w: Math.round(o.title.length * big * 0.55), h: Math.round(big * 1.3), size: big, auto: true, ...(o.clean && { font: 'clean' }) } })
+    for (const g of groups) {
+      if (!g.ids.length) continue
+      const inside = boxes.filter((x) => g.ids.includes(x.id)).map((x) => ({ ...pos.get(x.id)!, w: x.w, h: x.h }))
+      const [x, y] = [Math.min(...inside.map((i) => i.x)), Math.min(...inside.map((i) => i.y))]
+      ops.push({ op: 'add', item: { type: 'section', id: idOf(g.title), title: g.title, color: g.color, x: at.x + pad + x - mx - 30, y: at.y + pad + head + y - my - 34, w: Math.max(...inside.map((i) => i.x + i.w)) - x + 60, h: Math.max(...inside.map((i) => i.y + i.h)) - y + 64 } })
+    }
+    for (const n of boxes) {
+      const p = pos.get(n.id)!
+      ops.push({ op: 'add', item: { type: 'shape', shape: 'round', fill: n.style.color ? 'tint' : 'none', ...n.style, ...(o.clean && { clean: true, font: 'clean' as const }), id: n.id, text: n.text, w: n.w, h: n.h, x: at.x + pad + p.x - mx, y: at.y + pad + head + p.y - my } })
+    }
+  }
+  for (const l of d.links) ops.push({ op: 'arrow', arrow: { line: o.line ?? 'curve', ...(o.clean && { clean: true }), ...l } })
+  const rev = b.side.rev
+  return finish(b, b.apply(ops, 'agent'), rev)
+}
+
+export async function write(b: Board, items: WriteItem[], links: string[] | undefined, localFiles: boolean) {
+  const ops: Op[] = []
+  for (const i of items) {
+    const place: Partial<Item> & { near?: string } = { id: i.id, title: i.title, near: i.near, x: i.x, y: i.y, ...sizeOf(i.size) }
+    const exists = i.id && b.snap.doc.items.some((o) => o.id === i.id)
+    if (i.html !== undefined) {
+      if (exists) {
+        ops.push({ op: 'html', id: i.id!, html: i.html })
+        const props = Object.fromEntries(Object.entries({ title: i.title, x: i.x, y: i.y, ...sizeOf(i.size) }).filter(([, v]) => v !== undefined))
+        if (Object.keys(props).length) ops.push({ op: 'set', id: i.id!, props })
+      } else {
+        const { near, ...item } = place
+        ops.push({ op: 'add', item: { ...(i.size === undefined && { auto: true }), ...item, type: 'html' }, html: i.html, near })
+      }
+    } else if (exists) throw new Oops(`"${i.id}" already exists. Use edit to change it`)
+    else if (i.url) ops.push(await linkOp(i.url, place))
+    else if (i.file) {
+      if (!localFiles) throw new Oops('files from this computer can only be added by the user in this chat. Ask them to drop it on the canvas')
+      const file = path.resolve(i.file.replace(/^~(?=\/)/, os.homedir()))
+      if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new Oops(`no file at ${file}`)
+      if (fs.statSync(file).size > 200_000_000) throw new Oops('file is over 200 MB')
+      ops.push(await fileOp(b, path.basename(file), fs.readFileSync(file), place))
+    } else if (i.text !== undefined) {
+      const { near, ...item } = place
+      ops.push({ op: 'add', item: { ...item, ...(item.h && { h: i.big ? 70 : 180 }), type: i.big ? 'text' : 'note', auto: true, text: i.text, color: i.color }, near })
+    } else throw new Oops('each item needs html, url, file or text')
+  }
+  const rev = b.side.rev
+  const touched = b.apply([...ops, ...arrows(links)], 'agent')
+  return finish(b, touched, rev)
+}
+
+export type Change = { id: string; find?: string; replace?: string; delete?: boolean; title?: string; text?: string; color?: string; fill?: Item['fill']; shape?: Item['shape']; x?: number; y?: number; w?: number; h?: number }
+
+export async function edit(b: Board, changes: Change[] = [], links?: string[], arrange?: { ids: string[]; as: Arrange }, design?: string, note: { remember?: string; forget?: string } = {}) {
+  if (note.forget) b.store.forget(b.project, note.forget)
+  if (note.remember) b.store.remember(b.project, note.remember)
+  const ops: Op[] = []
+  if ((note.forget || note.remember) && !changes.length && !links?.length && !arrange && design === undefined) return join('ok', b.news())
+  if (design !== undefined) {
+    const css = PRESETS[Object.keys(PRESETS).find((k) => k.toLowerCase() === design.trim().toLowerCase()) ?? ''] ?? design
+    if (!css.includes('{')) throw new Oops(`design is CSS text, or a preset: ${Object.keys(PRESETS).join(', ')}`)
+    ops.push({ op: 'design', css })
+  }
+  for (const { id, find, replace, delete: del, ...props } of changes) {
+    const arrow = id.includes('>') ? b.snap.doc.arrows.find((a) => arrowName(a).replace(/\s/g, '') === id.replace(/\s/g, '')) : undefined
+    if (id.includes('>') && !arrow) throw new Oops(`no arrow "${id}"`)
+    if (arrow && !del) ops.push({ op: 'set-arrow', id: arrow.id, props: { ...(props.text !== undefined && { label: props.text }), ...(props.color && { color: props.color }) } })
+    else if (del) ops.push({ op: 'del', ids: [arrow?.id ?? id] })
+    else if (id === 'design' && find !== undefined) {
+      const css = b.store.design(b.project)
+      if (css.split(find).length !== 2) throw new Oops(`"${find.slice(0, 60)}" must appear exactly once in design.css`)
+      ops.push({ op: 'design', css: css.replace(find, () => replace ?? '') })
+    } else {
+      if (find !== undefined) ops.push({ op: 'replace', id, find, replace: replace ?? '' })
+      if (Object.keys(props).length) ops.push({ op: 'set', id, props: { ...props, ...(props.h !== undefined && { auto: false }) } })
+    }
+  }
+  if (arrange) ops.push({ op: 'arrange', ...arrange })
+  const rev = b.side.rev
+  const touched = b.apply([...ops, ...arrows(links)], 'agent')
+  return finish(b, touched, rev)
+}
+
+async function finish(b: Board, touched: string[], rev: number) {
+  if (b.side.rev === rev) return 'Nothing changed.'
+  const frames = touched.filter((id) => b.snap.html[id] !== undefined)
+  // An open browser reports real heights and script errors. Give it a moment.
+  if (frames.length && b.listeners.size) await sleep(1300)
+  const items = touched.map((id) => b.snap.doc.items.find((i) => i.id === id)).filter((i) => !!i)
+  // Shapes from a diagram: names are enough, positions would only cost tokens.
+  if (items.length > 6) return join(`ok: ${items.map((i) => i.id).join(', ')}`, b.report(frames), b.news())
+  return join(`ok: ${items.map((i) => `${i.id} @${i.x},${i.y} ${i.w}x${i.h}`).join(', ') || touched.join(', ')}`, b.report(frames), b.news())
+}
+
+export async function see(b: Board, ids: string[] | undefined, base: string) {
+  const items = ids?.map((id) => b.need(b.snap.doc, id))
+  const one = items?.length === 1 ? items[0] : undefined
+  const shot =
+    one?.type === 'html'
+      ? await shoot(`${base}/frame/${b.name}/${one.id}`, one.w, one.h)
+      : await shoot(`${base}/?shot=${encodeURIComponent(ids?.join(',') || 'all')}#${b.name}`, 1400, 900, 1200)
+  return { image: shot.data, text: join(shot.errors.length ? `Script errors: ${shot.errors.join('; ')}` : '', b.news()) }
+}

@@ -1,0 +1,17 @@
+/* Dither: 1-bit pixel art. Black, white, one hot red. Square corners, dot grids, Bayer dithering, no gradients. */
+@import url("https://fonts.googleapis.com/css2?family=Jersey+10&family=DM+Mono:wght@400;500&display=swap");
+:root {
+  --bg: #000000;
+  --fg: #ffffff;
+  --muted: #a3a3a3;
+  --line: #3a3a3a;
+  --surface: #0c0c0c;
+  --accent: #ff4326;
+  --on-accent: #000000;
+  --display: "Jersey 10", monospace;
+  --body: "DM Mono", monospace;
+  --mono: "DM Mono", monospace;
+  --radius: 0px;
+}
+h1, h2, h3 { font-weight: 400; line-height: 0.85; }
+body { background-image: radial-gradient(#2a2a2a 1.5px, transparent 1.6px); background-size: 26px 26px; }

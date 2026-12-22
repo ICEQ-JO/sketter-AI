@@ -1,0 +1,229 @@
+// Runs inside every HTML frame. Classic script, no imports.
+// Gives agents two ready-made elements, reports size and errors, and lets people edit text in place.
+(() => {
+  const send = (sk, data = {}) => parent !== window && parent.postMessage({ sk, ...data }, '*')
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+  addEventListener('error', (e) => send('error', { message: e.message || `could not load ${e.target?.src || e.target?.href}` }), true)
+  addEventListener('unhandledrejection', (e) => send('error', { message: String(e.reason) }))
+
+  // ---------- <sk-flow> ----------
+  // One path per line: A > *B* >label> C. Stars highlight. dir="down" flows top to bottom.
+  const measure = document.createElement('canvas').getContext('2d')
+  function flow(text, down, font) {
+    const names = [], hot = new Set(), edges = []
+    const name = (raw) => {
+      const n = raw.trim().replace(/^\*(.*)\*$/, '$1')
+      if (n !== raw.trim()) hot.add(n)
+      if (n && !names.includes(n)) names.push(n)
+      return n
+    }
+    for (const line of text.split('\n').filter((l) => l.trim())) {
+      const parts = line.split(/\s*>(?:([^\s>][^>]*)>)?\s+/)
+      let prev = name(parts[0])
+      for (let i = 1; i < parts.length; i += 2) {
+        const next = name(parts[i + 1])
+        if (prev && next) edges.push({ from: prev, to: next, label: parts[i]?.trim() })
+        prev = next
+      }
+    }
+    const seen = new Map()
+    const walk = (n) => {
+      seen.set(n, 1)
+      for (const e of edges) if (e.from === n) seen.get(e.to) === 1 ? (e.back = true) : seen.has(e.to) || walk(e.to)
+      seen.set(n, 2)
+    }
+    names.forEach((n) => seen.has(n) || walk(n))
+    const col = new Map(names.map((n) => [n, 0]))
+    for (let i = 0; i < names.length; i++) for (const e of edges) if (!e.back) col.set(e.to, Math.max(col.get(e.to), col.get(e.from) + 1))
+    const columns = []
+    for (const n of names) (columns[col.get(n)] ??= []).push(n)
+    // Pull each node next to the nodes that feed it.
+    columns.forEach((c, i) => i && c.sort((a, b) => mid(a, columns[i - 1]) - mid(b, columns[i - 1])))
+    function mid(n, prev) {
+      const at = edges.filter((e) => e.to === n && !e.back).map((e) => prev.indexOf(e.from)).filter((x) => x >= 0)
+      return at.length ? at.reduce((a, b) => a + b) / at.length : prev.length / 2
+    }
+    measure.font = `500 17px ${font}`
+    const wide = (s) => measure.measureText(s).width
+    const nw = Math.max(96, ...names.map((n) => wide(n) + 40)), nh = 54
+    const lab = Math.max(0, ...edges.map((e) => (e.label ? wide(e.label) * 0.82 : 0)))
+    const back = edges.some((e) => e.back)
+    const rows = Math.max(...columns.map((c) => c.length))
+    const [gx, gy] = down ? [32, 64] : [Math.max(56, lab * 2 + 26), 28]
+    const across = down ? rows * nw + (rows - 1) * gx : columns.length * nw + (columns.length - 1) * gx
+    const tall = down ? columns.length * nh + (columns.length - 1) * gy : rows * nh + (rows - 1) * gy
+    const W = across + (down && back ? 44 : 0) + 4, H = tall + (!down && back ? 40 : 0) + 4
+    const at = new Map()
+    columns.forEach((c, i) => c.forEach((n, j) => {
+      const r = j + (rows - c.length) / 2
+      at.set(n, down ? { x: 2 + r * (nw + gx), y: 2 + i * (nh + gy) } : { x: 2 + i * (nw + gx), y: 2 + r * (nh + gy) })
+    }))
+    let out = ''
+    for (const e of edges) {
+      const a = at.get(e.from), b = at.get(e.to)
+      let d, lx, ly, anchor = 'middle'
+      if (e.back && down) {
+        d = `M${a.x + nw} ${a.y + nh / 2}H${W - 6}V${b.y + nh / 2}H${b.x + nw + 3}`; lx = W - 12; ly = (a.y + b.y + nh) / 2; anchor = 'end'
+      } else if (e.back) {
+        d = `M${a.x + nw / 2 + 10} ${a.y + nh}V${H - 4}H${b.x + nw / 2 - 10}V${b.y + nh + 3}`; lx = (a.x + b.x + nw) / 2; ly = H - 11
+      } else if (down) {
+        const m = b.y - gy / 2
+        d = `M${a.x + nw / 2} ${a.y + nh}V${m}H${b.x + nw / 2}V${b.y - 3}`; lx = b.x + nw / 2 + 8; ly = m + 20; anchor = 'start'
+      } else {
+        const m = b.x - gx / 2, bent = a.y !== b.y
+        d = `M${a.x + nw} ${a.y + nh / 2}H${m}V${b.y + nh / 2}H${b.x - 3}`; lx = bent ? m + 6 : m; ly = b.y + nh / 2 - 8; anchor = bent ? 'start' : 'middle'
+      }
+      out += `<path class="edge" d="${d}" marker-end="url(#sk-tip)"/>`
+      if (e.label) out += `<text class="label" x="${lx}" y="${ly}" text-anchor="${anchor}">${esc(e.label)}</text>`
+    }
+    for (const n of names) {
+      const p = at.get(n)
+      out += `<g class="node${hot.has(n) ? ' hot' : ''}"><rect x="${p.x}" y="${p.y}" width="${nw}" height="${nh}"/><text x="${p.x + nw / 2}" y="${p.y + nh / 2 + 6}" text-anchor="middle">${esc(n)}</text></g>`
+    }
+    return `<svg viewBox="0 0 ${W} ${H}" style="max-width:${W * 1.7}px" role="img" aria-label="${esc(text.trim())}"><defs><marker id="sk-tip" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z"/></marker></defs>${out}</svg>`
+  }
+
+  // ---------- <sk-chart> ----------
+  // type="bar | line | area | donut". Data: Label: 12, Other: 30*
+  function chart(text, type) {
+    const data = text.split(/[\n,]/).filter((s) => s.trim()).map((s) => {
+      const m = s.match(/^(?:\s*(.*?):)?\s*(-?[\d.]+)\s*(\*)?\s*$/)
+      return m ? { label: m[1] ?? '', value: +m[2], hot: !!m[3] } : { label: s.trim(), value: 0 }
+    })
+    if (!data.length) return ''
+    const label = `role="img" aria-label="${esc(text.trim())}"`
+    if (type === 'donut') {
+      const sum = data.reduce((a, d) => a + Math.max(0, d.value), 0) || 1
+      let turn = 0
+      const arcs = data.map((d, i) => {
+        const part = Math.max(0, d.value) / sum
+        const s = `<circle r="70" cx="100" cy="100" pathLength="100" stroke-dasharray="${Math.max(0, part * 100 - 0.8)} 100" stroke-dashoffset="${-turn * 100}" class="arc${d.hot ? ' hot' : ''}" style="--i:${data.length > 1 ? i / (data.length - 1) : 0}"><title>${esc(d.label)}: ${d.value}</title></circle>`
+        turn += part
+        return s
+      })
+      return `<div class="donut"><svg viewBox="0 0 200 200" ${label}><g transform="rotate(-90 100 100)">${arcs.join('')}</g></svg><ul>${data.map((d, i) => `<li class="${d.hot ? 'hot' : ''}" style="--i:${data.length > 1 ? i / (data.length - 1) : 0}">${esc(d.label)} <b>${d.value}</b></li>`).join('')}</ul></div>`
+    }
+    const W = 800, H = 340, top = 34, foot = 34
+    const max = Math.max(0, ...data.map((d) => d.value)), min = Math.min(0, ...data.map((d) => d.value))
+    const y = (v) => top + (1 - (v - min) / (max - min || 1)) * (H - top - foot)
+    const step = W / data.length, bw = Math.min(120, step * 0.72)
+    const cx = (i) => step * (i + 0.5)
+    const every = Math.ceil((Math.max(...data.map((d) => d.label.length)) * 9 + 14) / step)
+    const pts = data.map((d, i) => `${cx(i)},${y(d.value)}`).join(' ')
+    let out = `<path class="axis" d="M0 ${y(0)}H${W}"/>`
+    if (type === 'area') out += `<polygon class="area" points="${cx(0)},${y(0)} ${pts} ${cx(data.length - 1)},${y(0)}"/>`
+    if (type !== 'bar') out += `<polyline points="${pts}"/>`
+    data.forEach((d, i) => {
+      const a = Math.min(y(d.value), y(0))
+      out += `<g class="mark${d.hot ? ' hot' : ''}"><title>${esc(d.label)}: ${d.value}</title>`
+      out += type === 'bar' ? `<rect x="${cx(i) - bw / 2}" y="${a}" width="${bw}" height="${Math.abs(y(d.value) - y(0))}"/>` : `<circle cx="${cx(i)}" cy="${y(d.value)}" r="5"/>`
+      if (d.hot || data.length <= 8) out += `<text class="value" x="${cx(i)}" y="${a - 11}">${d.value}</text>`
+      if (i % every === 0) out += `<text x="${cx(i)}" y="${H - 8}">${esc(d.label)}</text>`
+      out += '</g>'
+    })
+    return `<svg viewBox="0 0 ${W} ${H}" ${label}>${out}</svg>`
+  }
+
+  class Drawn extends HTMLElement {
+    connectedCallback() {
+      // The text inside may not be parsed yet when the tag opens.
+      const run = () => {
+        this.source ??= this.textContent
+        this.innerHTML = this.draw(this.source)
+      }
+      document.readyState === 'loading' ? addEventListener('DOMContentLoaded', run, { once: true }) : run()
+      document.fonts.ready.then(() => this.source !== undefined && run())
+    }
+  }
+  customElements.define('sk-flow', class extends Drawn {
+    draw(t) { return flow(t, this.getAttribute('dir') === 'down', getComputedStyle(this).fontFamily) }
+  })
+  customElements.define('sk-chart', class extends Drawn {
+    draw(t) { return chart(t, this.getAttribute('type') ?? 'bar') }
+  })
+
+  // ---------- size ----------
+  const size = () => {
+    const b = document.body
+    if (!b) return
+    const s = getComputedStyle(b)
+    const h = Math.max(...[...b.children].filter((c) => !/^(SCRIPT|STYLE|LINK)$/.test(c.tagName) && getComputedStyle(c).position !== 'fixed').map((c) => c.getBoundingClientRect().bottom + scrollY + (parseFloat(getComputedStyle(c).marginBottom) || 0)), 0) + (parseFloat(s.paddingBottom) || 0)
+    send('size', { h: Math.ceil(h), over: Math.max(0, Math.ceil(b.scrollHeight - innerHeight)), wide: Math.max(0, document.documentElement.scrollWidth - innerWidth) })
+  }
+  addEventListener('load', () => {
+    size()
+    new ResizeObserver(size).observe(document.body)
+    document.fonts.ready.then(() => (size(), setTimeout(() => send('ready'), 50)))
+  })
+
+  // ---------- editing text and picking elements ----------
+  let editing = false, live = null, before = []
+  const texts = (root) => {
+    const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, (n) => (n.parentElement.closest('script, style, sk-flow, sk-chart') || !n.data.trim() ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT))
+    const out = []
+    while (w.nextNode()) out.push(w.currentNode)
+    return out
+  }
+  const name = (el) => el.tagName.toLowerCase() + (el.id ? `#${el.id}` : el.classList.length ? `.${[...el.classList].filter((c) => !c.startsWith('sk-')).join('.')}`.replace(/\.$/, '') : '')
+  const mark = (el, cls) => {
+    document.querySelectorAll(`.${cls}`).forEach((x) => x.classList.remove(cls))
+    el?.classList.add(cls)
+  }
+  const commit = () => {
+    if (!live) return
+    const el = live
+    live = null
+    el.removeAttribute('contenteditable')
+    const now = texts(el)
+    before.forEach((b, i) => {
+      if (now.length === before.length && now[i].data !== b.data) send('text', { find: b.data, replace: now[i].data, nth: b.nth })
+      else if (now.length < before.length && i === 0) send('text', { find: b.data, replace: el.textContent, nth: b.nth })
+    })
+  }
+  addEventListener('message', (e) => {
+    if (e.source !== parent) return
+    if (e.data?.sk === 'at') {
+      // Which element is here? Asked when the user pins a mark.
+      const hit = document.elementFromPoint(e.data.x, e.data.y)
+      const el = hit?.closest('sk-flow, sk-chart') ?? hit?.closest('svg') ?? hit
+      if (!el || el === document.body || el === document.documentElement) return send('at', { n: e.data.n })
+      // Hug the words: a heading's own box often runs the full width.
+      const range = document.createRange()
+      range.selectNodeContents(el)
+      const words = range.getBoundingClientRect()
+      const plain = !el.children.length && words.width > 0 && !/^(BUTTON|A|INPUT)$/.test(el.tagName)
+      const r = plain ? words : el.getBoundingClientRect()
+      return send('at', { n: e.data.n, el: name(el), text: el.textContent.trim().replace(/\s+/g, ' ').slice(0, 80), x: r.x, y: r.y, w: r.width, h: r.height })
+    }
+    if (e.data?.sk !== 'edit') return
+    editing = e.data.on
+    document.documentElement.classList.toggle('sk-editing', editing)
+    if (!editing) commit(), mark(null, 'sk-picked'), mark(null, 'sk-over')
+  })
+  addEventListener('mouseover', (e) => editing && mark(e.target === document.body ? null : e.target, 'sk-over'))
+  addEventListener('click', (e) => {
+    if (!editing) return
+    e.preventDefault()
+    e.stopPropagation()
+    const el = e.target.closest('sk-flow, sk-chart') ?? e.target
+    if (live?.contains(el)) return
+    commit()
+    if (el === document.body || el === document.documentElement) return send('pick', {}), mark(null, 'sk-picked')
+    mark(el, 'sk-picked')
+    send('pick', { el: name(el), text: el.textContent.trim().replace(/\s+/g, ' ').slice(0, 80) })
+    // Only edit elements that directly hold text.
+    if (!el.closest('sk-flow, sk-chart, svg') && [...el.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) {
+      const all = texts(document.body)
+      before = texts(el).map((n) => ({ data: n.data, nth: all.slice(0, all.indexOf(n)).filter((o) => o.data.includes(n.data)).length }))
+      live = el
+      el.setAttribute('contenteditable', 'plaintext-only')
+      el.focus()
+    }
+  }, true)
+  addEventListener('keydown', (e) => {
+    if (editing && live && e.key === 'Enter' && !e.shiftKey) e.preventDefault(), commit()
+    if (e.key === 'Escape') commit(), send('escape')
+    else if (!editing && /^(Arrow(Left|Right)|Page(Up|Down))$/.test(e.key) && !e.target.closest?.('input, textarea, select, [contenteditable]')) send('key', { key: e.key })
+  })
+  addEventListener('blur', commit)
+})()

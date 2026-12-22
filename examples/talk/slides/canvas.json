@@ -1,0 +1,36 @@
+{
+ "items": [
+  {
+   "title": "Cover",
+   "x": 0,
+   "y": 0,
+   "w": 1280,
+   "h": 720,
+   "auto": true,
+   "id": "cover",
+   "type": "html"
+  },
+  {
+   "title": "What is an agent?",
+   "x": 1360,
+   "y": 0,
+   "w": 1280,
+   "h": 720,
+   "auto": true,
+   "id": "loop",
+   "type": "html"
+  },
+  {
+   "title": "Context is a budget",
+   "x": 2720,
+   "y": 0,
+   "w": 1280,
+   "h": 720,
+   "auto": true,
+   "id": "budget",
+   "type": "html"
+  }
+ ],
+ "arrows": [],
+ "ink": []
+}

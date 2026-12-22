@@ -1,0 +1,10 @@
+node_modules
+dist
+lib
+*.tgz
+.skitter
+.local.json
+.env*
+# Your own canvases and chats stay on your computer.
+/projects
+/old-prototype/canvases

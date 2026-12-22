@@ -1,0 +1,61 @@
+{
+  "name": "skitter-canvas",
+  "version": "0.1.0",
+  "description": "A zoomable canvas you and your agent edit together.",
+  "scripts": {
+    "start": "vite build --logLevel warn && node src/server.ts",
+    "serve": "node src/server.ts",
+    "build": "vite build",
+    "dev": "vite",
+    "mcp": "node src/mcp.ts",
+    "test": "node --test test/*.test.ts",
+    "check": "tsc --noEmit",
+    "build:package": "vite build --logLevel warn && node scripts/pack.mjs",
+    "prepack": "vite build --logLevel warn && node scripts/pack.mjs"
+  },
+  "dependencies": {
+    "@dagrejs/dagre": "^3.1.5",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "mammoth": "^1.13.1",
+    "pdfjs-dist": "^6.5.438",
+    "puppeteer-core": "^26.3.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@fontsource-variable/geist-mono": "^5.3.1",
+    "@fontsource-variable/onest": "^5.3.2",
+    "@fontsource-variable/shantell-sans": "^5.3.1",
+    "@fontsource/jersey-10": "^5.3.1",
+    "@types/d3-interpolate": "^3.0.4",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "d3-interpolate": "^3.0.2",
+    "docx-preview": "^0.4.1",
+    "lucide-react": "^1.95.0",
+    "perfect-freehand": "^1.2.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "roughjs": "^4.6.6",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  },
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "bin": {
+    "skitter-canvas": "lib/cli.js"
+  },
+  "files": [
+    "lib",
+    "dist"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ICEQ-JO/sketter-AI.git"
+  }
+}

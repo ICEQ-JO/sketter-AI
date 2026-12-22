@@ -1,0 +1,180 @@
+{
+ "items": [
+  {
+   "title": "Your servers",
+   "x": 767,
+   "y": 166,
+   "w": 1246,
+   "h": 294,
+   "type": "section",
+   "id": "your-servers",
+   "color": "gray"
+  },
+  {
+   "title": "",
+   "x": 0,
+   "y": 0,
+   "w": 460,
+   "h": 44,
+   "id": "how-a-web-request-travels-title",
+   "type": "text",
+   "text": "How a web request travels",
+   "size": 38,
+   "auto": true
+  },
+  {
+   "title": "",
+   "x": 70,
+   "y": 323,
+   "w": 110,
+   "h": 150,
+   "type": "shape",
+   "shape": "person",
+   "fill": "none",
+   "id": "user",
+   "text": "You"
+  },
+  {
+   "title": "",
+   "x": 396,
+   "y": 363,
+   "w": 130,
+   "h": 70,
+   "type": "shape",
+   "shape": "round",
+   "fill": "dither",
+   "color": "ink",
+   "id": "browser",
+   "text": "Browser"
+  },
+  {
+   "title": "",
+   "x": 822,
+   "y": 505,
+   "w": 230,
+   "h": 87,
+   "type": "shape",
+   "shape": "cloud",
+   "fill": "tint",
+   "color": "gray",
+   "id": "dns",
+   "text": "DNS lookup"
+  },
+  {
+   "title": "",
+   "x": 797,
+   "y": 275,
+   "w": 280,
+   "h": 80,
+   "type": "shape",
+   "shape": "hexagon",
+   "fill": "tint",
+   "color": "ink",
+   "id": "lb",
+   "text": "Load balancer"
+  },
+  {
+   "title": "",
+   "x": 1167,
+   "y": 280,
+   "w": 170,
+   "h": 70,
+   "type": "shape",
+   "shape": "round",
+   "fill": "tint",
+   "color": "ink",
+   "id": "app",
+   "text": "App server"
+  },
+  {
+   "title": "",
+   "x": 1427,
+   "y": 260,
+   "w": 270,
+   "h": 110,
+   "type": "shape",
+   "shape": "diamond",
+   "fill": "dither",
+   "color": "red",
+   "id": "hit",
+   "text": "In cache?"
+  },
+  {
+   "title": "",
+   "x": 1843,
+   "y": 340,
+   "w": 130,
+   "h": 90,
+   "type": "shape",
+   "shape": "cylinder",
+   "fill": "tint",
+   "color": "red",
+   "id": "cache",
+   "text": "Redis"
+  },
+  {
+   "title": "",
+   "x": 1833,
+   "y": 200,
+   "w": 150,
+   "h": 90,
+   "type": "shape",
+   "shape": "cylinder",
+   "fill": "tint",
+   "color": "ink",
+   "id": "db",
+   "text": "Postgres"
+  }
+ ],
+ "arrows": [
+  {
+   "id": "arrow",
+   "from": "user",
+   "to": "browser",
+   "line": "curve",
+   "label": "types a URL"
+  },
+  {
+   "id": "arrow-2",
+   "from": "browser",
+   "to": "dns",
+   "line": "curve",
+   "label": "where is it?",
+   "dash": "dashed"
+  },
+  {
+   "id": "arrow-3",
+   "from": "browser",
+   "to": "lb",
+   "line": "curve",
+   "label": "HTTPS"
+  },
+  {
+   "id": "arrow-4",
+   "from": "lb",
+   "to": "app",
+   "line": "curve"
+  },
+  {
+   "id": "arrow-5",
+   "from": "app",
+   "to": "hit",
+   "line": "curve"
+  },
+  {
+   "id": "arrow-6",
+   "from": "hit",
+   "to": "cache",
+   "line": "curve",
+   "label": "yes",
+   "color": "red"
+  },
+  {
+   "id": "arrow-7",
+   "from": "hit",
+   "to": "db",
+   "line": "curve",
+   "label": "no"
+  }
+ ]
+}

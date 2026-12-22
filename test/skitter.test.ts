@@ -1,0 +1,224 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { diagram, edit, read, write } from '../src/agent.ts'
+import { areas } from '../src/areas.ts'
+import { parseDiagram } from '../src/diagram.ts'
+import { inside, route } from '../src/geometry.ts'
+import type { Item } from '../src/types.ts'
+import { fetchPublic, recognise } from '../src/links.ts'
+import { agentOf, arrowName, Oops, replaceText, Store } from '../src/store.ts'
+import { guide } from '../src/guide.ts'
+
+const board = () => new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-'))).get('demo', 'main', true)
+
+test('links become the right kind of item', () => {
+  const src = (u: string) => {
+    const r = recognise(u)
+    return r && `${r.type} ${r.src}`
+  }
+  assert.equal(src('https://www.youtube.com/watch?v=aircAruvnKk&t=1m30s'), 'youtube https://www.youtube-nocookie.com/embed/aircAruvnKk?start=90')
+  assert.equal(src('youtu.be/aircAruvnKk'), 'youtube https://www.youtube-nocookie.com/embed/aircAruvnKk')
+  assert.equal(src('https://x.com/jack/status/20?s=46'), 'x https://platform.twitter.com/embed/Tweet.html?id=20')
+  assert.equal(src('https://www.linkedin.com/posts/someone_hello-activity-7314035074151116800-ASJ_'), 'linkedin https://www.linkedin.com/embed/feed/update/urn:li:activity:7314035074151116800')
+  assert.equal(src('<iframe src="https://www.linkedin.com/embed/feed/update/urn:li:share:7314035074151116800" height="600"></iframe>'), 'linkedin https://www.linkedin.com/embed/feed/update/urn:li:share:7314035074151116800')
+  assert.equal(recognise('https://www.linkedin.com/in/ada-lovelace-1a2b3c4d')?.title, 'Ada Lovelace')
+  assert.equal(recognise('https://example.com/a.png')?.type, 'image')
+  assert.equal(recognise('https://example.com/post')?.type, 'web')
+  assert.equal(recognise('just some words'), null)
+  assert.equal(recognise('javascript:alert(1)'), null)
+})
+
+test('previews never reach this computer or the local network', async () => {
+  for (const u of ['http://127.0.0.1:4747/', 'http://localhost/', 'http://[::1]/', 'http://[::ffff:127.0.0.1]/', 'http://169.254.169.254/', 'http://192.168.1.1/', 'file:///etc/passwd'])
+    await assert.rejects(fetchPublic(u), /private address|not a web address/, u)
+})
+
+test('text edits touch only visible text', () => {
+  const html = '<style>.a{content:"Hi"}</style><h1 title="Hi">Hi</h1><p>Hi &amp; bye</p><script>const a="Hi"</script>'
+  assert.equal(replaceText(html, 'Hi', 'Yo'), html.replace('>Hi</h1>', '>Yo</h1>'))
+  assert.equal(replaceText(html, 'Hi & bye', '<b>'), html.replace('Hi &amp; bye', '&lt;b&gt;'))
+  assert.equal(replaceText(html, 'Hi', 'Yo', 1), html.replace('<p>Hi', '<p>Yo'))
+  assert.equal(replaceText(html, 'nope', 'x'), null)
+})
+
+test('agent edits are all or nothing', async () => {
+  const b = board()
+  await write(b, [{ id: 'a', html: '<p>one</p><p>one</p>' }, { id: 'n', text: 'note', near: 'a' }], ['a > n: why'], false)
+  assert.deepEqual(b.snap.doc.items.map((i) => i.id), ['a', 'n'])
+  assert.ok(b.snap.doc.items[1].x > b.snap.doc.items[0].x + b.snap.doc.items[0].w)
+  await assert.rejects(edit(b, [{ id: 'n', text: 'changed' }, { id: 'a', find: 'one', replace: 'two' }]), /appears 2 times/)
+  assert.equal(b.snap.doc.items[1].text, 'note')
+  await assert.rejects(write(b, [{ file: '/etc/hostname' }], undefined, false), /only be added by the user/)
+})
+
+test('the agent cannot overwrite an edit it has not seen', async () => {
+  const b = board()
+  await write(b, [{ id: 'a', html: '<p>one</p>' }], undefined, false)
+  b.apply([{ op: 'replace', id: 'a', find: 'one', replace: 'mine' }], 'user')
+  await assert.rejects(write(b, [{ id: 'a', html: '<p>agent</p>' }], undefined, false), (e: Error) => e instanceof Oops && /"one" is now "mine"/.test(e.message))
+  assert.equal(b.snap.html.a, '<p>mine</p>')
+  await write(b, [{ id: 'a', html: '<p>agent</p>' }], undefined, false)
+  b.undo()
+  assert.equal(b.snap.html.a, '<p>mine</p>')
+})
+
+test('canvases survive a restart, and bad names are refused', async () => {
+  const b = board()
+  await write(b, [{ id: 'a', html: '<p>saved</p>', size: 'slide' }], undefined, false)
+  const again = new Store(b.store.dir).get('demo', 'main')
+  assert.equal(again.snap.html.a, '<p>saved</p>')
+  assert.match(await read(again), /a html @0,0 1280x720/)
+  for (const n of ['..', '../x', 'A b', '', 'assets']) assert.throws(() => b.store.get('demo', n, true), Oops)
+})
+
+test('a frame that grows pushes down what it would cover', async () => {
+  const b = board()
+  await write(b, [{ id: 'a', html: 'x', size: [500] }], undefined, false)
+  await write(b, [{ id: 'b', html: 'y', size: [500, 200] }], undefined, false)
+  b.measure('a', 2000)
+  const [a, c] = b.snap.doc.items
+  assert.equal(a.h, 2000)
+  assert.ok(c.y >= a.y + a.h)
+})
+
+test('diagram text becomes shapes, arrows and groups', async () => {
+  const d = parseDiagram('direction down\nuser: Student (person)\napi: API (v2) (blue, dashed)\ngroup Backend (green): api, db\nuser > api > db: reads (red elbow)\nx y <> db')
+  assert.equal(d.down, true)
+  assert.deepEqual(d.nodes.map((n) => [n.id, n.text, n.style]), [['user', 'Student', { shape: 'person' }], ['api', 'API (v2)', { color: 'blue', dash: 'dashed' }], ['db', 'db', {}], ['x-y', 'x y', {}]])
+  assert.deepEqual(d.links[1], { from: 'api', to: 'db', label: 'reads', color: 'red', line: 'elbow' })
+  assert.equal(d.links[2].start, 'arrow')
+  assert.deepEqual(d.groups, [{ title: 'Backend', ids: ['api', 'db'], color: 'green' }])
+
+  const b = board()
+  await diagram(b, 'a > b > c\na > c: skip\ngroup Core: b, c')
+  const get = (id: string) => b.snap.doc.items.find((i) => i.id === id)!
+  assert.ok(get('a').x + get('a').w < get('b').x && get('b').x + get('b').w < get('c').x)
+  assert.ok(inside(get('core'), get('b')) && inside(get('core'), get('c')) && !inside(get('core'), get('a')))
+  const was = { ...get('a') }
+  await diagram(b, 'a: Renamed (red)\na > d')
+  assert.deepEqual([get('a').x, get('a').y, get('a').text, get('a').color], [was.x, was.y, 'Renamed', 'red'])
+  assert.equal(b.snap.doc.items.filter((i) => i.type === 'shape').length, 4)
+  await edit(b, [{ id: 'a > c', delete: true }, { id: 'a>d', text: 'new' }])
+  assert.deepEqual(b.snap.doc.arrows.map((a) => [arrowName(a), a.label]), [['a > b', undefined], ['b > c', undefined], ['a > d', 'new']])
+  b.undo()
+  assert.equal(b.snap.doc.arrows.length, 4)
+  b.redo()
+  assert.equal(b.snap.doc.arrows.length, 3)
+})
+
+test('arrows meet the outline of what they touch', () => {
+  const box = (id: string, x: number, y: number, shape = 'rect') => ({ id, type: 'shape', title: '', shape, x, y, w: 100, h: 100 }) as Item
+  const all = [box('a', 0, 0), box('b', 300, 0, 'ellipse'), box('c', 0, 400)]
+  const get = (id: string) => all.find((i) => i.id === id)
+  for (const line of ['curve', 'elbow', 'straight'] as const) {
+    const r = route({ from: 'a', to: 'b', line }, get)!
+    assert.deepEqual([Math.round(r.a.x), Math.round(r.b.x), Math.round(r.angleB)], [107, 293, 0], line)
+  }
+  assert.deepEqual(route({ from: 'a', to: 'c', line: 'elbow' }, get)!.pts.map((p) => p.x), [50, 50])
+  assert.equal(route({ from: 'a', to: { x: 500, y: 50 }, line: 'straight' }, get)!.b.x, 500)
+  assert.equal(route({ from: 'a', to: 'gone' }, get), null)
+})
+
+test('collections become cards in sections, not one block', async () => {
+  const { parseDiagram, layoutBoard, cardSize } = await import('../src/diagram.ts')
+  const d = parseDiagram('group Caching (red) {\n  Cache-aside | App checks first: then the database\n  Write-behind | Later\n}\ngroup Scale {\n  Sharding | Split rows by key\n}')
+  assert.deepEqual(d.groups.map((g) => [g.title, g.ids.length]), [['Caching', 2], ['Scale', 1]])
+  assert.equal(d.nodes[0].text, 'Cache-aside\nApp checks first: then the database')
+  const boxes = d.nodes.map((n) => ({ id: n.id, ...cardSize(n.text) }))
+  const pos = layoutBoard([boxes.slice(0, 2), boxes.slice(2)])
+  const r = boxes.map((b) => ({ ...b, ...pos.get(b.id)! }))
+  for (const a of r) for (const b of r) if (a !== b) assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y)
+})
+
+test('marks say where they are, follow what they are on, and go when it goes', async () => {
+  const b = board()
+  await diagram(b, 'api: API (blue)\ndb: Postgres\napi > db', {})
+  await write(b, [{ id: 'slide', html: '<h2>Hi</h2>', size: 'slide' }], undefined, false)
+  const at = (id: string) => b.snap.doc.items.find((i) => i.id === id)!
+  const [api, slide] = [at('api'), at('slide')]
+  b.apply([
+    { op: 'add', item: { type: 'mark', id: 'mark-1', on: 'api', text: 'Rename', x: api.x + api.w, y: api.y } },
+    { op: 'add', item: { type: 'mark', id: 'mark-2', on: 'slide', el: 'h2', quote: 'Hi', text: 'Bigger', x: slide.x + 640, y: slide.y + 360 } },
+    { op: 'add', item: { type: 'mark', id: 'mark-3', text: 'Closer', x: api.x - 50, y: api.y - 50, w: 1000, h: 300 } },
+  ], 'user')
+  const text = await read(b)
+  assert.match(text, /^demo\/main: 3 items/)
+  assert.match(text, /mark-1 on api: "Rename"/)
+  assert.match(text, /mark-2 on slide, element h2 "Hi" \(50% across, 50% down\): "Bigger"/)
+  assert.match(text, /mark-3 around api, db: "Closer"/)
+  b.apply([{ op: 'set', id: 'api', props: { x: api.x + 100, y: api.y + 40 } }], 'user')
+  assert.deepEqual([at('mark-1').x, at('mark-1').y], [api.x + api.w + 100, api.y + 40])
+  await edit(b, [{ id: 'mark-1', delete: true }, { id: 'slide', delete: true }])
+  assert.deepEqual(b.snap.doc.items.filter((i) => i.type === 'mark').map((i) => i.id), ['mark-3'])
+  b.undo()
+  assert.ok(at('mark-2') && at('mark-1'))
+})
+
+test('a big canvas reads as a short map, and one part at a time in full', async () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const b = store.get('demo', 'main', true)
+  const items: Partial<Item>[] = []
+  for (const [n, name] of ['Storage', 'Networks'].entries()) {
+    const y = n * 3000
+    items.push({ type: 'text', id: `head-${n}`, text: name, size: 72, x: 0, y, w: 600, h: 90 }, { type: 'section', id: `part-${n}`, title: `Basics of ${name}`, x: 0, y: y + 160, w: 2000, h: 1200 })
+    for (let k = 0; k < 32; k++) items.push({ type: 'shape', id: `b-${n}-${k}`, text: `Piece ${n} ${k} with a longer explanation that only matters up close`, x: 40 + (k % 8) * 230, y: y + 220 + Math.floor(k / 8) * 200, w: 180, h: 90 })
+  }
+  b.apply([...items.map((item) => ({ op: 'add' as const, item: item as Item })), { op: 'link', from: 'b-0-0', to: 'b-0-1', label: 'feeds' } as never], 'user')
+  assert.deepEqual(areas(b.snap.doc.items).map((a) => [a.name, a.sections.length]), [['Storage', 1], ['Networks', 1]])
+  const first = await read(b)
+  assert.match(first, /earlier changes, read the canvas/)
+  assert.ok(first.length < 6000, `${first.length} chars`)
+  const map = await read(b)
+  assert.match(map, /# Storage \(head-0\)/)
+  assert.match(map, /part-1 "Basics of Networks"/)
+  assert.ok(map.length < 2600, `${map.length} chars`)
+  const part = await read(b, ['part-0'])
+  assert.match(part, /b-0-31 .*only matters up close/)
+  assert.doesNotMatch(part, /b-1-/)
+  const found = store.search('piece 1 7')
+  assert.ok(found.some((f) => f.id === 'b-1-7' && f.area?.includes('Networks')), JSON.stringify(found[0]))
+  assert.deepEqual(store.search('zebra'), [])
+})
+
+test('everything an agent did in one turn can be taken back at once', async () => {
+  const b = board()
+  await diagram(b, 'a: One\nb: Two\na > b', {})
+  const before = b.snap
+  await write(b, [{ id: 'slide', html: '<h2>Hi</h2>', size: 'slide' }], undefined, false)
+  await edit(b, [{ id: 'a', delete: true }])
+  b.revert(before)
+  assert.deepEqual(b.snap.doc.items.map((i) => i.id), before.doc.items.map((i) => i.id))
+  assert.equal(b.snap.html.slide, undefined)
+  b.undo()
+  assert.ok(b.snap.doc.items.some((i) => i.id === 'slide'))
+})
+
+test('two agents each hear about the user and about each other', async () => {
+  const b = board()
+  const [ann, bob] = [<T>(f: () => T) => agentOf.run('ann', f), <T>(f: () => T) => agentOf.run('bob', f)]
+  await bob(() => read(b))
+  await ann(() => diagram(b, 'a: One\nb: Two\na > b', {}))
+  await ann(() => read(b))
+  assert.match(await bob(() => read(b)), /another agent: /)
+  b.apply([{ op: 'set', id: 'a', props: { text: 'Uno' } }], 'user')
+  assert.match(await ann(() => read(b, ['a'])), /The user changed/)
+  // Ann has seen it. Bob has not, so Bob may not write over it.
+  await assert.rejects(() => bob(() => edit(b, [{ id: 'a', text: 'Eins' }])), /The user edited this/)
+  await bob(() => edit(b, [{ id: 'a', text: 'Eins' }]))
+  await assert.rejects(() => ann(() => edit(b, [{ id: 'a', text: 'Ein' }])), /Someone edited this/)
+})
+
+test('projects remember decisions, within limits', async () => {
+  const b = board()
+  await edit(b, undefined, undefined, undefined, undefined, { remember: 'Slides are for first-year students' })
+  assert.match(await read(b), /Remembered about this project[^\n]*\n- \d{4}-\d\d-\d\d: Slides are for first-year students/)
+  await assert.rejects(() => edit(b, undefined, undefined, undefined, undefined, { forget: 'zebra' }), /exactly one line/)
+  await edit(b, undefined, undefined, undefined, undefined, { forget: 'first-year' })
+  assert.equal(b.store.notes('demo'), '')
+  await assert.rejects(async () => { for (let n = 0; n < 40; n++) await edit(b, undefined, undefined, undefined, undefined, { remember: `Decision ${n} ${'with details '.repeat(10)}` }) }, /notes are full/)
+})
+
+test('the guide fits where clients cut it off', () => assert.ok(guide('http://localhost:4747').length < 4096))

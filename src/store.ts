@@ -1,0 +1,735 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
+import { createHash } from 'node:crypto'
+import fs from 'node:fs'
+import path from 'node:path'
+import { areas, nameOf } from './areas.ts'
+import { PRESETS } from './design.ts'
+import { arrange } from './diagram.ts'
+import { inside, route } from './geometry.ts'
+import { loose } from './types.ts'
+import type { Arrow, ArrowStyle, By, Chat, Doc, End, Entry, Item, Op, Push, State, Tree } from './types.ts'
+
+/** A problem worth telling the user or agent about. */
+export class Oops extends Error {}
+
+export const SLUG = /^[a-z0-9][a-z0-9-]{0,60}$/
+export const slug = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
+const hash = (s: string) => createHash('sha1').update(s).digest('hex').slice(0, 10)
+const GAP = 80
+
+export type Snap = { doc: Doc; html: Record<string, string> }
+type Side = { rev: number; seen: number; log: Entry[]; chats: Chat[] }
+
+export const SIZES: Record<string, { w: number; h: number; auto?: boolean }> = {
+  slide: { w: 1280, h: 720 },
+  square: { w: 1080, h: 1080 },
+  phone: { w: 390, h: 844 },
+  desktop: { w: 1440, h: 900, auto: true },
+  page: { w: 960, h: 720, auto: true },
+  card: { w: 480, h: 320, auto: true },
+}
+const DEFAULT: Record<string, { w: number; h: number }> = {
+  mark: { w: 4, h: 4 }, shape: { w: 180, h: 90 }, ink: { w: 100, h: 100 }, section: { w: 1000, h: 640 },
+  html: SIZES.page, note: { w: 260, h: 180 }, text: { w: 520, h: 80 }, image: { w: 640, h: 420 }, video: { w: 960, h: 540 }, audio: { w: 420, h: 64 },
+  pdf: { w: 720, h: 940 }, docx: { w: 820, h: 940 }, file: { w: 320, h: 110 }, youtube: { w: 960, h: 540 }, x: { w: 520, h: 420 }, linkedin: { w: 504, h: 680 }, embed: { w: 960, h: 600 }, web: { w: 420, h: 330 },
+}
+
+const hits = (a: Item, b: { x: number; y: number; w: number; h: number }, pad = 0) =>
+  a.x < b.x + b.w + pad && a.x + a.w + pad > b.x && a.y < b.y + b.h + pad && a.y + a.h + pad > b.y
+
+/** The nearest open place, spiralling out from where it was asked for. */
+function clear(doc: Doc, item: Item) {
+  const things = doc.items.filter((o) => o.type !== 'section' && !loose(o))
+  for (let ring = 0; ring < 40; ring++)
+    for (let k = 0; k < Math.max(1, ring * 8); k++) {
+      const t = (k / Math.max(1, ring * 8)) * Math.PI * 2
+      const at = { x: Math.round(item.x + Math.cos(t) * ring * 120), y: Math.round(item.y + Math.sin(t) * ring * 90), w: item.w, h: item.h }
+      if (!things.some((o) => hits(o, at, 64))) return { x: at.x, y: at.y }
+    }
+  return { x: item.x, y: item.y }
+}
+
+/** Say what a pen stroke was drawn on, so an agent knows without seeing it. */
+function over(doc: Doc, ink: Item) {
+  const c = { x: ink.x + ink.w / 2, y: ink.y + ink.h / 2 }
+  const on = doc.items.findLast((i) => !loose(i) && i.type !== 'section' && c.x >= i.x && c.x <= i.x + i.w && c.y >= i.y && c.y <= i.y + i.h)
+  return on ? `, drawn over ${on.id} (${Math.round(((c.x - on.x) / on.w) * 100)}% across, ${Math.round(((c.y - on.y) / on.h) * 100)}% down)` : ''
+}
+
+const cut = (s: string, n = 80) => JSON.stringify(s.length > n ? s.slice(0, n) + '…' : s)
+
+/** One mark as a line an agent can act on: which, on what, where, and what to do. */
+function markLine(doc: Doc, m: Item) {
+  const arrow = doc.arrows.find((a) => a.id === m.on)
+  const on = doc.items.find((i) => i.id === m.on)
+  const area = m.w > 8 && m.h > 8
+  const c = { x: m.x + (area ? m.w / 2 : 0), y: m.y + (area ? m.h / 2 : 0) }
+  const under = area && !on ? doc.items.filter((i) => !loose(i) && i.x + i.w / 2 > m.x && i.x + i.w / 2 < m.x + m.w && i.y + i.h / 2 > m.y && i.y + i.h / 2 < m.y + m.h).map((i) => i.id) : []
+  const where = arrow ? `on arrow ${arrowName(arrow)}`
+    : on ? `on ${on.id}${m.el ? `, element ${m.el}${m.quote ? ` ${cut(m.quote)}` : ''}` : ''}${on.type === 'shape' || on.type === 'note' ? '' : ` (${Math.round(((c.x - on.x) / on.w) * 100)}% across, ${Math.round(((c.y - on.y) / on.h) * 100)}% down${area ? `, area ${m.w}x${m.h}` : ''})`}`
+    : under.length ? `around ${under.join(', ')}` : `on empty canvas at ${m.x},${m.y}${area ? ` ${m.w}x${m.h}` : ''}`
+  return `${m.id} ${where}: ${JSON.stringify(m.text ?? '')}`
+}
+
+/** Marks stay on what they are pinned to: they follow it, and go when it goes. */
+function tether(old: Doc, doc: Doc, stretch = true) {
+  const gone: string[] = []
+  for (const m of doc.items) {
+    if (m.type !== 'mark' || !m.on) continue
+    const was = old.items.find((i) => i.id === m.id)
+    const [a, b] = [old.items.find((i) => i.id === m.on), doc.items.find((i) => i.id === m.on)]
+    if (!b) {
+      const line = doc.arrows.find((x) => x.id === m.on)
+      const prior = old.arrows.find((x) => x.id === m.on)
+      if (!line) gone.push(m.id)
+      else if (prior && was) {
+        const get = (d: Doc) => (id: string) => d.items.find((i) => i.id === id)
+        const [p, q] = [route(prior, get(old))?.mid, route(line, get(doc))?.mid]
+        if (p && q) (m.x = Math.round(m.x + q.x - p.x)), (m.y = Math.round(m.y + q.y - p.y))
+      }
+      continue
+    }
+    if (!a || !was || was.on !== m.on || was.x !== m.x || was.y !== m.y || (a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h)) continue
+    m.x = Math.round(b.x + (m.x - a.x) * (stretch ? b.w / a.w : 1))
+    m.y = Math.round(b.y + (m.y - a.y) * (stretch && !b.auto ? b.h / a.h : 1))
+  }
+  if (gone.length) doc.items = doc.items.filter((i) => !gone.includes(i.id))
+  return gone
+}
+
+const writeSafe = (file: string, data: string) => {
+  fs.mkdirSync(path.dirname(file), { recursive: true })
+  fs.writeFileSync(file + '.tmp', data)
+  fs.renameSync(file + '.tmp', file)
+}
+
+const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', mdash: '—', ndash: '–', hellip: '…', rarr: '→', larr: '←', middot: '·', bull: '•', times: '×', copy: '©', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“' }
+const decode = (s: string) => s.replace(/&(#x?)?([\da-z]+);/gi, (m, n, v) => (n ? String.fromCodePoint(parseInt(v, n === '#' ? 10 : 16)) : (NAMED[v] ?? m)))
+const encode = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+
+/** Change the nth piece of visible text, never markup or code. */
+export function replaceText(html: string, find: string, replace: string, nth = 0): string | null {
+  let seen = 0
+  let done = false
+  const swap = (seg: string) => {
+    if (done || !seg.trim()) return seg
+    const plain = decode(seg).replace(/\r\n/g, '\n')
+    if (!plain.includes(find) || seen++ !== nth) return seg
+    done = true
+    return encode(plain.replace(find, () => replace))
+  }
+  const out = html
+    .split(/(<(script|style|sk-flow|sk-chart|title)\b[\s\S]*?<\/\2\s*>|<!--[\s\S]*?-->|<[^>]*>)/i)
+    // split() also yields the inner group (the tag name); drop it.
+    .filter((_, i) => i % 3 !== 2)
+    .map((s, i) => (i % 2 ? s : swap(s ?? '')))
+    .join('')
+  return done ? out : null
+}
+
+/** Drawings used to be kept apart from other items. */
+function upgrade(raw: Partial<Doc> & { ink?: { id: string; pts: number[] }[] }): Doc {
+  const { ink = [], items = [], arrows = [] } = raw
+  for (const k of ink) {
+    const xs = k.pts.filter((_, i) => i % 2 === 0)
+    const ys = k.pts.filter((_, i) => i % 2)
+    const [x, y] = [Math.min(...xs), Math.min(...ys)]
+    items.push({ id: k.id, type: 'ink', title: '', x, y, w: Math.max(1, Math.max(...xs) - x), h: Math.max(1, Math.max(...ys) - y), color: 'red', pts: xs.flatMap((px, i) => [px - x, ys[i] - y, 0.5]) })
+  }
+  return { items, arrows }
+}
+
+const endName = (e: End) => (typeof e === 'string' ? e : `${Math.round(e.x)},${Math.round(e.y)}`)
+export const arrowName = (a: Pick<Arrow, 'from' | 'to'>) => `${endName(a.from)} > ${endName(a.to)}`
+const STYLE = ['label', 'line', 'start', 'end', 'color', 'dash', 'weight', 'clean', 'fromSide', 'toSide'] as const
+
+/** Which agent is asking. Each one has its own idea of what it has already seen. */
+export const agentOf = new AsyncLocalStorage<string>()
+const NOTES = 2400 // characters. Memory that grows without end stops being read.
+
+export class Board {
+  readonly store: Store
+  readonly project: string
+  readonly canvas: string
+  readonly dir: string
+  snap: Snap = { doc: { items: [], arrows: [] }, html: {} }
+  side: Side = { rev: 0, seen: 0, log: [], chats: [] }
+  private past: Snap[] = []
+  private future: Snap[] = []
+  listeners = new Set<(p: Push) => void>()
+  private waiters = new Set<() => void>()
+  private seenBy = new Map<string, number>()
+  problems = new Map<string, string>() // frame id -> what the browser reported
+
+  constructor(store: Store, project: string, canvas: string) {
+    this.store = store
+    this.project = project
+    this.canvas = canvas
+    this.dir = path.join(store.dir, project, canvas)
+    const file = path.join(this.dir, 'canvas.json')
+    if (fs.existsSync(file)) {
+      this.snap.doc = upgrade(JSON.parse(fs.readFileSync(file, 'utf8')))
+      for (const i of this.snap.doc.items) if (i.type === 'html') this.snap.html[i.id] = fs.readFileSync(path.join(this.dir, `${i.id}.html`), 'utf8')
+    }
+    const side = path.join(this.dir, '.local.json')
+    if (fs.existsSync(side)) this.side = { ...this.side, ...JSON.parse(fs.readFileSync(side, 'utf8')) }
+    for (const c of this.side.chats) c.busy = false
+  }
+
+  get name() {
+    return `${this.project}/${this.canvas}`
+  }
+
+  state(): State {
+    const design = this.store.design(this.project)
+    const v = Object.fromEntries(Object.entries(this.snap.html).map(([id, h]) => [id, hash(h + design)]))
+    return { project: this.project, canvas: this.canvas, rev: this.side.rev, doc: this.snap.doc, v, design, notes: this.store.notes(this.project), canUndo: this.past.length > 0, canRedo: this.future.length > 0, log: this.side.log.slice(-60), chats: this.side.chats }
+  }
+
+  save(before?: Snap) {
+    if (!before || before.doc !== this.snap.doc) writeSafe(path.join(this.dir, 'canvas.json'), JSON.stringify(this.snap.doc, null, 1))
+    if (before)
+      for (const id of new Set([...Object.keys(before.html), ...Object.keys(this.snap.html)])) {
+        const file = path.join(this.dir, `${id}.html`)
+        if (this.snap.html[id] === undefined) fs.rmSync(file, { force: true })
+        else if (this.snap.html[id] !== before.html[id]) writeSafe(file, this.snap.html[id])
+      }
+    this.saveSide()
+  }
+  saveSide() {
+    writeSafe(path.join(this.dir, '.local.json'), JSON.stringify(this.side))
+  }
+
+  push(by: By, touched: string[]) {
+    const p: Push = { state: this.state(), by, touched }
+    for (const l of this.listeners) l(p)
+  }
+  pushChat(chat: Chat) {
+    for (const l of this.listeners) l({ chat })
+  }
+
+  private commit(before: Snap, by: By, changes: Omit<Entry, 'rev' | 'by' | 'at'>[]) {
+    if (!changes.length) return
+    const rev = ++this.side.rev
+    for (const c of changes) this.side.log.push({ rev, by, ...(by === 'agent' && agentOf.getStore() && { who: agentOf.getStore() }), at: Date.now(), ...c })
+    this.side.log = this.side.log.slice(-300)
+    this.save(before)
+    this.push(by, changes.map((c) => c.id))
+    if (by === 'user') for (const w of this.waiters) w()
+  }
+
+  need(doc: Doc, id: string): Item {
+    return doc.items.find((i) => i.id === id) ?? this.fail(`nothing called "${id}". ${this.like(doc, id)}`)
+  }
+  /** Names close to a wrong one. Listing everything on a big canvas would cost more than the mistake. */
+  private like(doc: Doc, id: string) {
+    const words = id.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2)
+    const near = doc.items.filter((i) => words.some((w) => `${i.id} ${i.title} ${i.text ?? ''}`.toLowerCase().includes(w)))
+    const list = near.length ? near : doc.items
+    return list.length ? `${near.length ? 'Close to it' : 'Items'}: ${list.slice(0, 20).map((i) => i.id).join(', ')}${list.length > 20 ? ` and ${list.length - 20} more` : ''}` : 'The canvas is empty.'
+  }
+  private fail(msg: string): never {
+    throw new Oops(msg)
+  }
+
+  /** Apply a list of changes. All or nothing. Returns the ids that were touched. */
+  apply(ops: Op[], by: By): string[] {
+    const before = this.snap
+    const doc = structuredClone(before.doc)
+    const html = { ...before.html }
+    const log: Omit<Entry, 'rev' | 'by' | 'at'>[] = []
+    const taken = () => new Set([...doc.items.map((i) => i.id), ...doc.arrows.map((a) => a.id), 'design'])
+    const fresh = (want: string) => {
+      const base = slug(want) || 'item'
+      const t = taken()
+      if (!t.has(base)) return base
+      let n = 2
+      while (t.has(`${base}-${n}`)) n++
+      return `${base}-${n}`
+    }
+    let design: string | undefined
+    const batch: Item[] = []
+
+    for (const o of ops) {
+      switch (o.op) {
+        case 'add': {
+          const size = DEFAULT[o.item.type] ?? this.fail(`unknown type "${o.item.type}"`)
+          const given = Object.fromEntries(Object.entries(o.item).filter(([, v]) => v !== undefined)) as Partial<Item>
+          const item = { title: '', x: 0, y: 0, ...size, ...given, id: fresh(o.item.id || o.item.title || o.item.type) } as Item
+          if (given.x === undefined || given.y === undefined) Object.assign(item, this.spot(doc, item, o.near, batch))
+          else if (o.free) Object.assign(item, clear(doc, item))
+          item.x = Math.round(item.x)
+          item.y = Math.round(item.y)
+          // Sections sit behind what they hold.
+          if (item.type === 'section') doc.items.unshift(item)
+          else doc.items.push(item)
+          batch.push(item)
+          if (item.type === 'html') html[item.id] = o.html ?? ''
+          log.push({ id: item.id, text: item.type === 'mark' ? `+ ${markLine(doc, item)}` : `+ ${item.id} (${item.shape ?? item.type}${item.title || item.text ? ` ${JSON.stringify((item.title || item.text)!.slice(0, 80))}` : ''}) at ${item.x},${item.y} ${item.w}x${item.h}${item.type === 'ink' ? over(doc, item) : ''}` })
+          break
+        }
+        case 'set': {
+          const item = this.need(doc, o.id)
+          const p = o.props
+          for (const k of ['x', 'y', 'w', 'h'] as const) if (p[k] !== undefined && !Number.isFinite(p[k])) this.fail(`${k} must be a number`)
+          const was = { ...item }
+          Object.assign(item, p)
+          for (const k of Object.keys(item) as (keyof Item)[]) if (item[k] === undefined || item[k] === null) delete item[k]
+          item.w = Math.max(4, item.w)
+          item.h = Math.max(4, item.h)
+          const moved = was.x !== item.x || was.y !== item.y
+          const sized = was.w !== item.w || was.h !== item.h
+          const parts = [moved && `moved to ${item.x},${item.y}`, sized && `resized to ${item.w}x${item.h}`, was.title !== item.title && `title "${item.title}"`, was.text !== item.text && `text ${JSON.stringify(item.text)}`, was.color !== item.color && `color ${item.color}`, was.shape !== item.shape && `shape ${item.shape}`].filter(Boolean)
+          if (parts.length || JSON.stringify(was) !== JSON.stringify(item)) log.push({ id: o.id, text: item.type === 'mark' ? `~ ${markLine(doc, item)}` : `~ ${o.id}: ${parts.join(', ') || 'settings'}`, content: was.text !== item.text })
+          break
+        }
+        case 'html':
+          if (this.need(doc, o.id).type !== 'html') this.fail(`"${o.id}" is not an html frame`)
+          if (html[o.id] !== o.html) log.push({ id: o.id, text: `~ ${o.id}: rewritten`, content: true })
+          html[o.id] = o.html
+          break
+        case 'replace': {
+          if (this.need(doc, o.id).type !== 'html') this.fail(`"${o.id}" is not an html frame`)
+          const src = html[o.id]
+          let next: string | null
+          if (by === 'user') next = replaceText(src, o.find, o.replace, o.nth) ?? this.fail('That text is made by code in the frame. Ask the agent to change it.')
+          else {
+            const n = o.find ? src.split(o.find).length - 1 : 0
+            if (n !== 1) this.fail(n ? `"${o.find.slice(0, 60)}" appears ${n} times in ${o.id}. Use a longer, unique piece` : `not found in ${o.id}: "${o.find.slice(0, 80)}". Read it first`)
+            next = src.replace(o.find, () => o.replace)
+          }
+          html[o.id] = next
+          const cut = (s: string) => JSON.stringify(s.trim().length > 60 ? s.trim().slice(0, 60) + '…' : s.trim())
+          log.push({ id: o.id, text: by === 'user' ? `~ ${o.id}: ${cut(o.find)} is now ${cut(o.replace)}` : `~ ${o.id}: edited`, content: true })
+          break
+        }
+        case 'del':
+          for (const id of o.ids) {
+            if (!taken().has(id) || id === 'design') this.fail(`nothing called "${id}"`)
+            const arrow = doc.arrows.find((a) => a.id === id)
+            doc.items = doc.items.filter((i) => i.id !== id)
+            doc.arrows = doc.arrows.filter((a) => a.id !== id && a.from !== id && a.to !== id)
+            delete html[id]
+            log.push({ id, text: arrow ? `- arrow ${arrowName(arrow)}` : `- ${id}`, content: !arrow })
+          }
+          break
+        case 'arrow': {
+          const { from, to, id, ...style } = o.arrow
+          for (const e of [from, to]) if (typeof e === 'string') this.need(doc, e)
+          if (from === to) this.fail('an arrow needs two different ends')
+          const old = by === 'agent' ? doc.arrows.find((a) => a.from === from && a.to === to) : undefined
+          const clean = Object.fromEntries(Object.entries(style).filter(([, v]) => v !== undefined)) as ArrowStyle
+          if (old) Object.assign(old, clean)
+          else doc.arrows.push({ id: fresh(id || 'arrow'), from, to, ...clean })
+          log.push({ id: old?.id ?? doc.arrows.at(-1)!.id, text: `${old ? '~' : '+'} arrow ${arrowName({ from, to })}${style.label ? ` "${style.label}"` : ''}` })
+          break
+        }
+        case 'set-arrow': {
+          const a = doc.arrows.find((x) => x.id === o.id) ?? this.fail(`no arrow "${o.id}"`)
+          for (const e of [o.props.from, o.props.to]) if (typeof e === 'string') this.need(doc, e)
+          const was = JSON.stringify(a)
+          Object.assign(a, o.props)
+          for (const k of STYLE) if (a[k] === undefined || a[k] === null || a[k] === '') delete a[k]
+          if (JSON.stringify(a) !== was) log.push({ id: a.id, text: `~ arrow ${arrowName(a)}${o.props.label !== undefined ? ` label "${o.props.label}"` : ''}` })
+          break
+        }
+        case 'arrange': {
+          for (const id of o.ids) this.need(doc, id)
+          if (o.ids.length < 2) break
+          for (const [id, p] of arrange(doc, o.ids, o.as, GAP)) {
+            Object.assign(this.need(doc, id), p)
+            log.push({ id, text: `~ ${id}: moved to ${p.x},${p.y}` })
+          }
+          break
+        }
+        case 'order': {
+          const some = doc.items.filter((i) => o.ids.includes(i.id))
+          const rest = doc.items.filter((i) => !o.ids.includes(i.id))
+          doc.items = o.to === 'front' ? [...rest, ...some] : [...some, ...rest]
+          if (some.length) log.push({ id: some[0].id, text: `~ ${some.map((i) => i.id).join(', ')}: sent to ${o.to}` })
+          break
+        }
+        case 'design':
+          design = o.css
+          log.push({ id: 'design', text: '~ design changed', content: true })
+      }
+    }
+    if (by === 'agent') this.guard(log.filter((l) => l.content).map((l) => l.id))
+    for (const id of tether(before.doc, doc)) log.push({ id, text: `- ${id}` })
+    if (!log.length) return []
+    this.past.push(before)
+    if (this.past.length > 100) this.past.shift()
+    this.future = []
+    this.snap = { doc, html }
+    if (design !== undefined) this.store.setDesign(this.project, design, this)
+    this.commit(before, by, log)
+    return [...new Set(log.map((l) => l.id))]
+  }
+
+  /** Open space for a block of things, beside something or under everything. */
+  place(size: { w: number; h: number }, near?: string) {
+    return this.spot(this.snap.doc, { ...size, type: 'section' } as Item, near, [])
+  }
+
+  /** Details that arrive late, like a link's title. Not a change worth undoing. */
+  fill(id: string, props: Partial<Item>) {
+    if (!Object.keys(props).length || !this.snap.doc.items.some((i) => i.id === id)) return
+    const before = this.snap
+    const doc = structuredClone(before.doc)
+    Object.assign(doc.items.find((i) => i.id === id)!, props)
+    this.snap = { ...before, doc }
+    this.save(before)
+    this.push('user', [])
+  }
+
+  /** New things go beside what they relate to, or in a row under everything else. */
+  private spot(doc: Doc, item: Item, near: string | undefined, batch: Item[]) {
+    const small = item.type === 'note' || item.type === 'text'
+    if (near) {
+      const n = this.need(doc, near)
+      const at = { x: n.x + n.w + GAP, y: n.y, w: item.w, h: item.h }
+      for (let i = 0; i < 200; i++) {
+        const hit = doc.items.find((o) => o.type !== 'section' && o.type !== 'mark' && hits(o, at, 20))
+        if (!hit) return { x: at.x, y: at.y }
+        at.x = hit.x + hit.w + GAP
+      }
+      return { x: at.x, y: at.y }
+    }
+    const things = doc.items.filter((i) => i.type !== 'mark')
+    if (!things.length) return { x: 0, y: 0 }
+    const last = batch.at(-1)
+    const left = Math.min(...things.map((i) => i.x))
+    if (last) {
+      const row = batch.filter((b) => b.y === last.y)
+      const x = last.x + last.w + GAP
+      if (x + item.w - row[0].x <= 4400) return { x, y: last.y }
+    }
+    return { x: left, y: Math.max(...things.map((i) => i.y + i.h)) + (small ? GAP : GAP * 1.5) }
+  }
+
+  /** Refuse to overwrite something the user edited that the agent has not seen. */
+  private guard(ids: string[]) {
+    const clash = this.unseen().filter((e) => e.content && ids.includes(e.id))
+    if (!clash.length) return
+    const news = this.news()
+    throw new Oops(`Not applied. ${clash.every((e) => e.by === 'user') ? 'The user' : 'Someone'} edited this after you last looked.\n${news}\nRead it again, keep their change, and resend.`)
+  }
+
+  /** The browser measured a frame. Grow it, and push down whatever it now covers. */
+  measure(id: string, h: number, w?: number) {
+    const item = this.snap.doc.items.find((i) => i.id === id)
+    if (item?.type === 'shape' && h > item.h && h < 4000) {
+      // Shapes only ever grow, to fit their text.
+      const before = this.snap
+      const doc = structuredClone(before.doc)
+      doc.items.find((i) => i.id === id)!.h = Math.ceil(h)
+      this.snap = { ...before, doc }
+      this.save(before)
+      return this.push('user', [])
+    }
+    if (item?.type === 'text' && w && Number.isFinite(w) && Math.abs(w - item.w) > 2) {
+      const before = this.snap
+      const doc = structuredClone(before.doc)
+      Object.assign(doc.items.find((i) => i.id === id)!, { w: Math.ceil(w), h: Math.ceil(h) })
+      this.snap = { ...before, doc }
+      this.save(before)
+      return this.push('user', [])
+    }
+    if (!item?.auto || !Number.isFinite(h)) return
+    h = Math.max(item.type === 'html' ? 80 : 20, Math.min(12000, Math.round(h)))
+    if (Math.abs(item.h - h) < 3) return
+    const before = this.snap
+    const doc = structuredClone(before.doc)
+    const me = doc.items.find((i) => i.id === id)!
+    const clear = doc.items.filter((o) => o !== me && !hits(me, o)).map((o) => o.id)
+    me.h = h
+    const queue = [me]
+    for (let n = 0; queue.length && n < 300; n++) {
+      const top = queue.shift()!
+      for (const o of doc.items)
+        if (o !== top && o !== me && o.type !== 'section' && !loose(o) && clear.includes(o.id) && o.y > top.y && hits(top, o)) {
+          o.y = top.y + top.h + GAP
+          queue.push(o)
+        }
+    }
+    tether(before.doc, doc, false)
+    this.snap = { ...before, doc }
+    this.save(before)
+    this.push('user', [])
+  }
+
+  /** Take back everything since a moment, as one step that can itself be undone. */
+  revert(to: Snap) {
+    const before = this.snap
+    this.past.push(before)
+    this.future = []
+    this.snap = to
+    this.commit(before, 'user', [{ id: 'canvas', text: 'The user took back everything you did in your last turn', content: true }])
+  }
+
+  undo = () => this.travel(this.past, this.future, 'undo')
+  redo = () => this.travel(this.future, this.past, 'redo')
+
+  private travel(from: Snap[], to: Snap[], word: string) {
+    const last = from.pop()
+    if (!last) return
+    const before = this.snap
+    to.push(before)
+    this.snap = last
+    const all = (s: Snap) => new Map([...s.doc.items, ...s.doc.arrows].map((i) => [i.id, JSON.stringify(i) + (s.html[i.id] ?? '')]))
+    const [a, b] = [all(before), all(last)]
+    const changed = [...new Set([...a.keys(), ...b.keys()])].filter((k) => a.get(k) !== b.get(k))
+    this.commit(before, 'user', changed.length ? changed.map((id) => ({ id, text: `${word}: ${!b.has(id) ? '-' : !a.has(id) ? '+' : '~'} ${id}`, content: true })) : [{ id: 'canvas', text: word }])
+  }
+
+  // ---------- what the agent hears ----------
+
+  private unseen = () => {
+    const me = agentOf.getStore()
+    const seen = (me ? this.seenBy.get(me) : undefined) ?? this.side.seen
+    return this.side.log.filter((e) => e.rev > seen && (e.by === 'user' || (me && e.who && e.who !== me)))
+  }
+
+  news() {
+    const n = this.unseen()
+    const me = agentOf.getStore()
+    if (me) this.seenBy.set(me, this.side.rev)
+    if (this.side.seen !== this.side.rev) {
+      this.side.seen = this.side.rev
+      this.saveSide()
+    }
+    if (!n.length) return ''
+    // Ten nudges of the same box are one piece of news.
+    const last = new Map<string, string>()
+    for (const e of n) {
+      const line = e.by === 'user' ? e.text : `another agent: ${e.text}`
+      const key = line.replace(/(moved to|resized to) \S+/g, '$1')
+      last.delete(key)
+      last.set(key, line)
+    }
+    const lines = [...last.values()]
+    const more = lines.length - 24 // after a big edit, reading the canvas says it in fewer words
+    return `${n.every((e) => e.by === 'user') ? 'The user changed' : 'Changed since you looked'}:\n${more > 0 ? `  ${more} earlier changes, read the canvas to see them\n` : ''}${lines.slice(-24).map((t) => `  ${t}`).join('\n')}`
+  }
+
+  /** What the user asked for by pinning notes to things. */
+  marks(ids?: string[]) {
+    const { doc } = this.snap
+    const list = doc.items.filter((i) => i.type === 'mark' && (!ids || ids.includes(i.id)))
+    return list.length ? `Marks from the user. Each asks for one change, right where it is pinned. Make the change, then delete the mark (edit, delete: true) so the user sees it is done:\n${list.map((m) => `  ${markLine(doc, m)}`).join('\n')}` : ''
+  }
+
+  outline() {
+    const d = this.snap.doc
+    const items = d.items.filter((i) => i.type !== 'mark')
+    if (items.length > 60) return this.overview(items)
+    const line = (i: Item) =>
+      `${i.id} ${i.shape ?? i.type}${i.color ? ` ${i.color}` : ''} @${i.x},${i.y} ${i.w}x${i.h}${i.title ? ` "${i.title}"` : ''}${i.text ? ` ${JSON.stringify(i.text.slice(0, 160))}` : ''}${i.src && /^https?:/.test(i.src) ? ` ${i.src}` : ''}${i.type === 'html' ? ` ${this.snap.html[i.id].length} chars` : ''}`
+    return [
+      `${this.name}: ${items.length} items`,
+      ...items.map(line),
+      ...(d.arrows.length ? [`arrows: ${d.arrows.map((a) => `${arrowName(a)}${a.label ? `: ${a.label}` : ''}`).join('; ')}`] : []),
+      ...(this.marks() ? [this.marks()] : []),
+    ].join('\n')
+  }
+
+  /** A big canvas as a map: what is where, by name. The details are one read away. */
+  private overview(items: Item[]) {
+    const short = (i: Item) => (nameOf(i).length > 34 ? `${nameOf(i).slice(0, 33)}…` : nameOf(i))
+    const names = (list: Item[]) => list.slice(0, 14).map((i) => (i.type === 'shape' ? short(i) : `${i.id} (${i.type})`)).join(', ') + (list.length > 14 ? ` and ${list.length - 14} more` : '')
+    const at = (i: { x: number; y: number; w: number; h: number }) => `@${i.x},${i.y} ${i.w}x${i.h}`
+    return [
+      `${this.name}: ${items.length} items, ${this.snap.doc.arrows.length} arrows. This is a map of it. read(ids: ["a-section-id"]) lists what is inside: ids, sizes and arrows.`,
+      ...areas(items).flatMap((a) => [
+        `# ${a.name || 'Other'}${a.id ? ` (${a.id})` : ''} ${at(a)}`,
+        ...a.sections.map((s) => `  ${s.id} "${s.title}" ${at(s)}: ${names(items.filter((i) => i !== s && i.type !== 'section' && inside(s, i)))}`),
+        ...(a.rest.length ? [`  outside sections: ${names(a.rest)}`] : []),
+      ]),
+      ...(this.marks() ? [this.marks()] : []),
+    ].join('\n')
+  }
+
+  /** Everything in a section, with the arrows that touch it. */
+  within(s: Item) {
+    const d = this.snap.doc
+    const mine = d.items.filter((i) => i !== s && i.type !== 'mark' && inside(s, i))
+    const ids = new Set(mine.map((i) => i.id))
+    return [
+      ...mine.map((i) => `${i.id} ${i.shape ?? i.type}${i.color ? ` ${i.color}` : ''} @${i.x},${i.y} ${i.w}x${i.h} ${JSON.stringify((i.text || i.title || '').slice(0, 200))}`),
+      `arrows: ${d.arrows.filter((a) => ids.has(a.from as string) || ids.has(a.to as string)).map((a) => `${arrowName(a)}${a.label ? `: ${a.label}` : ''}`).join('; ') || 'none'}`,
+    ].join('\n')
+  }
+
+  report(ids?: string[]) {
+    const p = [...this.problems].filter(([id]) => (!ids || ids.includes(id)) && this.snap.html[id] !== undefined)
+    return p.length ? `Problems seen in the browser:\n${p.map(([id, t]) => `  ${id}: ${t}`).join('\n')}` : ''
+  }
+
+  async wait(seconds: number, signal: AbortSignal) {
+    if (this.unseen().length || seconds <= 0) return
+    await new Promise<void>((done) => {
+      const end = () => {
+        clearTimeout(timer)
+        this.waiters.delete(end)
+        done()
+      }
+      const timer = setTimeout(end, seconds * 1000)
+      this.waiters.add(end)
+      signal.addEventListener('abort', end)
+    })
+  }
+}
+
+export class Store {
+  readonly dir: string
+  private boards = new Map<string, Board>()
+
+  constructor(dir: string) {
+    this.dir = dir
+    fs.mkdirSync(dir, { recursive: true })
+  }
+
+  names() {
+    const dirs = (d: string) => fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() && SLUG.test(e.name)).map((e) => e.name).sort()
+    return dirs(this.dir).map((project) => ({ project, canvases: dirs(path.join(this.dir, project)).filter((c) => fs.existsSync(path.join(this.dir, project, c, 'canvas.json'))) }))
+  }
+
+  /** Everything the home page shows: names, dates and a sketch of each canvas. */
+  tree(): Tree {
+    return this.names().map(({ project, canvases }) => {
+      const css = this.design(project)
+      const token = (k: string) => css.match(new RegExp(`--${k}:\\s*([^;]+);`))?.[1].trim() ?? ''
+      return {
+        project,
+        look: { bg: token('bg'), fg: token('fg'), accent: token('accent') },
+        canvases: canvases.map((name) => {
+          const b = this.get(project, name)
+          const items = b.snap.doc.items.filter((i) => i.type !== 'mark')
+          const at = b.side.log.at(-1)?.at ?? fs.statSync(path.join(this.dir, project, name, 'canvas.json')).mtimeMs
+          const parts = areas(items).flatMap((a): { id: string; name: string; x: number; y: number; w: number; h: number }[] => (a.name ? [a] : a.sections.map((s) => ({ ...s, name: s.title })))).filter((a) => a.name)
+          const mid = new Map(items.map((i) => [i.id, [i.x + i.w / 2, i.y + i.h / 2]]))
+          const lines = b.snap.doc.arrows.slice(0, 400).flatMap((a) => (typeof a.from === 'string' && typeof a.to === 'string' && mid.has(a.from) && mid.has(a.to) ? [[...mid.get(a.from)!, ...mid.get(a.to)!].map(Math.round)] : []))
+          // What was last said here, so you remember what this was about.
+          const last = b.side.chats[0]?.msgs.findLast((m) => m.role === 'user')?.text ?? ''
+          return {
+            name, at, count: items.length, parts: parts.slice(0, 12).map(({ id, name, x, y, w, h }) => ({ id, name, x, y, w, h })), lines, last: last.slice(0, 140), busy: b.side.chats.some((c) => c.busy), marks: b.snap.doc.items.length - items.length,
+            mini: items.slice(0, 500).map((i) => ({ t: i.type, x: i.x, y: i.y, w: i.w, h: i.h, ...(i.color && { c: i.color }), ...(i.fill && { f: i.fill }), ...(i.type === 'html' && { id: i.id }), ...(i.type === 'youtube' && i.src && { v: i.src.match(/embed\/([\w-]{6,20})/)?.[1] }), ...(i.type === 'image' && i.src && { src: i.src }) })),
+          }
+        }),
+      }
+    })
+  }
+
+  /** Find words anywhere: in every canvas, box, note, frame and thread title. */
+  search(q: string) {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+    if (!words.length) return []
+    const out: { project: string; canvas: string; id: string; text: string; type: string; area?: string }[] = []
+    for (const { project, canvases } of this.names())
+      for (const canvas of canvases) {
+        const { doc, html } = this.get(project, canvas).snap
+        const parts = areas(doc.items)
+        const sections = doc.items.filter((i) => i.type === 'section')
+        let n = 0
+        for (const i of doc.items) {
+          const text = [i.title, i.text, i.meta?.title, html[i.id]?.replace(/<(script|style)\b[\s\S]*?<\/\1>|<[^>]*>/gi, ' ')].filter(Boolean).join(' ').replace(/\s+/g, ' ')
+          const low = text.toLowerCase()
+          if (!text || !words.every((w) => low.includes(w))) continue
+          const at = Math.max(0, low.indexOf(words[0]) - 24)
+          const home = sections.find((s) => s !== i && inside(s, i)) ?? i
+          out.push({ project, canvas, id: i.id, type: i.shape ?? i.type, text: `${at ? '…' : ''}${text.slice(at, at + 90)}`, area: home !== i ? home.title : parts.find((p) => p.rest.includes(i))?.name || undefined })
+          if (++n >= 12) break
+        }
+      }
+    return out.slice(0, 60)
+  }
+
+  rename(project: string, canvas: string | undefined, to: string) {
+    if (!SLUG.test(project) || (canvas !== undefined && !SLUG.test(canvas)) || !SLUG.test(to) || to === 'assets') throw new Oops('Use letters, numbers and dashes in the name.')
+    const from = canvas ? path.join(this.dir, project, canvas) : path.join(this.dir, project)
+    const target = canvas ? path.join(this.dir, project, to) : path.join(this.dir, to)
+    if (!fs.existsSync(from)) throw new Oops('That no longer exists.')
+    if (fs.existsSync(target)) throw new Oops(`"${to}" already exists.`)
+    for (const [k, b] of this.boards) if (canvas ? k === `${project}/${canvas}` : k.startsWith(`${project}/`)) {
+      if (b.side.chats.some((c) => c.busy)) throw new Oops('The agent is working there. Wait for it to finish first.')
+    }
+    fs.renameSync(from, target)
+    for (const k of [...this.boards.keys()]) if (canvas ? k === `${project}/${canvas}` : k.startsWith(`${project}/`)) this.boards.delete(k)
+  }
+
+  assets(project: string) {
+    if (!SLUG.test(project)) throw new Oops('bad project name')
+    return path.join(this.dir, project, 'assets')
+  }
+
+  get(project: string, canvas: string, create = false): Board {
+    if (!SLUG.test(project) || !SLUG.test(canvas) || canvas === 'assets') throw new Oops(`bad canvas "${project}/${canvas}". Use project/canvas with lowercase letters, numbers and dashes`)
+    const key = `${project}/${canvas}`
+    let b = this.boards.get(key)
+    if (!b) {
+      const exists = fs.existsSync(path.join(this.dir, key, 'canvas.json'))
+      if (!exists && !create) throw new Oops(`no canvas "${key}"`)
+      b = new Board(this, project, canvas)
+      if (!exists) {
+        // New projects start with the house look.
+        if (!fs.existsSync(path.join(this.dir, project))) writeSafe(path.join(this.dir, project, 'design.css'), PRESETS.Dither)
+        b.save()
+      }
+      this.boards.set(key, b)
+    }
+    return b
+  }
+
+  /** Deleting moves the folder to .trash, so nothing is lost by a slip. */
+  trash(project: string, canvas?: string) {
+    const b = this.get(project, canvas ?? this.names().find((t) => t.project === project)?.canvases[0] ?? 'none')
+    const from = canvas ? b.dir : path.dirname(b.dir)
+    if (b.side.chats.some((c) => c.busy)) throw new Oops('The agent is working there. Stop it or wait for it to finish first.')
+    const token = `${Date.now()}-${project}${canvas ? `-${canvas}` : ''}`
+    const to = path.join(this.dir, '.trash', token)
+    fs.mkdirSync(path.dirname(to), { recursive: true })
+    fs.renameSync(from, to)
+    for (const k of [...this.boards.keys()]) if (canvas ? k === `${project}/${canvas}` : k.startsWith(`${project}/`)) this.boards.delete(k)
+    return token
+  }
+  restore(token: string, project: string, canvas?: string) {
+    if (!/^\d+-[a-z0-9-]+$/.test(token) || !SLUG.test(project) || (canvas && !SLUG.test(canvas))) throw new Oops('That cannot be restored.')
+    const from = path.join(this.dir, '.trash', token)
+    const to = path.join(this.dir, project, canvas ?? '')
+    if (!fs.existsSync(from)) throw new Oops('That is no longer in the trash.')
+    if (fs.existsSync(to)) throw new Oops(`"${canvas ?? project}" already exists.`)
+    fs.mkdirSync(path.dirname(to), { recursive: true })
+    fs.renameSync(from, to)
+  }
+
+  /** What agents should remember about a project: decisions, not a diary. A plain file anyone can edit. */
+  notes(project: string) {
+    const f = path.join(this.dir, project, 'notes.md')
+    return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim() : ''
+  }
+  setNotes(project: string, text: string) {
+    writeSafe(path.join(this.dir, project, 'notes.md'), text.trim().slice(0, 8000) + '\n')
+    for (const b of this.boards.values()) if (b.project === project) b.push('user', [])
+  }
+  remember(project: string, text: string) {
+    const line = `- ${new Date().toLocaleDateString('sv')}: ${text.replace(/\s+/g, ' ').trim().slice(0, 240)}`
+    const now = this.notes(project)
+    if (now.length + line.length > NOTES) throw new Oops(`The project notes are full. Drop what no longer holds with edit(forget: "words from the line"), then add this.\n${now}`)
+    this.setNotes(project, `${now}\n${line}`)
+  }
+  forget(project: string, words: string) {
+    const lines = this.notes(project).split('\n')
+    const hit = lines.filter((l) => l.toLowerCase().includes(words.toLowerCase().trim()))
+    if (hit.length !== 1) throw new Oops(`"${words}" must match exactly one line of the notes, it matches ${hit.length}.`)
+    this.setNotes(project, lines.filter((l) => l !== hit[0]).join('\n'))
+  }
+
+  design(project: string) {
+    const f = path.join(this.dir, project, 'design.css')
+    return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : PRESETS.Plain
+  }
+  setDesign(project: string, css: string, from: Board) {
+    writeSafe(path.join(this.dir, project, 'design.css'), css)
+    for (const b of this.boards.values()) if (b !== from && b.project === project) b.push('user', [])
+  }
+}

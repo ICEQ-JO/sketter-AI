@@ -1,0 +1,35 @@
+*, ::before, ::after { box-sizing: border-box; }
+html { height: 100%; }
+body { margin: 0; min-height: 100%; background: var(--bg, #fff); color: var(--fg, #17191c); font: 16px/1.5 var(--body, sans-serif); -webkit-font-smoothing: antialiased; }
+h1, h2, h3, h4, p, figure, ul, ol, pre { margin: 0; }
+h1, h2, h3, h4 { font-family: var(--display, inherit); line-height: 1.08; text-wrap: balance; }
+code, pre, kbd { font-family: var(--mono, monospace); }
+img, video, svg { max-width: 100%; }
+button, input, select, textarea { font: inherit; color: inherit; }
+sk-flow, sk-chart { display: block; }
+sk-flow svg, sk-chart > svg { display: block; width: 100%; height: auto; margin: auto; overflow: visible; }
+sk-flow text { font: 500 17px var(--body); fill: var(--fg); }
+sk-flow rect { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; rx: min(var(--radius), 14px); }
+sk-flow .hot rect { fill: var(--accent); stroke: var(--accent); }
+sk-flow .hot text { fill: var(--on-accent); }
+sk-flow .edge { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+sk-flow marker path { fill: var(--muted); }
+sk-flow .label { font-size: 14px; fill: var(--muted); }
+sk-chart text { font: 14px var(--body); fill: var(--muted); text-anchor: middle; }
+sk-chart .value { font-weight: 600; font-size: 16px; fill: var(--fg); }
+sk-chart .axis { stroke: var(--line); stroke-width: 1.5; }
+sk-chart .mark { fill: var(--fg); }
+sk-chart .hot { fill: var(--accent); }
+sk-chart polyline { fill: none; stroke: var(--fg); stroke-width: 2.5; }
+sk-chart .area { fill: var(--fg); opacity: 0.1; }
+sk-chart .donut { display: flex; align-items: center; gap: 32px; }
+sk-chart .donut svg { flex: 0 1 260px; min-width: 0; }
+sk-chart .arc { fill: none; stroke: color-mix(in oklab, var(--fg), var(--bg) calc(var(--i) * 70%)); stroke-width: 34; }
+sk-chart .arc.hot { stroke: var(--accent); }
+sk-chart .donut ul { list-style: none; padding: 0; }
+sk-chart .donut li::before { content: ''; display: inline-block; width: 11px; height: 11px; margin-right: 9px; background: color-mix(in oklab, var(--fg), var(--bg) calc(var(--i) * 70%)); }
+sk-chart .donut li.hot::before { background: var(--accent); }
+.sk-editing * { cursor: text !important; }
+.sk-editing .sk-over { outline: 1.5px dashed #ff4326 !important; outline-offset: 3px; }
+.sk-editing .sk-picked { outline: 2px solid #ff4326 !important; outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; } }

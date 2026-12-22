@@ -1,0 +1,19 @@
+<style>
+main{height:100vh;display:grid;grid-template-columns:1.15fr 1fr;align-items:center;padding:0 72px}
+h1{font-size:176px;text-transform:uppercase;line-height:.76}
+p{margin-top:36px;font-size:26px;color:var(--muted)} b{color:var(--accent);font-weight:400}
+canvas{width:600px;height:430px;image-rendering:pixelated;margin-left:-20px}
+</style>
+<main><div><h1>Shipping with AI agents</h1><p>The model is rented. <b>The system around it is yours.</b></p></div><canvas width="200" height="143"></canvas></main>
+<script>
+const c=document.querySelector('canvas'),g=c.getContext('2d'),W=200,H=143
+const B=[0,8,2,10,12,4,14,6,3,11,1,9,15,7,13,5]
+let last=0
+function draw(t){requestAnimationFrame(draw);if(t-last<80)return;last=t;t/=1000
+const Z=new Float32Array(W*H).fill(-9),L=new Float32Array(W*H).fill(-1),A=new Uint8Array(W*H),q=1.1+Math.sin(t*.5)*.12,C=Math.cos(q),S=Math.sin(q)
+for(let i=0;i<380;i++){const u=i/380*6.283,cu=Math.cos(u),su=Math.sin(u),lag=((t*.8-u)%6.283+6.283)%6.283
+for(let j=0;j<100;j++){const v=j/100*6.283,cv=Math.cos(v),sv=Math.sin(v),r=1+.36*cv,x=r*cu,y=r*su*C-.36*sv*S,z=r*su*S+.36*sv*C,p=4.6/(4.6-z),X=W/2+x*p*62|0,Y=H/2+y*p*62|0,k=Y*W+X
+if(X<0||Y<0||X>=W||Y>=H||z<Z[k])continue;Z[k]=z;const ny=cv*su*C-sv*S,nz=cv*su*S+sv*C;L[k]=Math.max(.05,-ny*.6+nz*.5-cv*cu*.35);A[k]=lag<.8}}
+g.clearRect(0,0,W,H);for(let y=0;y<H;y++)for(let x=0;x<W;x++){const k=y*W+x;if(L[k]+A[k]*.25>(B[(y%4)*4+x%4]+.5)/16){g.fillStyle=A[k]?'#ff4326':'#fff';g.fillRect(x,y,1,1)}}}
+requestAnimationFrame(draw)
+</script>
