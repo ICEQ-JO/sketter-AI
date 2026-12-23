@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import type { Browser } from 'puppeteer-core'
+import { inApp, shootInApp } from './desktop.ts'
 import { Oops } from './store.ts'
 
 const PLACES = [
@@ -13,6 +14,7 @@ let idle: NodeJS.Timeout
 
 /** A small JPEG of a page, plus any script errors, so the agent can check its own work. */
 export async function shoot(url: string, w: number, h: number, max = 1000) {
+  if (inApp) return shootInApp(url, w, h, max)
   const exe = PLACES.find((p) => p && fs.existsSync(p))
   if (!exe) throw new Oops('Screenshots need Chrome, Chromium or Edge. Set SKITTER_CHROME to its path.')
   browser ??= import('puppeteer-core').then((p) => p.default.launch({ executablePath: exe, headless: true, args: ['--hide-scrollbars', '--mute-audio'] }))

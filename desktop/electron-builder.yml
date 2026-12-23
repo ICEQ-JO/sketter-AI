@@ -1,0 +1,25 @@
+appId: app.skitter.canvas
+productName: Skitter
+copyright: MIT licensed
+directories: { app: stage, output: out, buildResources: build }
+files: ["**/*"]
+npmRebuild: false
+publish: { provider: github, owner: ICEQ-JO, repo: sketter-AI, releaseType: draft }
+# No version in the names, so agents keep finding the app after an update.
+artifactName: Skitter-${os}-${arch}.${ext}
+linux:
+  target: [AppImage, deb]
+  category: Graphics
+  executableName: skitter
+  syncDesktopName: true
+  maintainer: Skitter contributors
+  synopsis: One canvas for you and your agent
+mac:
+  target: [{ target: dmg, arch: [arm64, x64] }, { target: zip, arch: [arm64, x64] }]
+  category: public.app-category.productivity
+  # Signed for this computer only. Without an Apple account, people allow it once in Settings.
+  identity: "-"
+  hardenedRuntime: false
+win:
+  target: [{ target: nsis, arch: [x64] }]
+nsis: { oneClick: true, perMachine: false }

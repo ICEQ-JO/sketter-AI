@@ -8,3 +8,7 @@ lib
 # Your own canvases and chats stay on your computer.
 /projects
 /old-prototype/canvases
+
+# The desktop app, while it is being built.
+/desktop/stage
+/desktop/out

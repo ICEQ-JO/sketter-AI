@@ -264,7 +264,7 @@ export function Home({ info, refresh, open, say }: { info: Info; refresh: () => 
         )}
       </div>
       {menu && <Menu {...menu} onClose={() => setMenu(null)} />}
-      {connect && <Connect mcp={info.mcp} dir={info.dir} chat={info.chat} onClose={() => setConnect(false)} />}
+      {connect && <Connect mcp={info.mcp} env={info.mcpEnv} dir={info.dir} chat={info.chat} onClose={() => setConnect(false)} />}
     </main>
   )
 }

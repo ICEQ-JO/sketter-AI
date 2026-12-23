@@ -7,7 +7,7 @@
 
 <p align="center"><b>A free, open source infinite canvas that AI agents can read, draw on and remember.</b></p>
 
-<p align="center"><a href="https://skitter-canvas.vercel.app">Website</a> · <a href="#run-it">Run it</a> · <a href="#any-agent-through-mcp">Connect an agent</a> · <a href="site/public/film.mp4">Watch the film</a> · <a href="docs/compare.md">Compare</a></p>
+<p align="center"><a href="https://skitter-canvas.vercel.app">Website</a> · <a href="#get-the-app">Get the app</a> · <a href="#any-agent-through-mcp">Connect an agent</a> · <a href="site/public/film.mp4">Watch the film</a> · <a href="docs/compare.md">Compare</a></p>
 
 <p align="center">If Skitter is useful to you, a star helps other people find it.</p>
 
@@ -22,7 +22,21 @@ Draw it, drop it in, or ask for it. Diagrams, slides, small live pages, films, p
 
 ![The home page](docs/home.webp)
 
-## Run it
+## Get the app
+
+The first version is being tested and will appear in [Releases](https://github.com/ICEQ-JO/sketter-AI/releases). Until then, [run it from the code](#run-it-from-the-code). Download it and open it. You do not need Node or a terminal.
+
+| | File | The first time |
+|---|---|---|
+| **Linux** | `.AppImage`, or `.deb` for Ubuntu and Debian | Make the AppImage executable: right-click, Properties, allow running it. It then adds itself to your app menu |
+| **Windows** | `.exe` | If Windows warns you, choose **More info**, then **Run anyway** |
+| **Mac** | `.dmg`, `arm64` for Apple chips and `x64` for Intel | Drag it to Applications and open it. If the Mac blocks it, go to System Settings, Privacy & Security, **Open Anyway** |
+
+The warnings appear because the app is not signed with a paid certificate. On Windows and with the AppImage, it updates itself. On a Mac it tells you when there is a new version.
+
+Your canvases are in the `Skitter` folder in your home folder. **File, Keep Canvases Somewhere Else** changes that. To use it with your agents, in any project, press **Connect an agent** on the home page. An agent can open the app by itself when it needs it.
+
+## Run it from the code
 
 Needs Node 22.18 or newer.
 
@@ -160,6 +174,8 @@ Scroll to pan. `Ctrl` + scroll or pinch to zoom.
 ## Code
 
 `src/store.ts` holds canvases and history, `src/agent.ts` what agents can do, `src/chat.ts` the in-app chat, `src/frame.js` what runs inside frames, `src/diagram.ts` diagram text and layout, `src/areas.ts` finds the parts of a canvas, `web/nav.tsx` the address bar, `web/places.tsx` the map, `web/marks.tsx` the marks, `web/chat.tsx` the chat, `web/home.tsx` the home page, `web/board.tsx` the canvas. `npm test` runs the tests. `site/` is the landing page: `npm run site` opens it, `npm run site:build` builds it. `node scripts/brand.mjs` redraws the banner and share image.
+
+`desktop/` is the desktop app: `cd desktop && npm install && npm run dist` builds it for your system.
 
 `old-prototype/` is the first version, kept for reference.
 

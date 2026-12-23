@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import * as agent from './agent.ts'
 import * as chat from './chat.ts'
+import { active, LINK } from './desktop.ts'
 import { PRESETS } from './design.ts'
 import { MIME } from './files.ts'
 import { closeBrowser } from './shot.ts'
@@ -24,7 +25,7 @@ const CDN = 'https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare
 // Frames run agent-written code, so they get their own empty origin and almost no network.
 const FRAME_CSP = `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' ${CDN}; style-src 'unsafe-inline' https:; font-src https: data:; img-src https: data: blob:; media-src https: data: blob:; connect-src ${CDN}; worker-src blob:`
 /** What to type to connect an agent to this copy of Skitter. */
-const MCP = INSTALLED ? ['npx', '-y', 'skitter-canvas', 'mcp'] : ['node', path.join(import.meta.dirname, 'mcp.ts')]
+const MCP = LINK ? [LINK.command, ...LINK.args] : INSTALLED ? ['npx', '-y', 'skitter-canvas', 'mcp'] : ['node', path.join(import.meta.dirname, 'mcp.ts')]
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/
 
 /** Only pages from this app may call it. The custom header stops plain cross-site forms. */
@@ -53,6 +54,7 @@ const server = http.createServer(async (req, res) => {
     res.end(JSON.stringify(data))
   }
   if (!allowed(req)) return json({ error: 'forbidden' }, 403)
+  active()
   try {
     const url = new URL(req.url!, BASE)
     const [root, a, b, c] = url.pathname.split('/').slice(1).map(decodeURIComponent)
@@ -76,7 +78,7 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'GET') {
       if (a === 'health') return json({ skitter: 2, pid: process.pid })
-      if (a === 'tree') return json({ tree: store.tree(), chat: chat.available(), presets: PRESETS, mcp: MCP, dir: store.dir })
+      if (a === 'tree') return json({ tree: store.tree(), chat: chat.available(), presets: PRESETS, mcp: MCP, mcpEnv: LINK?.env ?? {}, dir: store.dir })
       if (a === 'search') return json({ found: store.search(q.get('q') ?? '') })
       if (a === 'events') {
         const board = store.get(q.get('project')!, q.get('canvas')!)
@@ -84,7 +86,7 @@ const server = http.createServer(async (req, res) => {
         const push = (p: unknown) => void res.write(`data: ${JSON.stringify(p)}\n\n`)
         push({ state: board.state(), by: 'user', touched: [] })
         board.listeners.add(push)
-        const beat = setInterval(() => res.write(':\n\n'), 20_000)
+        const beat = setInterval(() => (active(), res.write(':\n\n')), 20_000)
         res.on('close', () => (clearInterval(beat), board.listeners.delete(push)))
         return
       }

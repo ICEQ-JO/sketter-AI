@@ -5,7 +5,7 @@ import { Board } from './board.tsx'
 import { Home } from './home.tsx'
 import { moved, SHOT, type Say } from './util.ts'
 
-export type Info = { tree: Tree; chat: boolean; presets: Record<string, string>; mcp: string[]; dir: string }
+export type Info = { tree: Tree; chat: boolean; presets: Record<string, string>; mcp: string[]; mcpEnv: Record<string, string>; dir: string }
 
 const readHash = (): Where | null => {
   const [project, canvas] = decodeURIComponent(location.hash.slice(1)).split('/')

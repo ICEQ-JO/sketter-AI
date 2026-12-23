@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { LINK } from './desktop.ts'
 import { persona } from './guide.ts'
 import { nameOf } from './areas.ts'
 import { agentOf, Oops, type Board, type Snap } from './store.ts'
@@ -64,7 +65,8 @@ export function stop(b: Board, id: string) {
 export const stopAll = () => running.forEach((p) => p.kill('SIGTERM'))
 
 function start(b: Board, chat: Chat, prompt: string, port: number, model?: string) {
-  const server = { command: process.execPath, args: [path.join(import.meta.dirname, import.meta.filename.endsWith('.js') ? 'mcp.js' : 'mcp.ts')], env: { SKITTER_PORT: String(port), SKITTER_CHAT: '1', SKITTER_AGENT: chat.id } }
+  const mcp = LINK ?? { command: process.execPath, args: [path.join(import.meta.dirname, import.meta.filename.endsWith('.js') ? 'mcp.js' : 'mcp.ts')], env: {} }
+  const server = { ...mcp, env: { ...mcp.env, SKITTER_PORT: String(port), SKITTER_CHAT: '1', SKITTER_AGENT: chat.id } }
   const args = [
     '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
     '--restricted', '--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: { skitter: server } }),

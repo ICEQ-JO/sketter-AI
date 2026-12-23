@@ -54,7 +54,9 @@ export async function toPdf(dir: string, file: string): Promise<string | null> {
 export async function textOf(file: string): Promise<string> {
   if (/\.docx$/i.test(file)) return (await (await import('mammoth')).default.extractRawText({ path: file })).value.replace(/\n{3,}/g, '\n\n').trim()
   if (/\.pdf$/i.test(file)) {
-    const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs')
+    const { getDocument, GlobalWorkerOptions } = await import('pdfjs-dist/legacy/build/pdf.mjs')
+    // Inside the desktop app it does not notice it runs in Node, and asks where its worker is.
+    if (process.versions.electron) GlobalWorkerOptions.workerSrc = import.meta.resolve('pdfjs-dist/legacy/build/pdf.worker.mjs')
     const task = getDocument({ data: new Uint8Array(fs.readFileSync(file)), useSystemFonts: true, verbosity: 0 })
     const pdf = await task.promise
     const pages: string[] = []

@@ -1,0 +1,17 @@
+{
+  "name": "skitter-desktop",
+  "private": true,
+  "type": "module",
+  "description": "Builds the Skitter desktop app. Run npm install here, then npm run dist.",
+  "scripts": {
+    "stage": "node stage.mjs",
+    "start": "node stage.mjs && electron stage",
+    "dist": "node stage.mjs && electron-builder --publish never",
+    "test": "node smoke.mjs"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "electron-updater": "^6.8.11"
+  }
+}

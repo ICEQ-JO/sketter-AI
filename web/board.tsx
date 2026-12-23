@@ -1421,7 +1421,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
           onDrop={(id) => (leave(), setSel(id ? sel.filter((s) => s !== id) : []))} onClearPick={() => setPick(null)} onGo={(id) => { const a = parts.find((x) => x.id === id) ?? find(id); if (a) visit(a) }} />
       )}
       {menu && <Menu {...menu} onClose={() => setMenu(null)} />}
-      {dialog === 'connect' && <Connect mcp={info.mcp} dir={info.dir} chat={info.chat} onClose={() => setDialog(null)} />}
+      {dialog === 'connect' && <Connect mcp={info.mcp} env={info.mcpEnv} dir={info.dir} chat={info.chat} onClose={() => setDialog(null)} />}
       {dialog === 'help' && <Help onClose={() => setDialog(null)} />}
       {dialog === 'commands' && (
         <Palette onClose={() => setDialog(null)} more={elsewhere} actions={[

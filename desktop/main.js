@@ -1,0 +1,203 @@
+// The desktop app: a window on Skitter's own server, which runs beside it.
+import { execFile } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { app, BrowserWindow, dialog, Menu, nativeTheme, shell, utilityProcess } from 'electron'
+import updater from 'electron-updater'
+
+const PORT = Number(process.env.SKITTER_PORT ?? 4747)
+const BASE = `http://localhost:${PORT}`
+const HIDDEN = '--background'
+const IDLE = 30 * 60_000
+const REPO = 'https://github.com/ICEQ-JO/sketter-AI'
+const mac = process.platform === 'darwin'
+
+if (process.env.SKITTER_DATA) app.setPath('userData', process.env.SKITTER_DATA)
+const home = app.getPath('userData')
+const memo = path.join(home, 'settings.json')
+let settings = {}
+try { settings = JSON.parse(fs.readFileSync(memo, 'utf8')) } catch {}
+const save = (more) => {
+  settings = { ...settings, ...more }
+  fs.mkdirSync(home, { recursive: true })
+  fs.writeFileSync(memo, JSON.stringify(settings, null, 2))
+}
+const folder = () => process.env.SKITTER_DIR ?? settings.folder ?? path.join(os.homedir(), 'Skitter')
+
+/** What an agent runs to reach this app. An AppImage lives at a new address each run, so the script is kept outside it. */
+const exe = process.env.APPIMAGE ?? process.execPath
+const script = path.join(home, 'mcp.mjs')
+// Where Linux blocks the sandbox, an AppImage puts --no-sandbox first, which Node refuses. Already having it last stops that.
+const mcp = { command: exe, args: process.env.APPIMAGE ? [script, '--no-sandbox'] : [script], env: { ELECTRON_RUN_AS_NODE: '1' } }
+
+let win
+let server
+let quitting = false
+let seen = Date.now()
+
+const healthy = () => fetch(`http://127.0.0.1:${PORT}/api/health`, { signal: AbortSignal.timeout(1500) }).then((r) => r.json()).then((j) => !!j.skitter, () => false)
+
+/** Apps opened from an icon get a bare PATH. The user's shell knows where `claude` is. */
+const shellPath = () => new Promise((done) => {
+  if (process.platform === 'win32') return done([process.env.PATH, path.join(os.homedir(), '.local', 'bin')].join(';'))
+  const extra = [`${os.homedir()}/.local/bin`, '/opt/homebrew/bin', '/usr/local/bin']
+  execFile(process.env.SHELL || '/bin/sh', ['-ilc', 'env'], { timeout: 4000, maxBuffer: 1e7 }, (_, out) => {
+    const found = String(out ?? '').match(/^PATH=(.+)$/m)?.[1]
+    done([...new Set([...(found ?? process.env.PATH ?? '').split(':'), ...extra])].filter((p) => p && !(process.env.APPDIR && p.startsWith(process.env.APPDIR))).join(':'))
+  })
+})
+
+async function serve() {
+  if (await healthy()) return true // already running, from a terminal perhaps
+  const env = { ...process.env, PATH: await shellPath(), SKITTER_PORT: String(PORT), SKITTER_DIR: folder(), SKITTER_MCP: JSON.stringify(mcp) }
+  // The AppImage's own libraries are not for the programs Skitter starts.
+  if (process.env.APPDIR) for (const k of ['LD_LIBRARY_PATH', 'GSETTINGS_SCHEMA_DIR']) delete env[k]
+  let said = ''
+  let gone = false
+  server = utilityProcess.fork(path.join(import.meta.dirname, 'lib', 'server.js'), [], { env, stdio: 'pipe', serviceName: 'Skitter server' })
+  server.stdout?.on('data', (d) => process.stdout.write(d))
+  server.stderr?.on('data', (d) => (said = (said + d).slice(-1500), process.stderr.write(d)))
+  server.on('message', async (m) => {
+    if (m.type === 'active') seen = Date.now()
+    if (m.type === 'shoot') {
+      const reply = await shoot(m).catch((e) => ({ error: String(e.message ?? e) }))
+      server?.postMessage({ type: 'shot', id: m.id, ...reply })
+    }
+  })
+  server.on('exit', () => {
+    gone = true
+    server = undefined
+    if (quitting) return
+    if (!win) return app.quit() // nobody is looking, and an agent can open it again
+    dialog.showMessageBox({ type: 'error', message: 'Skitter stopped working', detail: `Your work is saved in ${folder()}.\n\n${said.trim()}`, buttons: ['Restart', 'Quit'] }).then((r) => (r.response === 0 && app.relaunch(), app.quit()))
+  })
+  for (let i = 0; i < 150 && !gone; i++) {
+    if (await healthy()) return true
+    await new Promise((r) => setTimeout(r, 60))
+  }
+  dialog.showErrorBox('Skitter could not start', said.trim() || `Nothing answered on port ${PORT}.`)
+  return false
+}
+
+/** Pictures for agents, made by the app itself, so nobody needs Chrome. */
+async function shoot({ url, w, h, max }) {
+  if (!url.startsWith(`${BASE}/`)) throw new Error('not a Skitter page')
+  const k = Math.min(1, max / Math.max(w, Math.min(h, 4000)))
+  const page = new BrowserWindow({ show: false, frame: false, useContentSize: true, width: Math.round(w), height: Math.min(4000, Math.round(h)), enableLargerThanScreen: true, webPreferences: { offscreen: true, sandbox: true, partition: 'shots' } })
+  const errors = []
+  try {
+    page.webContents.setAudioMuted(true)
+    page.webContents.on('console-message', (e) => e.level === 'error' && /^Uncaught/.test(e.message) && errors.push(e.message.replace(/^Uncaught (\w*Error: )?/, '$1')))
+    await Promise.race([page.loadURL(url), new Promise((_, no) => setTimeout(() => no(new Error('the page took too long')), 15_000))])
+    await new Promise((r) => setTimeout(r, 1300)) // let pictures and entrance animations finish
+    const img = await page.webContents.capturePage()
+    return { data: img.resize({ width: Math.max(1, Math.round(w * k)) }).toJPEG(72).toString('base64'), errors }
+  } finally {
+    page.destroy()
+  }
+}
+
+const outside = (url) => /^(https?|mailto):/.test(url) && shell.openExternal(url)
+
+function show() {
+  if (win) return win.isMinimized() && win.restore(), win.show(), win.focus()
+  const { width = 1360, height = 860, x, y, full } = settings.window ?? {}
+  win = new BrowserWindow({ width, height, x, y, minWidth: 420, minHeight: 480, title: 'Skitter', icon: path.join(import.meta.dirname, 'icon.png'), autoHideMenuBar: true, backgroundColor: nativeTheme.shouldUseDarkColors ? '#121314' : '#f7f8f8', webPreferences: { sandbox: true, spellcheck: false } })
+  if (full) win.maximize()
+  win.webContents.setWindowOpenHandler(({ url }) => (outside(url), { action: 'deny' }))
+  win.webContents.on('will-navigate', (e) => { if (!e.url.startsWith(`${BASE}/`)) e.preventDefault(), outside(e.url) })
+  win.on('close', () => save({ window: { ...win.getNormalBounds(), full: win.isMaximized() } }))
+  win.on('closed', () => ((win = undefined), mac || app.quit()))
+  win.loadURL(`${BASE}/`)
+}
+
+async function pick() {
+  const r = await dialog.showOpenDialog({ title: 'Where should your canvases be kept?', defaultPath: folder(), properties: ['openDirectory', 'createDirectory'] })
+  if (r.canceled) return
+  save({ folder: r.filePaths[0] })
+  app.relaunch()
+  app.quit()
+}
+
+const { autoUpdater } = updater
+let asked = false
+function updates() {
+  if (!app.isPackaged || process.env.SKITTER_NO_UPDATE) return
+  // Macs only let signed apps replace themselves, so there it points to the download.
+  autoUpdater.autoDownload = !mac
+  autoUpdater.on('error', (e) => asked && ((asked = false), dialog.showMessageBox({ message: 'Could not check for updates', detail: String(e.message).split('\n')[0] })))
+  autoUpdater.on('update-not-available', () => asked && ((asked = false), dialog.showMessageBox({ message: 'You have the newest Skitter', detail: `Version ${app.getVersion()}` })))
+  autoUpdater.on('update-available', async (i) => {
+    if (!mac || !win) return
+    const r = await dialog.showMessageBox(win, { message: `Skitter ${i.version} is out`, buttons: ['Download', 'Later'], cancelId: 1 })
+    if (r.response === 0) outside(`${REPO}/releases/latest`)
+  })
+  autoUpdater.on('update-downloaded', async (i) => {
+    if (!win) return // it installs when Skitter closes
+    const r = await dialog.showMessageBox(win, { message: `Skitter ${i.version} is ready`, detail: 'Your canvases stay as they are.', buttons: ['Restart to update', 'Later'], cancelId: 1 })
+    if (r.response === 0) (quitting = true), autoUpdater.quitAndInstall()
+  })
+  const look = () => autoUpdater.checkForUpdates().catch(() => {})
+  look()
+  setInterval(look, 6 * 3600_000).unref()
+}
+
+function menu() {
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    ...(mac ? [{ role: 'appMenu' }] : []),
+    { label: 'File', submenu: [
+      { label: 'Show My Canvases', click: () => (fs.mkdirSync(folder(), { recursive: true }), shell.openPath(folder())) },
+      { label: 'Keep Canvases Somewhere Else…', click: pick },
+      { type: 'separator' },
+      { label: 'Check for Updates…', enabled: app.isPackaged, click: () => ((asked = true), autoUpdater.checkForUpdates().catch(() => {})) },
+      { type: 'separator' },
+      { role: mac ? 'close' : 'quit' },
+    ] },
+    { role: 'editMenu' },
+    { label: 'Window', submenu: [{ role: 'minimize' }, { role: 'togglefullscreen' }, { role: 'toggleDevTools' }] },
+    { role: 'help', submenu: [{ label: 'Skitter on GitHub', click: () => outside(REPO) }, { label: 'Report a Problem', click: () => outside(`${REPO}/issues/new`) }] },
+  ]))
+}
+
+/** An AppImage is one file with no installer, so it adds its own icon to the app menu. */
+function addIcon() {
+  if (!process.env.APPIMAGE) return
+  const data = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share')
+  const icon = path.join(data, 'icons', 'hicolor', '512x512', 'apps', 'skitter.png')
+  const entry = path.join(data, 'applications', 'skitter.desktop')
+  const text = `[Desktop Entry]\nType=Application\nName=Skitter\nComment=One canvas for you and your agent\nExec="${exe}" %U\nIcon=${icon}\nTerminal=false\nCategories=Graphics;\nStartupWMClass=skitter\n`
+  try {
+    if (fs.existsSync(entry) && fs.readFileSync(entry, 'utf8') === text) return
+    for (const f of [icon, entry]) fs.mkdirSync(path.dirname(f), { recursive: true })
+    fs.writeFileSync(icon, fs.readFileSync(path.join(import.meta.dirname, 'icon.png')))
+    fs.writeFileSync(entry, text)
+  } catch (e) {
+    console.error(e)
+  }
+}
+
+if (!app.requestSingleInstanceLock()) app.quit()
+else {
+  app.on('second-instance', async (_, argv) => {
+    await app.whenReady()
+    if (!server && !(await serve())) return // the one in the terminal was closed
+    if (!argv.includes(HIDDEN)) show()
+  })
+  app.on('activate', () => show())
+  app.on('window-all-closed', () => {}) // pictures for agents open and close windows too
+  app.on('before-quit', () => (quitting = true, server?.kill()))
+  app.whenReady().then(async () => {
+    fs.mkdirSync(home, { recursive: true })
+    fs.writeFileSync(script, fs.readFileSync(path.join(import.meta.dirname, 'lib', 'mcp.js')))
+    menu()
+    if (!(await serve())) return app.quit()
+    if (process.argv.includes(HIDDEN)) {
+      // Started by an agent. It leaves by itself when nobody has used it for a while.
+      if (mac) app.dock?.hide()
+      setInterval(() => !win && Date.now() - seen > IDLE && app.quit(), 60_000).unref()
+    } else show()
+    addIcon()
+    updates()
+  })
+}

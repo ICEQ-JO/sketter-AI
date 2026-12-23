@@ -21,9 +21,13 @@ const up = () => fetch(`${API}/health`).then((r) => r.ok, () => false)
 /** The canvas server outlives the agent session, so open browser tabs stay connected. */
 async function ensure() {
   if (await up()) return
-  if (!fs.existsSync(path.join(ROOT, 'dist/index.html'))) spawnSync(process.execPath, [path.join(ROOT, 'node_modules/vite/bin/vite.js'), 'build'], { cwd: ROOT, stdio: 'ignore' })
-  spawn(process.execPath, [path.join(import.meta.dirname, import.meta.filename.endsWith('.js') ? 'server.js' : 'server.ts')], { cwd: ROOT, detached: true, stdio: 'ignore' }).unref()
-  for (let i = 0; i < 50; i++) {
+  if (process.versions.electron) {
+    // This copy came with the desktop app, so open that, without a window.
+    const { ELECTRON_RUN_AS_NODE: _, ...env } = process.env
+    spawn(process.env.APPIMAGE ?? process.execPath, ['--background'], { detached: true, stdio: 'ignore', env }).on('error', () => {}).unref()
+  } else if (!fs.existsSync(path.join(ROOT, 'dist/index.html'))) spawnSync(process.execPath, [path.join(ROOT, 'node_modules/vite/bin/vite.js'), 'build'], { cwd: ROOT, stdio: 'ignore' })
+  if (!process.versions.electron) spawn(process.execPath, [path.join(import.meta.dirname, import.meta.filename.endsWith('.js') ? 'server.js' : 'server.ts')], { cwd: ROOT, detached: true, stdio: 'ignore' }).unref()
+  for (let i = 0; i < 200; i++) {
     if (await up()) return
     await new Promise((r) => setTimeout(r, 100))
   }
