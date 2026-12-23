@@ -23,3 +23,5 @@ mac:
 win:
   target: [{ target: nsis, arch: [x64] }]
 nsis: { oneClick: true, perMachine: false }
+# The older AppImage format needs libfuse2, which Ubuntu no longer has.
+toolsets: { appimage: "1.0.3" }
