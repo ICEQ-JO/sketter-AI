@@ -1,12 +1,24 @@
-# Skitter
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/brand/banner-dark.png">
+    <img src="docs/brand/banner-light.png" alt="Skitter. One canvas for you and your agent." width="100%">
+  </picture>
+</p>
 
-An infinite canvas you share with an AI agent. Draw boxes and arrows by hand, or ask for a diagram, a slide deck, an interactive explainer or an app screen. Drop in videos, posts, PDFs, Word files and images. Then connect, move and edit any of it.
+<p align="center"><b>A free, open source infinite canvas that AI agents can read, draw on and remember.</b></p>
 
-![The home page](docs/home.png)
+<p align="center"><a href="#run-it">Run it</a> · <a href="#any-agent-through-mcp">Connect an agent</a> · <a href="site/public/film.mp4">Watch the film</a> · <a href="docs/compare.md">Compare</a></p>
 
-It runs on your computer and your work is plain files.
+<p align="center"><a href="site/public/film.mp4"><img src="docs/brand/film.webp" alt="A flight over one canvas about Apollo 11, then an agent drawing a new one. Opens the film." width="800"></a></p>
 
-![A canvas](docs/canvas.png)
+Draw it, drop it in, or ask for it. Diagrams, slides, small live pages, films, posts, PDFs and photos sit side by side, and arrows connect any of them. Your agent works on the same canvas. It sees what you change and remembers what you decide.
+
+- **One idea, one item.** Agents write a few lines of text. Skitter draws real shapes you can move, restyle and link.
+- **Light on tokens.** An agent reads a canvas of 196 things as a map of 4,703 characters. The full list is 15,135. Then it opens one section at a time.
+- **Small to load.** 7 tools in 5,061 characters. Google Stitch, for comparison, has 18 in 53,027. [How this was measured](docs/compare.md).
+- **Yours.** It runs on your computer, and everything you make is a plain file.
+
+![The home page](docs/home.webp)
 
 ## Run it
 
@@ -27,9 +39,13 @@ On the home page, say what you want and press Start, or make a blank canvas. The
 
 ## Two ways to work with an agent
 
-**Chat inside the app.** This runs the [Claude Code](https://claude.com/claude-code) program already on your computer. Install it and run `claude` once to sign in. Skitter never sees your account. In the chat, the agent can use the canvas and search the web, but it cannot run commands or read your files. Ask from the bar at the bottom, or open the chat beside the canvas to read longer answers. Names in a reply take you to that place. Each reply shows its time and tokens, and one button undoes everything it did.
+### Chat inside the app
 
-**Any agent through MCP.** Claude Code finds `.mcp.json` when opened in this folder. To use it from anywhere:
+This runs the [Claude Code](https://claude.com/claude-code) program already on your computer. Install it and run `claude` once to sign in. Skitter never sees your account. In the chat, the agent can use the canvas and search the web, but it cannot run commands or read your files. Ask from the bar at the bottom, or open the chat beside the canvas to read longer answers. Names in a reply take you to that place. Each reply shows its time and tokens, and one button undoes everything it did.
+
+### Any agent through MCP
+
+Claude Code finds `.mcp.json` when opened in this folder. To use it from anywhere:
 
 ```sh
 claude mcp add --scope user skitter -- node /path/to/skitter/src/mcp.ts
@@ -86,6 +102,8 @@ hit > db: no (dashed red)
 
 LinkedIn profiles block previews, so they show as a simple name card. LinkedIn posts must be public.
 
+![One canvas about Apollo 11: 196 things and 144 connections](docs/canvas.webp)
+
 ## Files
 
 ```
@@ -128,10 +146,10 @@ Scroll to pan. `Ctrl` + scroll or pinch to zoom.
 
 ## Code
 
-`src/store.ts` holds canvases and history, `src/agent.ts` what agents can do, `src/chat.ts` the in-app chat, `src/frame.js` what runs inside frames, `src/diagram.ts` diagram text and layout, `src/areas.ts` finds the parts of a canvas, `web/nav.tsx` the address bar, `web/places.tsx` the map, `web/marks.tsx` the marks, `web/chat.tsx` the chat, `web/home.tsx` the home page, `web/board.tsx` the canvas. `npm test` runs the tests.
+`src/store.ts` holds canvases and history, `src/agent.ts` what agents can do, `src/chat.ts` the in-app chat, `src/frame.js` what runs inside frames, `src/diagram.ts` diagram text and layout, `src/areas.ts` finds the parts of a canvas, `web/nav.tsx` the address bar, `web/places.tsx` the map, `web/marks.tsx` the marks, `web/chat.tsx` the chat, `web/home.tsx` the home page, `web/board.tsx` the canvas. `npm test` runs the tests. `site/` is the landing page: `npm run site` opens it, `npm run site:build` builds it. `node scripts/brand.mjs` redraws the banner and share image.
 
 `old-prototype/` is the first version, kept for reference.
 
 ## Licence
 
-MIT
+MIT. The photos and archive film in the demo are from NASA.

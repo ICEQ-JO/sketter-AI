@@ -1,13 +1,15 @@
 {
   "name": "skitter-canvas",
   "version": "0.1.0",
-  "description": "A zoomable canvas you and your agent edit together.",
+  "description": "One canvas for you and your agent. A free, open source infinite canvas that AI agents can read, draw on and remember.",
   "scripts": {
     "start": "vite build --logLevel warn && node src/server.ts",
     "serve": "node src/server.ts",
     "build": "vite build",
     "dev": "vite",
     "mcp": "node src/mcp.ts",
+    "site": "vite -c site/vite.config.ts",
+    "site:build": "vite build -c site/vite.config.ts",
     "test": "node --test test/*.test.ts",
     "check": "tsc --noEmit",
     "build:package": "vite build --logLevel warn && node scripts/pack.mjs",

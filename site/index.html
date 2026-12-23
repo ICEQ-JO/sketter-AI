@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Skitter: an infinite canvas for you and your AI agent</title>
+<meta name="description" content="Free and open source. Draw it, drop it in, or ask for it. Your agent sees what you change and remembers what you decide. Runs on your computer." />
+<meta property="og:title" content="Skitter: one canvas for you and your agent" />
+<meta property="og:description" content="A free, open source infinite canvas that AI agents can read, draw on and remember." />
+<meta property="og:image" content="social.png" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="theme-color" content="#f7f8f8" />
+<link rel="icon" href="icon.svg" type="image/svg+xml" />
+<link rel="preload" href="jersey.woff2" as="font" type="font/woff2" crossorigin />
+<script type="module" src="/src/main.tsx"></script>
+</head>
+<body>
+<a class="skip" href="#run">Skip to install</a>
+<canvas id="sky" aria-hidden="true"></canvas>
+
+<header class="bar">
+  <a class="brand" href="#top" aria-label="Skitter, back to the start"><svg viewBox="0 0 28 20" aria-hidden="true"><path d="M2 14.5C5 6 7.5 2.5 9 4.5s-1.5 10 1 11 4.5-10 6.5-9.5-.5 7.5 2 8S23 8 26 5" /></svg><b>Skitter</b></a>
+  <nav class="where" aria-label="Places on this canvas">
+    <button type="button" id="prev" aria-label="Previous place"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M14 9H4m4-4L4 9l4 4" /></svg></button>
+    <button type="button" id="place" aria-expanded="false" aria-controls="places"><span>Start</span><svg viewBox="0 0 18 18" aria-hidden="true"><path d="m5 7 4 4 4-4" /></svg></button>
+    <button type="button" id="next" aria-label="Next place"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M4 9h10m-4-4 4 4-4 4" /></svg></button>
+    <ol id="places" hidden></ol>
+  </nav>
+  <a class="gh" href="https://github.com/ICEQ-JO/sketter-AI"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 .2a8 8 0 0 0-2.5 15.600c.4.1.5-.2.5-.4v-1.500c-2.200.5-2.700-.9-2.700-.9-.4-.9-.9-1.200-.9-1.200-.7-.5.1-.5.1-.5.8.1 1.200.8 1.200.8.7 1.200 1.900.9 2.300.7.1-.5.3-.9.5-1.100-1.800-.2-3.600-.9-3.600-3.900 0-.9.3-1.600.8-2.100-.1-.2-.4-1 .1-2.100 0 0 .7-.2 2.200.8a7.700 7.700 0 0 1 4 0c1.500-1 2.200-.8 2.200-.8.4 1.100.2 1.900.1 2.100.5.6.8 1.300.8 2.100 0 3.100-1.900 3.700-3.600 3.900.3.3.6.8.6 1.500v2.200c0 .2.1.5.6.4A8 8 0 0 0 8 .2Z" /></svg><span>GitHub</span></a>
+</header>
+
+<main id="world">
+  <svg id="wires" aria-hidden="true"></svg>
+  <div id="bits" aria-hidden="true"></div>
+
+  <section class="stop" id="top" data-name="Start">
+    <div class="hero">
+      <h1>One canvas for you and your agent</h1>
+      <p>Draw it, drop it in, or ask for it. Your agent works beside you, sees what you change and remembers what you decide.</p>
+      <div class="acts"><a class="solid" href="#run">Run it free</a><a class="line" href="#film" data-play>Watch the film</a></div>
+      <p class="hint" id="hint">Scroll to fly. Drag to look around.</p>
+    </div>
+  </section>
+
+  <section class="stop" id="film" data-name="The film">
+    <h2 class="sr">The film</h2>
+    <figure class="cinema">
+      <figcaption>Skitter in 65 seconds, with sound</figcaption>
+      <div class="screen"><video id="reel" src="film.mp4" poster="film.webp" preload="none" playsinline aria-label="Skitter launch film"></video><button type="button" id="play"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4v16l13-8z" /></svg><span>Play the film</span></button></div>
+    </figure>
+  </section>
+
+  <section class="stop" id="write" data-name="Write a diagram">
+    <div class="split">
+      <div class="say">
+        <h2>Write a few lines, get a real drawing</h2>
+        <p>This is Skitter's own code, running in this page. Change the text, or drag the shapes.</p>
+        <div id="editor"></div>
+      </div>
+      <div class="board" id="drawn"></div>
+    </div>
+  </section>
+
+  <section class="stop" id="things" data-name="Put anything on it">
+    <div class="pile">
+      <h2>Put anything on it, then connect it</h2>
+      <p>Films, PDFs, photos, posts, slides, and small live pages your agent builds. Go on, move them.</p>
+      <div class="board" id="heap"></div>
+    </div>
+  </section>
+
+  <section class="stop" id="point" data-name="Point at it">
+    <div class="split flip">
+      <div class="board" id="marks"></div>
+      <div class="say">
+        <h2>Move it. Mark it. Your agent knows.</h2>
+        <p>Drag a shape, or <span class="mouse">double-click</span><span class="touch">tap</span> one to say what should change. This is the text your agent gets.</p>
+        <div id="hears"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="stop" id="cost" data-name="What it reads">
+    <div class="wall">
+      <canvas id="text" width="1920" height="1080" role="img" aria-label="A canvas about Apollo 11 made of its own 15,135 characters, which fall into a 4,703 character map"></canvas>
+      <div class="tally">
+        <h2><span id="count">15,135</span> <em>characters to know a canvas of 196 things</em></h2>
+        <p>The full list is 15,135. Skitter hands your agent a map first, then one section at a time.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="stop" id="load" data-name="What it loads">
+    <div class="loads">
+      <h2>Light before it even starts</h2>
+      <p>An agent can load every tool a server offers before it does any work. One square is 100 characters.</p>
+      <div class="rows" id="rows">
+        <div><b>Skitter</b><span>7 tools, 5,061 characters</span><i style="--n:51" data-n="51"></i></div>
+        <div><b>Google Stitch</b><span>18 tools, 53,027 characters</span><i style="--n:530" data-n="530"></i></div>
+      </div>
+      <p class="fine">Measured December 2026. Some agents load tools only when needed, which shrinks the gap. <a href="https://github.com/ICEQ-JO/sketter-AI/blob/main/docs/compare.md">Full comparison, including where others are better</a></p>
+    </div>
+  </section>
+
+  <section class="stop" id="run" data-name="Run it">
+    <div class="split">
+      <div class="say">
+        <h2>Yours, on your computer</h2>
+        <p>Free, MIT licensed, no account. You need Node 22.18 or newer.</p>
+        <div class="code"><pre id="c1">git clone https://github.com/ICEQ-JO/sketter-AI.git
+cd sketter-AI
+npm install
+npm start</pre><button type="button" data-copy="c1">Copy</button></div>
+        <p>Then connect Claude Code, or any agent that speaks MCP.</p>
+        <div class="code"><pre id="c2">claude mcp add --scope user skitter -- node "$PWD/src/mcp.ts"</pre><button type="button" data-copy="c2">Copy</button></div>
+      </div>
+      <div class="files">
+        <p>Everything you make is a plain file.</p>
+<pre>projects/
+  biology/
+    <b>notes.md</b>        what your agent remembers
+    <b>design.css</b>      the look of every frame
+    photosynthesis/
+      <b>canvas.json</b>   shapes, notes, arrows
+      <b>hero.html</b>     one file per frame</pre>
+      </div>
+    </div>
+  </section>
+</main>
+
+<section id="all" data-name="All of it">
+  <h2>All of that was one canvas</h2>
+  <p>Now make yours.</p>
+  <div class="acts"><a class="solid" href="https://github.com/ICEQ-JO/sketter-AI">Get Skitter on GitHub</a><a class="line" href="#top">Fly again</a></div>
+  <p class="fine">Click any part to go back to it. Photos and archive film: NASA.</p>
+</section>
+<div id="run-way" aria-hidden="true"></div>
+</body>
+</html>

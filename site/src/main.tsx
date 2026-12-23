@@ -1,0 +1,165 @@
+import '@fontsource-variable/onest'
+import '@fontsource-variable/geist-mono'
+import '@fontsource-variable/shantell-sans'
+import './style.css'
+import { useEffect, useMemo, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import { createPortal } from 'react-dom'
+import type { Doc, Item } from '../../src/types.ts'
+import { Board, draw } from './board.tsx'
+import { fly } from './fly.ts'
+
+const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
+
+const SAMPLES: Record<string, string> = {
+  'A web request': `direction down
+you: You (person)
+app: App server (green, tint)
+hit: In cache? (diamond, orange, dither)
+db: Postgres (cylinder, blue)
+page: Your page (violet, hatch)
+group Your servers (gray): app, hit, db
+you > app: asks
+app > hit
+hit > page: yes (green)
+hit > db: no (dashed red)`,
+  Photosynthesis: `direction down
+sun: Sunlight (ellipse, yellow, dither)
+water: Water (round, blue)
+light: Light reactions (hexagon, green)
+calvin: Calvin cycle (round, green, hatch)
+sugar: Sugar (round, orange, solid)
+air: Carbon dioxide (cloud)
+sun > light
+water > light
+light > calvin: ATP, NADPH
+air > calvin
+calvin > sugar`,
+  'Ship it': `direction down
+idea: Idea (cloud)
+build: Build it
+ok: Does it work? (diamond, violet, dither)
+ship: Ship it (green, solid)
+idea > build > ok
+ok > ship: yes (green)
+ok > build: no (dashed red)`,
+}
+
+function Writer() {
+  const [text, setText] = useState(SAMPLES['A web request'])
+  const [last, setLast] = useState<Doc>(() => draw(text))
+  const [error, setError] = useState('')
+  const put = (t: string) => {
+    setText(t)
+    try {
+      const d = draw(t)
+      if (!d.items.length) return setError('Nothing to draw yet')
+      setLast(d)
+      setError('')
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
+  return (
+    <>
+      <div className="picks" role="group" aria-label="Examples">{Object.keys(SAMPLES).map((k) => <button key={k} type="button" aria-pressed={text === SAMPLES[k]} onClick={() => put(SAMPLES[k])}>{k}</button>)}</div>
+      <textarea value={text} onChange={(e) => put(e.target.value)} spellCheck={false} aria-label="Diagram text" aria-describedby="said" />
+      <p id="said" className={error ? 'bad' : ''} role="status">{error || `${text.length} characters is all your agent writes`}</p>
+      {createPortal(<Board doc={last} label="The drawing" />, $('drawn'))}
+    </>
+  )
+}
+
+const box = (id: string, title: string, x: number, y: number, w: number, h: number): Item => ({ id, type: 'image', title, x, y, w, h })
+const HEAP: Doc = {
+  items: [
+    box('film', 'Launch film', 0, 40, 480, 270),
+    box('kit', 'Press kit, PDF', 560, 0, 240, 310),
+    box('tides', 'Tide machine, a live page', 880, 30, 560, 350),
+    box('photo', 'Photo', 60, 400, 260, 256),
+    { id: 'why', type: 'shape', title: '', text: 'Why did the alarm go off?', shape: 'diamond', fill: 'dither', color: 'orange', x: 400, y: 410, w: 300, h: 220 },
+    { id: 'todo', type: 'note', title: '', text: 'Ask for the guidance listing next', x: 780, y: 460, w: 200, h: 150 },
+    box('earth', 'Photo', 1060, 440, 230, 230),
+    { id: 'end', type: 'shape', title: '', text: 'Home', shape: 'ellipse', fill: 'solid', color: 'green', x: 1350, y: 510, w: 130, h: 90 },
+  ],
+  arrows: [
+    { id: 'h1', from: 'film', to: 'kit', line: 'curve' },
+    { id: 'h2', from: 'film', to: 'photo', line: 'curve' },
+    { id: 'h3', from: 'photo', to: 'why', line: 'curve' },
+    { id: 'h4', from: 'why', to: 'todo', line: 'curve', label: 'check', color: 'red', dash: 'dashed' },
+    { id: 'h5', from: 'kit', to: 'tides', line: 'curve' },
+    { id: 'h6', from: 'tides', to: 'earth', line: 'curve' },
+    { id: 'h7', from: 'earth', to: 'end', line: 'curve' },
+  ],
+}
+const Named = ({ t, children }: { t: string; children: React.ReactNode }) => <><span className="tag">{t}</span><div className="body">{children}</div></>
+// The same things, stacked for a phone.
+const TALL: Record<string, [number, number]> = { film: [0, 0], kit: [540, 0], tides: [0, 370], photo: [600, 390], why: [0, 800], todo: [360, 830], earth: [610, 740], end: [650, 1020] }
+const narrow = matchMedia('(max-width: 760px)')
+function Heap() {
+  const [thin, setThin] = useState(narrow.matches)
+  useEffect(() => { const f = () => setThin(narrow.matches); narrow.addEventListener('change', f); return () => narrow.removeEventListener('change', f) }, [])
+  const doc = useMemo(() => (thin ? { ...HEAP, items: HEAP.items.map((i) => ({ ...i, x: TALL[i.id][0], y: TALL[i.id][1] })) } : HEAP), [thin])
+  return createPortal(
+    <Board doc={doc} label="Things on a canvas" content={{
+      film: <Named t="Launch film"><video src="launch.mp4" muted loop playsInline preload="none" data-near /></Named>,
+      kit: <Named t="Press kit, PDF"><img src="presskit.webp" alt="Cover of the Apollo 11 press kit" loading="lazy" draggable={false} /></Named>,
+      tides: <Named t="Tide machine, a live page"><iframe data-src="tides.html" title="Tide machine" sandbox="allow-scripts" tabIndex={-1} /></Named>,
+      photo: <Named t="Photo"><img src="aldrin.webp" alt="An astronaut standing on the Moon" loading="lazy" draggable={false} /></Named>,
+      earth: <Named t="Photo"><img src="earth.webp" alt="Earth from space" loading="lazy" draggable={false} /></Named>,
+      todo: <p className="note">Ask for the guidance listing next</p>,
+    }} />, $('heap'))
+}
+
+function Pointing() {
+  const doc = useMemo(() => draw(`direction down
+moon: The Moon pulls (hexagon, violet)
+near: Water bulges (blue, dither)
+spin: Earth turns
+high: High tide (round, blue, solid)
+low: Low tide (round, orange)
+moon > near > spin
+spin > high: 12 h 25 min
+spin > low`), [])
+  const [moved, setMoved] = useState<Record<string, string>>({})
+  const [marks, setMarks] = useState<{ on: string; text: string }[]>([])
+  const [open, setOpen] = useState<string | null>(null)
+  const [draft, setDraft] = useState('')
+  const lines = [...Object.values(moved), ...marks.map((m, n) => `  + mark-${n + 1} on ${m.on}: "${m.text}"`)]
+  const save = (e: React.FormEvent) => {
+    e.preventDefault()
+    if (draft.trim() && open) setMarks([...marks, { on: open, text: draft.trim() }])
+    setOpen(null)
+    setDraft('')
+  }
+  return (
+    <>
+      <pre className="hears" aria-live="polite">{lines.length ? `The user changed:\n${lines.join('\n')}` : 'Nothing changed yet.'}</pre>
+      {open ? <form className="ask" onSubmit={save}><label htmlFor="mark">What should change on “{open}”?</label><div><input id="mark" autoFocus value={draft} onChange={(e) => setDraft(e.target.value)} maxLength={60} placeholder="Make this one bigger" /><button className="solid" type="submit">Mark it</button></div></form>
+        : <p className="fine">{lines.length} {lines.length === 1 ? 'change' : 'changes'}, {lines.join('\n').length} characters. No need to read the canvas again.</p>}
+      {createPortal(<Board doc={doc} label="A diagram to edit" marks={Object.fromEntries(marks.map((m, n) => [m.on, n + 1]))} onMark={(i) => setOpen(i.id)} onMove={(i) => setMoved((m) => ({ ...m, [i.id]: `  ~ ${i.id}: moved to ${i.x},${i.y}` }))} />, $('marks'))}
+    </>
+  )
+}
+
+createRoot($('editor')).render(<Writer />)
+createRoot($('hears')).render(<Pointing />)
+createRoot(document.createElement('div')).render(<Heap />)
+
+document.querySelectorAll<HTMLElement>('#rows i').forEach((el) => (el.innerHTML = '<s></s>'.repeat(+el.dataset.n!)))
+document.querySelectorAll<HTMLButtonElement>('[data-copy]').forEach((b) => (b.onclick = async () => {
+  try {
+    await navigator.clipboard.writeText($(b.dataset.copy!).innerText)
+    b.textContent = 'Copied'
+  } catch {
+    getSelection()!.selectAllChildren($(b.dataset.copy!))
+    b.textContent = 'Press Ctrl+C'
+  }
+  setTimeout(() => (b.textContent = 'Copy'), 1800)
+}))
+const reel = $<HTMLVideoElement>('reel')
+const play = () => ($('play').hidden = true, (reel.controls = true), reel.play().catch(() => ($('play').hidden = false)))
+$('play').onclick = play
+reel.onplay = () => ($('play').hidden = true)
+reel.onended = () => (($('play').hidden = false), (reel.controls = false))
+fly(play)
