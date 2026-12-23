@@ -5,7 +5,9 @@ addEventListener('message', async (e) => {
   if (e.source !== parent || !(e.data?.docx instanceof ArrayBuffer)) return
   try {
     await renderAsync(e.data.docx, document.body, undefined, { inWrapper: true, ignoreLastRenderedPageBreak: false })
-    for (const a of document.querySelectorAll('a')) if (!/^https?:/.test(a.href)) a.removeAttribute('href')
+    for (const a of document.querySelectorAll('a'))
+      if (/^https?:/.test(a.href)) Object.assign(a, { target: '_blank', rel: 'noreferrer' })
+      else a.removeAttribute('href')
   } catch {
     document.body.innerHTML = '<p class="bad">This document could not be opened.</p>'
   }

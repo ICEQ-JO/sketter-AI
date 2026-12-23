@@ -3,6 +3,8 @@ import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { areas, nameOf } from './areas.ts'
+import { cachedText } from './files.ts'
+import { finder, linkName, linksIn, resolve, type Ref } from './wiki.ts'
 import { PRESETS } from './design.ts'
 import { arrange } from './diagram.ts'
 import { inside, route } from './geometry.ts'
@@ -628,6 +630,36 @@ export class Store {
   }
 
   /** Find words anywhere: in every canvas, box, note, frame and thread title. */
+  private canvases = () => this.names().flatMap(({ project, canvases }) => canvases.map((canvas) => ({ project, canvas, items: () => this.get(project, canvas).snap.doc.items })))
+
+  /** Where [[target]] leads, seen from one canvas. */
+  resolve(project: string, canvas: string, target: string): Ref | null {
+    return resolve(target, { project, canvas }, this.canvases())
+  }
+
+  /** For each item on a canvas, everything anywhere that links to it with [[ ]]. */
+  backlinks(project: string, canvas: string) {
+    const out: Record<string, Ref[]> = {}
+    const all = this.canvases().map((c) => ({ ...c, find: finder(c.items()) }))
+    for (const c of all) {
+      const { doc, html } = this.get(c.project, c.canvas).snap
+      for (const i of doc.items)
+        for (const target of linksIn(i, html[i.id])) {
+          const to = resolve(target, c, all)
+          if (!to?.id || to.project !== project || to.canvas !== canvas || (c.project === project && c.canvas === canvas && to.id === i.id)) continue
+          const list = (out[to.id] ??= [])
+          if (!list.some((r) => r.id === i.id && r.canvas === c.canvas && r.project === c.project)) list.push({ project: c.project, canvas: c.canvas, id: i.id, name: linkName(i) })
+        }
+    }
+    return out
+  }
+
+  /** Read the files nothing has read yet, so search can see inside them. */
+  async index() {
+    for (const { project, canvases } of this.names())
+      for (const canvas of canvases) for (const i of this.get(project, canvas).snap.doc.items) if (i.src && !/^https?:/.test(i.src)) await cachedText(this.assets(project), i.src)
+  }
+
   search(q: string) {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean)
     if (!words.length) return []
@@ -637,9 +669,13 @@ export class Store {
         const { doc, html } = this.get(project, canvas).snap
         const parts = areas(doc.items)
         const sections = doc.items.filter((i) => i.type === 'section')
+        const inFile = (i: Item) => {
+          const kept = i.src && path.join(this.assets(project), '.text', `${path.basename(i.src)}.txt`)
+          return kept && fs.existsSync(kept) ? fs.readFileSync(kept, 'utf8').slice(0, 200_000) : ''
+        }
         let n = 0
         for (const i of doc.items) {
-          const text = [i.title, i.text, i.meta?.title, html[i.id]?.replace(/<(script|style)\b[\s\S]*?<\/\1>|<[^>]*>/gi, ' ')].filter(Boolean).join(' ').replace(/\s+/g, ' ')
+          const text = [i.title, i.text, i.meta?.title, html[i.id]?.replace(/<(script|style)\b[\s\S]*?<\/\1>|<[^>]*>/gi, ' '), inFile(i)].filter(Boolean).join(' ').replace(/\s+/g, ' ')
           const low = text.toLowerCase()
           if (!text || !words.every((w) => low.includes(w))) continue
           const at = Math.max(0, low.indexOf(words[0]) - 24)

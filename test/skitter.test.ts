@@ -8,8 +8,9 @@ import { areas } from '../src/areas.ts'
 import { parseDiagram } from '../src/diagram.ts'
 import { inside, route } from '../src/geometry.ts'
 import type { Item } from '../src/types.ts'
-import { fetchPublic, recognise } from '../src/links.ts'
+import { article, fetchPublic, recognise } from '../src/links.ts'
 import { agentOf, arrowName, Oops, replaceText, Store } from '../src/store.ts'
+import { linksIn } from '../src/wiki.ts'
 import { guide } from '../src/guide.ts'
 
 const board = () => new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-'))).get('demo', 'main', true)
@@ -234,4 +235,33 @@ test('a big grouped flow stays compact instead of becoming a strip', async () =>
   const h = Math.max(...all.map((b) => b.y + b.h)) - Math.min(...all.map((b) => b.y))
   assert.ok(w / h < 4 && w / h > 0.5, `${w}x${h}`)
   for (const a of all) for (const b of all) if (a.id < b.id) assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `${a.id} covers ${b.id}`)
+})
+
+test('[[links]] are found, followed and counted backwards', async () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const a = store.get('demo', 'main', true)
+  const b = store.get('demo', 'other', true)
+  await write(a, [{ id: 'plan', title: 'Road map', html: '<p>See [[Budget|money]] and <button data-link="other">there</button></p><script>x = "[[no]]"</script>' }], undefined, false)
+  await write(b, [{ id: 'budget', title: 'Budget', text: 'Part of [[Road map#p2]] and [[demo/main]]' }], undefined, false)
+  assert.deepEqual(linksIn(a.snap.doc.items[0], a.snap.html.plan), ['Budget', 'other'])
+  assert.deepEqual(store.resolve('demo', 'main', 'budget'), { project: 'demo', canvas: 'other', id: 'budget', at: undefined, name: 'Budget' })
+  assert.equal(store.resolve('demo', 'other', 'road map#p2')?.at, 'p2')
+  assert.equal(store.resolve('demo', 'other', 'main#plan')?.id, 'plan')
+  assert.equal(store.resolve('demo', 'main', 'other')?.id, undefined)
+  assert.equal(store.resolve('demo', 'main', 'nothing here'), null)
+  assert.deepEqual(store.backlinks('demo', 'main').plan.map((r) => r.id), ['budget'])
+  assert.match(await read(a, ['plan']), /linked from: demo\/other budget/)
+  assert.match(await read(b), /links: budget -> \[\[Road map#p2\]\]/)
+})
+
+test('the reader keeps the words and drops the rest', () => {
+  const md = article('<body><nav>Menu</nav><article><h2>Title</h2><p>One <a href="https://a.example/x">link</a> &amp; more.</p><ul><li>item</li></ul><pre><code>a &lt; b\n  c</code></pre><script>bad()</script></article><footer>end</footer></body>')
+  assert.equal(md, '## Title\n\nOne [link](https://a.example/x) & more.\n\n- item\n\n```\na < b\n  c\n```')
+})
+
+test('more links show live', () => {
+  const type = (u: string) => recognise(u)?.type
+  for (const u of ['https://www.tiktok.com/@a/video/123', 'https://www.instagram.com/p/abc/', 'https://www.reddit.com/r/a/comments/b/c/', 'https://soundcloud.com/a/b', 'https://www.google.com/maps/place/Amman/']) assert.equal(type(u), 'embed', u)
+  assert.equal(type('https://arxiv.org/abs/1706.03762'), 'pdf')
+  assert.equal(type('https://www.figma.com/community'), 'web')
 })

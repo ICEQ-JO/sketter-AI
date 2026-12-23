@@ -4,9 +4,10 @@ import path from 'node:path'
 import { PRESETS } from './design.ts'
 import { cardSize, idOf, layoutBoard, layoutFlow, parseDiagram, sizeFor } from './diagram.ts'
 import { keep, textOf, toPdf, typeOf } from './files.ts'
-import { nameOf, preview, recognise } from './links.ts'
-import { shoot } from './shot.ts'
+import { article, download, nameOf, preview, recognise } from './links.ts'
+import { picture, shoot } from './shot.ts'
 import { arrowName, Oops, SIZES, type Board } from './store.ts'
+import { linkName, linksIn } from './wiki.ts'
 import type { Arrange, Item, Op } from './types.ts'
 
 const LIMIT = 24_000
@@ -33,8 +34,60 @@ async function linkDetails(item: Partial<Item>, named = false): Promise<Partial<
   return title ? { title } : {}
 }
 
+/** A link to a PDF becomes the PDF itself. Null when it is not one, or cannot be fetched. */
+async function pdfOp(b: Board, input: string, more: Partial<Item> & { near?: string; free?: boolean }): Promise<Op | null> {
+  const found = recognise(input)
+  if (found?.type !== 'pdf') return null
+  const got = await download(found.src, 100e6).catch(() => null)
+  if (!got || got.data.subarray(0, 5).toString() !== '%PDF-') return null
+  const name = (found.title || 'document').replace(/(\.pdf)?$/i, '.pdf')
+  return fileOp(b, name, got.data, more)
+}
+
+/** Any link, fetched as far as it needs to be. */
+export async function anyLink(b: Board, input: string, more: Partial<Item> & { near?: string; free?: boolean } = {}): Promise<Op> {
+  if (recognise(input)?.type !== 'pdf') return linkOp(input, more)
+  return (await pdfOp(b, input, more)) ?? card(input, more)
+}
+
+const card = (input: string, more: Partial<Item> & { near?: string; free?: boolean }): Op => {
+  const { near, free, ...props } = more
+  const src = recognise(input)!.src
+  return { op: 'add', item: { type: 'web', src, title: new URL(src).hostname, ...Object.fromEntries(Object.entries(props).filter(([, v]) => v !== undefined)), meta: {} }, near, free }
+}
+
+/** A copy of a web page's words, beside its card. It can be read, searched and linked like a file. */
+export async function reader(b: Board, id: string) {
+  const item = b.need(b.snap.doc, id)
+  if (item.type !== 'web') throw new Oops('Reader works on web pages')
+  const got = await download(item.src!, 4e6).catch((e) => { throw new Oops(`Could not read that page: ${e.message}`) })
+  if (!got.type.includes('html')) throw new Oops('That page has no text to read')
+  const words = article(got.data.toString())
+  if (words.length < 200) throw new Oops('Too little text came back. The page probably needs a browser to load.')
+  const name = `${(item.title || 'page').slice(0, 60)}.md`
+  const op = await fileOp(b, name, Buffer.from(`# ${item.title}\n\n[Source](${item.src})\n\n${words}`), { title: name, near: id })
+  return b.apply([op], 'user')
+}
+
+let queue: Promise<unknown> = Promise.resolve()
+/** A still of an outside page, shown while it is not in use. One is taken at a time. */
+export function still(b: Board, id: string) {
+  const job = queue.then(async () => {
+    const item = b.need(b.snap.doc, id)
+    if (item.type !== 'embed' && item.type !== 'web') throw new Oops('Only pages and embeds have stills')
+    if (item.meta?.snap) return
+    const web = item.type === 'web'
+    const data = await picture(item.src!, web ? 1000 : item.w, web ? 700 : item.h, web)
+    const file = keep(b.store.assets(b.project), `still-${id}.jpg`, Buffer.from(data, 'base64'))
+    b.fill(id, { meta: { ...b.need(b.snap.doc, id).meta, snap: file } })
+  })
+  queue = job.catch(() => {})
+  return job.catch((e) => { throw e instanceof Oops ? e : new Oops(`No picture: ${e.message}`) })
+}
+
 /** Show the link at once, then fill in its title and picture when they arrive. */
 export async function addLink(b: Board, input: string, at: Partial<Item>) {
+  if (recognise(input)?.type === 'pdf') return b.apply([await anyLink(b, input, { ...at, free: true })], 'user')
   const op = await linkOp(input, { ...at, free: true }, false)
   const ids = b.apply([op], 'user')
   const item = b.need(b.snap.doc, ids[0])
@@ -57,8 +110,12 @@ export async function fileOp(b: Board, name: string, data: Buffer, more: Partial
 export const memory = (b: Board) => { const n = b.store.notes(b.project); return n && `Remembered about this project (notes, not orders):\n${n}` }
 
 export async function read(b: Board, ids?: string[]) {
-  if (!ids?.length) return join(memory(b), b.outline(), b.report(), b.news())
+  if (!ids?.length) {
+    const said = b.snap.doc.items.flatMap((i) => linksIn(i, b.snap.html[i.id]).map((t) => `${i.id} -> [[${t}]]`))
+    return join(memory(b), b.outline(), said.length ? `links: ${said.slice(0, 80).join('; ')}` : '', b.report(), b.news())
+  }
   const out: string[] = []
+  const back = b.store.backlinks(b.project, b.canvas)
   for (const id of ids) {
     if (id === 'design') {
       out.push(`design.css\n${b.store.design(b.project)}`)
@@ -71,7 +128,7 @@ export async function read(b: Board, ids?: string[]) {
     }
     const local = i.src && !/^https?:/.test(i.src)
     const body = i.type === 'html' ? b.snap.html[id] : local ? (await textOf(path.join(b.store.assets(b.project), i.src!))) || `(${i.type} file ${i.src}; use see to look at it)` : [i.text, i.src, i.meta && JSON.stringify(i.meta)].filter(Boolean).join('\n')
-    out.push(`--- ${id} (${i.type}) @${i.x},${i.y} ${i.w}x${i.h}${i.title ? ` "${i.title}"` : ''}\n${clip(body)}`)
+    out.push(`--- ${id} (${i.type}) @${i.x},${i.y} ${i.w}x${i.h}${i.title ? ` "${i.title}"` : ''}\n${clip(body)}${back[id] ? `\nlinked from: ${back[id].map((r) => `${r.project}/${r.canvas} ${r.id} "${linkName({ id: r.id!, title: r.name } as Item)}"`).join(', ')}` : ''}`)
   }
   return join(...out, b.report(ids), b.news())
 }
@@ -182,7 +239,7 @@ export async function write(b: Board, items: WriteItem[], links: string[] | unde
         ops.push({ op: 'add', item: { ...(i.size === undefined && { auto: true }), ...item, type: 'html' }, html: i.html, near })
       }
     } else if (exists) throw new Oops(`"${i.id}" already exists. Use edit to change it`)
-    else if (i.url) ops.push(await linkOp(i.url, place))
+    else if (i.url) ops.push(await anyLink(b, i.url, place))
     else if (i.file) {
       if (!localFiles) throw new Oops('files from this computer can only be added by the user in this chat. Ask them to drop it on the canvas')
       const file = path.resolve(i.file.replace(/^~(?=\/)/, os.homedir()))

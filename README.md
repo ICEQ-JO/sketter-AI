@@ -118,13 +118,19 @@ app > hit
 hit > db: no (dashed red)
 ```
 
+## Linking
+
+Type `[[` in a note, box or heading and pick a name. `[[Name]]` links to that item, section or canvas, here or in another one. Add `#p3` for a PDF page or `#1:30` for a moment in a video, or write `[[Name|words to show]]`. It works in Markdown files and frames too, and frames can use `data-link="Name"` on a button.
+
+The number on the toolbar shows everything tied to the selected item: arrows, its links and what links back to it. Press `F` to follow. `#project/canvas/item` in the address bar leads straight to one item. Agents read and write the same links.
+
 ## What can go on a canvas
 
 - **Shapes and arrows**: hand-drawn or clean, nine shapes, five fills. Arrows connect to anything, including frames, videos and files.
 - **Sections**: move a section and its contents move too. When you present, each section is a slide.
 - **Frames**: anything HTML, CSS and JavaScript can draw. Each runs sandboxed, away from the app and your files.
-- **Links**: YouTube, X, LinkedIn posts, Vimeo, Loom, Figma, Spotify, Google Docs, CodePen. Other pages become preview cards.
-- **Files**: PDF, DOCX, images, video, audio, HTML, text and code. PPTX and XLSX need LibreOffice installed.
+- **Links**: YouTube, X, LinkedIn posts, Vimeo, Loom, Figma, Spotify, SoundCloud, TikTok, Instagram, Reddit, Google Maps, Google Docs, CodePen. A PDF link becomes the PDF. Other pages become preview cards, and **Reader** keeps a copy of their words beside them. **Whole page** shows a picture of a site that blocks embedding, which you can scroll. Videos, embeds and live pages load only when you click them, so many of them stay light.
+- **Files**: PDF with selectable text, DOCX, images, video, audio, HTML, Markdown, CSV tables, text and code. PPTX and XLSX need LibreOffice installed. Search looks inside them.
 - **Notes, text and pen drawings.**
 
 LinkedIn profiles block previews, so they show as a simple name card. LinkedIn posts must be public.
@@ -168,6 +174,8 @@ The bar at the top works like a browser's address bar. It says where you are, go
 - `F` follows a connection from the selected item to what it links to.
 - Small pointers at the edges show what is just out of sight. If you end up in empty space, one button brings you back.
 - `M` keeps the map open at the side. **Save this view** keeps a spot you return to often.
+
+Click a page, video or document to use it: scroll it, press its buttons, follow its links. Drag it as usual, or by its name while it is in use. `Esc` lets go.
 
 Scroll to pan. `Ctrl` + scroll or pinch to zoom.
 

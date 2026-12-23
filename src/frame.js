@@ -201,6 +201,22 @@
     if (!editing) commit(), mark(null, 'sk-picked'), mark(null, 'sk-over')
   })
   addEventListener('mouseover', (e) => editing && mark(e.target === document.body ? null : e.target, 'sk-over'))
+  // A click on [[words]], or on anything with data-link, goes there.
+  const linkAt = (e) => {
+    const tagged = e.target.closest?.('[data-link]')
+    if (tagged) return tagged.dataset.link
+    const at = document.caretRangeFromPoint?.(e.clientX, e.clientY)
+    if (at?.startContainer.nodeType !== 3) return
+    for (const m of at.startContainer.data.matchAll(/\[\[([^[\]\n|]+)(?:\|[^[\]\n]+)?\]\]/g)) if (at.startOffset >= m.index && at.startOffset <= m.index + m[0].length) return m[1].trim()
+  }
+  addEventListener('click', (e) => {
+    if (editing) return
+    const to = linkAt(e)
+    if (to) return e.preventDefault(), send('link', { to })
+    // Frames cannot open windows. The app asks first.
+    const out = e.target.closest?.('a[href^="http"]')
+    if (out) e.preventDefault(), send('open', { url: out.href })
+  })
   addEventListener('click', (e) => {
     if (!editing) return
     e.preventDefault()

@@ -5,7 +5,7 @@ export type ItemType = (typeof TYPES)[number]
 /** Drawn over other things, so they never take up space of their own. */
 export const loose = (i: { type: ItemType }) => i.type === 'ink' || i.type === 'mark'
 
-export type Meta = { title?: string; description?: string; image?: string; site?: string; frameable?: boolean; live?: boolean }
+export type Meta = { title?: string; description?: string; image?: string; site?: string; frameable?: boolean; live?: boolean; page?: boolean; snap?: string } // page: show the whole page; snap: its picture
 
 export type Item = {
   id: string

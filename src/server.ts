@@ -79,7 +79,12 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET') {
       if (a === 'health') return json({ skitter: 2, pid: process.pid })
       if (a === 'tree') return json({ tree: store.tree(), chat: chat.available(), presets: PRESETS, mcp: MCP, mcpEnv: LINK?.env ?? {}, dir: store.dir })
-      if (a === 'search') return json({ found: store.search(q.get('q') ?? '') })
+      if (a === 'search') {
+        await store.index()
+        return json({ found: store.search(q.get('q') ?? '') })
+      }
+      if (a === 'links') return json({ back: store.backlinks(q.get('project')!, q.get('canvas')!) })
+      if (a === 'resolve') return json({ to: store.resolve(q.get('project')!, q.get('canvas')!, q.get('to') ?? '') })
       if (a === 'events') {
         const board = store.get(q.get('project')!, q.get('canvas')!)
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' })
@@ -135,6 +140,8 @@ const server = http.createServer(async (req, res) => {
       case 'ops': return json({ ids: board.apply(d.ops as Op[], 'user') })
       case 'undo': board.undo(); return json({ ok: true })
       case 'redo': board.redo(); return json({ ok: true })
+      case 'still': await agent.still(board, String(d.id)); return json({ ok: true })
+      case 'reader': return json({ ids: await agent.reader(board, String(d.id)) })
       case 'link': return json({ ids: await agent.addLink(board, String(d.url), d.at as Partial<Item>) })
       case 'source': return json({ html: board.snap.html[d.id] ?? null })
       case 'measure': board.measure(d.id, d.h, d.w); return json({ ok: true })

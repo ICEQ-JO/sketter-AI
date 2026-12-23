@@ -4,8 +4,12 @@ type Go = (name: string) => (() => void) | undefined
 
 /** Bold, code and links inside a line. Bold names of things on the canvas become links to them. */
 function line(s: string, go?: Go): ReactNode[] {
-  return s.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s)<>|]+)/).map((p, i) => {
+  return s.split(/(\[\[[^[\]\n]+\]\]|\*\*[^*\n]+\*\*|`[^`\n]+`|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|https?:\/\/[^\s)<>|]+)/).map((p, i) => {
     if (i % 2 === 0) return p
+    if (p.startsWith('[[')) {
+      const [to, label] = p.slice(2, -2).split('|')
+      return <span key={i} className="wl" role="link" data-wl={to.trim()}>{label ?? to}</span>
+    }
     if (p[0] === '*') {
       const name = p.slice(2, -2)
       const jump = go?.(name)

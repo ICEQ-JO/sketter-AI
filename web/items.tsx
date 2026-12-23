@@ -1,8 +1,12 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ExternalLink, FileText } from 'lucide-react'
+import { ExternalLink, FileText, Play } from 'lucide-react'
 import type { Item } from '../src/types.ts'
 import { post, type Where } from './api.ts'
 import { Ink, Shape } from './shapes.tsx'
+import { SHOT } from './util.ts'
+import { seconds } from '../src/wiki.ts'
+import { hasLinks, Pdf, rich, TextFile, useSpot, Video } from './docs.tsx'
+import { Suggest } from './suggest.tsx'
 
 const fileUrl = (w: Where, src: string) => (/^https?:/.test(src) ? src : `/files/${w.project}/${encodeURIComponent(src)}`)
 
@@ -20,49 +24,6 @@ function Frame({ item, where, v }: { item: Item; where: Where; v: string }) {
   ))
 }
 
-function Pdf({ url, width }: { url: string; width: number }) {
-  const box = useRef<HTMLDivElement>(null)
-  const [error, setError] = useState(false)
-  useEffect(() => {
-    let gone = false
-    let close = () => {}
-    ;(async () => {
-      const lib = await import('pdfjs-dist')
-      lib.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default
-      const task = lib.getDocument({ url })
-      close = () => void task.destroy()
-      const pdf = await task.promise
-      if (gone || !box.current) return close()
-      box.current.replaceChildren()
-      const seen = new IntersectionObserver((es) => {
-        for (const e of es) {
-          if (!e.isIntersecting) continue
-          seen.unobserve(e.target)
-          const canvas = e.target as HTMLCanvasElement
-          pdf.getPage(+canvas.dataset.page!).then((page) => {
-            const scale = (width / page.getViewport({ scale: 1 }).width) * Math.min(2, devicePixelRatio * 1.5)
-            const viewport = page.getViewport({ scale })
-            canvas.width = viewport.width
-            canvas.height = viewport.height
-            return page.render({ canvas, viewport }).promise
-          }).catch(() => {})
-        }
-      }, { rootMargin: '400px' })
-      const first = (await pdf.getPage(1)).getViewport({ scale: 1 })
-      for (let n = 1; n <= pdf.numPages; n++) {
-        const c = document.createElement('canvas')
-        c.dataset.page = String(n)
-        c.style.aspectRatio = `${first.width} / ${first.height}`
-        c.setAttribute('aria-label', `Page ${n} of ${pdf.numPages}`)
-        box.current.append(c)
-        seen.observe(c)
-      }
-    })().catch(() => !gone && setError(true))
-    return () => ((gone = true), close())
-  }, [url, width])
-  return error ? <p className="quiet">This PDF could not be opened.</p> : <div className="pdf" ref={box}><p className="quiet">Opening the PDF…</p></div>
-}
-
 function Docx({ url, title }: { url: string; title: string }) {
   const ref = useRef<HTMLIFrameElement>(null)
   useEffect(() => {
@@ -74,13 +35,43 @@ function Docx({ url, title }: { url: string; title: string }) {
     addEventListener('message', on)
     return () => removeEventListener('message', on)
   }, [url])
-  return <iframe ref={ref} src="/viewer.html" title={title} sandbox="allow-scripts allow-popups" />
+  return <iframe ref={ref} src="/viewer.html" title={title} sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" />
 }
 
-function Web({ item }: { item: Item }) {
+/** Outside pages and players. Only the ones in use are loaded, so a canvas full of them stays light. */
+export const sleeps = (i: Item) => i.type === 'youtube' || i.type === 'embed' || (i.type === 'web' && !!i.meta?.live)
+/** A player keeps running once started. Pages go back to sleep when others are opened. */
+export const plays = (i: Item) => i.type === 'youtube' || /(spotify|soundcloud|vimeo|loom|tiktok)\./.test(i.src ?? '')
+
+const asked = new Set<string>()
+/** Ask the server, once, for a picture of a page that has none. */
+function useStill(item: Item, where: Where, wanted: boolean) {
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    const key = `${where.project}/${where.canvas}/${item.id}`
+    if (!wanted || SHOT || item.meta?.snap || asked.has(key)) return
+    asked.add(key)
+    post('still', { ...where, id: item.id }, true).then((r) => r || setFailed(true))
+  }, [wanted, item.id, item.meta?.snap, where])
+  return failed
+}
+
+/** A picture standing in for a page. In use, a tall one scrolls. */
+function Still({ item, where, note }: { item: Item; where: Where; note: string }) {
+  const failed = useStill(item, where, true)
+  const snap = item.meta?.snap
+  return (
+    <div className="plain still">
+      {snap ? <img src={fileUrl(where, snap)} alt={item.title} draggable={false} /> : <p className="quiet"><b>{item.meta?.title ?? item.title}</b><br />{failed ? 'No picture of this page. That needs Chrome or the desktop app.' : 'Taking a picture…'} {note}</p>}
+    </div>
+  )
+}
+
+function Web({ item, where, live }: { item: Item; where: Where; live: boolean }) {
   const m = item.meta ?? {}
   const [broken, setBroken] = useState(false)
-  if (m.live) return <iframe src={item.src} title={item.title} sandbox="allow-scripts allow-same-origin allow-forms allow-popups" referrerPolicy="no-referrer" />
+  if (m.live && live) return <iframe src={item.src} title={item.title} sandbox="allow-scripts allow-same-origin allow-forms allow-popups" referrerPolicy="no-referrer" />
+  if (m.live || m.page) return <Still item={item} where={where} note={m.live ? 'Click to load it.' : ''} />
   return (
     <div className="web">
       {!item.meta ? <div className="initial loading" /> : m.image && !broken ? <img src={m.image} alt="" referrerPolicy="no-referrer" onError={() => setBroken(true)} /> : <div className="initial">{(m.title ?? item.title)[0]?.toUpperCase()}</div>}
@@ -121,6 +112,9 @@ function Words({ item, where, editing, onDone }: { item: Item; where: Where; edi
   }, [item.auto, item.h, item.w, item.id, item.text, item.type, shape, grow, extra, where])
   const font = item.font ?? (shape ? (item.clean ? 'clean' : 'hand') : 'clean')
   const size = item.size ?? (item.card ? 19 : shape ? 22 : item.type === 'note' ? 20 : 52)
+  // While typing, links stay as written.
+  const show = (s?: string) => (!editing && s && hasLinks(s) ? rich(s) : s)
+  const suggest = useRef<(e: React.KeyboardEvent) => boolean>(null)
   const box = (
     <div
       // A fresh element per text keeps React and contentEditable from fighting.
@@ -128,18 +122,30 @@ function Words({ item, where, editing, onDone }: { item: Item; where: Where; edi
       contentEditable={editing ? 'plaintext-only' : undefined} suppressContentEditableWarning spellCheck={editing}
       onBlur={() => editing && onDone(ref.current!.innerText.replace(/\n$/, '').trim())}
       onKeyDown={(e) => {
+        if (editing && suggest.current?.(e)) return
         if (!editing || (e.key === 'Tab' && shape)) return // Tab goes on to the next box
         e.stopPropagation()
         if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) e.preventDefault(), e.currentTarget.blur()
       }}
     >
-      {item.card && !editing && item.text?.includes('\n') ? <><b>{item.text.slice(0, item.text.indexOf('\n'))}</b><span>{item.text.slice(item.text.indexOf('\n') + 1)}</span></> : item.text}
+      {item.card && !editing && item.text?.includes('\n') ? <><b>{show(item.text.slice(0, item.text.indexOf('\n')))}</b><span>{show(item.text.slice(item.text.indexOf('\n') + 1))}</span></> : show(item.text)}
     </div>
   )
-  return shape ? <><Shape i={item} /><div className={`words in-${item.shape ?? 'round'} ${item.fill === 'solid' ? 'on-solid' : ''}`}>{box}</div></> : box
+  const list = editing && <Suggest field={ref} keys={suggest} />
+  return shape ? <><Shape i={item} /><div className={`words in-${item.shape ?? 'round'} ${item.fill === 'solid' ? 'on-solid' : ''}`}>{box}</div>{list}</> : <>{box}{list}</>
 }
 
-function Body({ item, where, v, editing, onDone }: { item: Item; where: Where; v: string; editing: boolean; onDone: (t: string | null) => void }) {
+/** Its thumbnail until clicked. A link can ask for a moment, so the player starts there. */
+function YouTube({ item, live, woken }: { item: Item; live: boolean; woken: boolean }) {
+  const at = useSpot(item.id)
+  const base = item.src!.split('?')[0]
+  if (!live) return <div className="poster"><img src={`https://i.ytimg.com/vi/${base.split('/').at(-1)}/hqdefault.jpg`} alt={item.title} draggable={false} referrerPolicy="no-referrer" /><Play aria-hidden /></div>
+  const src = at ? `${base}?start=${seconds(at.at)}&autoplay=1` : woken ? `${item.src}${item.src!.includes('?') ? '&' : '?'}autoplay=1` : item.src
+  return <iframe key={at?.n} src={src} title={item.title} allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen" referrerPolicy="strict-origin-when-cross-origin" />
+}
+
+function Body({ item, where, v, editing, awake, onDone }: { item: Item; where: Where; v: string; editing: boolean; awake: Awake; onDone: (t: string | null) => void }) {
+  const live = awake > 0
   const src = item.src ?? ''
   switch (item.type) {
     case 'html': return <Frame item={item} where={where} v={v} />
@@ -149,13 +155,15 @@ function Body({ item, where, v, editing, onDone }: { item: Item; where: Where; v
     case 'note':
     case 'text': return <Words item={item} where={where} editing={editing} onDone={onDone} />
     case 'image': return <img className="media" src={fileUrl(where, src)} alt={item.title} draggable={false} referrerPolicy="no-referrer" />
-    case 'video': return <video className="media" src={fileUrl(where, src)} controls preload="metadata" />
-    case 'audio': return <audio className="media" src={fileUrl(where, src)} controls preload="metadata" />
-    case 'pdf': return <Pdf url={fileUrl(where, src)} width={item.w} />
+    case 'video': return <Video id={item.id} src={fileUrl(where, src)} />
+    case 'audio': return <Video id={item.id} src={fileUrl(where, src)} audio />
+    case 'pdf': return <Pdf id={item.id} url={fileUrl(where, src)} width={item.w} />
     case 'docx': return <Docx url={fileUrl(where, src)} title={item.title} />
-    case 'web': return <Web item={item} />
-    case 'file': return item.text ? <pre className="plain">{item.text}</pre> : <a className="filecard" href={fileUrl(where, src)} download><FileText aria-hidden /> {item.title}</a>
-    case 'youtube': return <iframe src={src} title={item.title} allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen" referrerPolicy="strict-origin-when-cross-origin" />
+    case 'web': return <Web item={item} where={where} live={live} />
+    case 'file': return item.text ? <TextFile name={item.src || item.title} text={item.text} /> : <a className="filecard" href={fileUrl(where, src)} download><FileText aria-hidden /> {item.title}</a>
+    case 'youtube': return <YouTube item={item} live={live} woken={awake === 2} />
+    case 'embed': if (!live) return <Still item={item} where={where} note="Click to load it." />
+    // falls through
     default: return <iframe src={src} title={item.title} data-embed={item.id} allow="fullscreen; encrypted-media" sandbox="allow-scripts allow-same-origin allow-popups allow-forms allow-presentation" referrerPolicy="strict-origin-when-cross-origin" />
   }
 }
@@ -179,11 +187,14 @@ function Tag({ item, editing, onDone }: { item: Item; editing: boolean; onDone: 
   )
 }
 
-type Props = { item: Item; where: Where; v: string; cls: string; n?: number; inside: boolean; editing: boolean; onDone: (id: string, text: string | null) => void }
+/** 0: a still. 1: loaded to be shown, as in a presentation. 2: the person opened it. */
+export type Awake = 0 | 1 | 2
+
+type Props = { item: Item; where: Where; v: string; cls: string; awake: Awake; n?: number; inside: boolean; editing: boolean; onDone: (id: string, text: string | null) => void }
 
 export const DRAWN = new Set(['shape', 'ink', 'note', 'text', 'section'])
 
-export const ItemView = memo(function ItemView({ item, where, v, cls, n = 0, inside, editing, onDone }: Props) {
+export const ItemView = memo(function ItemView({ item, where, v, cls, awake, n = 0, inside, editing, onDone }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const [near, setNear] = useState(false)
   // Heavy things load the first time they come near the screen.
@@ -199,8 +210,8 @@ export const ItemView = memo(function ItemView({ item, where, v, cls, n = 0, ins
     <div ref={ref} className={`item is-${item.type} ${cls} ${inside ? 'inside' : ''}`} data-id={item.id} style={{ left: item.x, top: item.y, width: item.w, height: item.h, '--c': `var(--c-${color})`, '--n': n } as React.CSSProperties}>
       {(!light || item.type === 'section') && <Tag item={item} editing={editing && item.type === 'section'} onDone={(t) => onDone(item.id, t)} />}
       {item.type === 'section' && ['t', 'r', 'b', 'l'].map((s) => <i key={s} className={`edge ${s}`} />)}
-      <div className="body">{(near || light) && <Body item={item} where={where} v={v} editing={editing} onDone={(t) => onDone(item.id, t)} />}</div>
+      <div className="body">{(near || light) && <Body item={item} where={where} v={v} editing={editing} awake={awake} onDone={(t) => onDone(item.id, t)} />}</div>
       {!inside && !editing && item.type !== 'section' && <div className="shield" />}
     </div>
   )
-}, (a, b) => a.v === b.v && a.cls === b.cls && a.inside === b.inside && a.editing === b.editing && a.onDone === b.onDone && a.n === b.n && (a.item === b.item || JSON.stringify(a.item) === JSON.stringify(b.item)))
+}, (a, b) => a.v === b.v && a.cls === b.cls && a.awake === b.awake && a.inside === b.inside && a.editing === b.editing && a.onDone === b.onDone && a.n === b.n && (a.item === b.item || JSON.stringify(a.item) === JSON.stringify(b.item)))

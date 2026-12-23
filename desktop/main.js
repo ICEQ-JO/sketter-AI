@@ -1,6 +1,8 @@
 // The desktop app: a window on Skitter's own server, which runs beside it.
 import { execFile } from 'node:child_process'
+import { lookup } from 'node:dns/promises'
 import fs from 'node:fs'
+import { BlockList } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell, utilityProcess } from 'electron'
@@ -80,17 +82,44 @@ async function serve() {
   return false
 }
 
-/** Pictures for agents, made by the app itself, so nobody needs Chrome. */
-async function shoot({ url, w, h, max }) {
-  if (!url.startsWith(`${BASE}/`)) throw new Error('not a Skitter page')
+const inside = new BlockList()
+for (const [ip, bits] of [['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8], ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.168.0.0', 16], ['198.18.0.0', 15], ['224.0.0.0', 3]]) inside.addSubnet(ip, bits, 'ipv4')
+for (const [ip, bits] of [['::', 127], ['fc00::', 7], ['fe80::', 10], ['ff00::', 8], ['64:ff9b::', 96]]) inside.addSubnet(ip, bits, 'ipv6')
+/** Whether an address is out on the web, not on this computer or network. */
+async function isPublic(url) {
+  const u = new URL(url)
+  if (/^(data|blob):$/.test(u.protocol)) return true
+  if (!/^(https?|wss?):$/.test(u.protocol)) return false
+  const found = await lookup(u.hostname.replace(/^\[|\]$/g, ''), { all: true })
+  return !found.some((a) => inside.check(a.address, a.family === 6 ? 'ipv6' : 'ipv4'))
+}
+
+/** Pictures for agents and for sleeping pages, made by the app itself, so nobody needs Chrome. */
+async function shoot({ url, w, h, max, outside: web, tall }) {
+  if (web ? !(await isPublic(url)) : !url.startsWith(`${BASE}/`)) throw new Error('not a page to take a picture of')
   const k = Math.min(1, max / Math.max(w, Math.min(h, 4000)))
-  const page = new BrowserWindow({ show: false, frame: false, useContentSize: true, width: Math.round(w), height: Math.min(4000, Math.round(h)), enableLargerThanScreen: true, webPreferences: { offscreen: true, sandbox: true, partition: 'shots' } })
+  const page = new BrowserWindow({ show: false, frame: false, useContentSize: true, width: Math.round(w), height: Math.min(4000, Math.round(h)), enableLargerThanScreen: true, webPreferences: { offscreen: true, sandbox: true, partition: web ? 'web-shots' : 'shots' } })
   const errors = []
   try {
     page.webContents.setAudioMuted(true)
+    page.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    if (web) {
+      // Electron says yes to camera, microphone and location unless told otherwise.
+      const { session } = page.webContents
+      session.setPermissionRequestHandler((_, what, answer) => answer(false))
+      session.setPermissionCheckHandler(() => false)
+      session.removeAllListeners('will-download').on('will-download', (e) => e.preventDefault())
+    }
+    // Everything an outside page asks for is checked too.
+    if (web) page.webContents.session.webRequest.onBeforeRequest((r, done) => isPublic(r.url).then((ok) => done({ cancel: !ok }), () => done({ cancel: true })))
     page.webContents.on('console-message', (e) => e.level === 'error' && /^Uncaught/.test(e.message) && errors.push(e.message.replace(/^Uncaught (\w*Error: )?/, '$1')))
     await Promise.race([page.loadURL(url), new Promise((_, no) => setTimeout(() => no(new Error('the page took too long')), 15_000))])
     await new Promise((r) => setTimeout(r, 1300)) // let pictures and entrance animations finish
+    if (tall) {
+      const full = await page.webContents.executeJavaScript('document.documentElement.scrollHeight')
+      page.setContentSize(Math.round(w), Math.max(Math.round(h), Math.min(4000, full)))
+      await new Promise((r) => setTimeout(r, 700))
+    }
     const img = await page.webContents.capturePage()
     return { data: img.resize({ width: Math.max(1, Math.round(w * k)) }).toJPEG(72).toString('base64'), errors }
   } finally {

@@ -46,7 +46,7 @@ async function call(name: string, data: object = {}) {
   }
 }
 
-const server = new McpServer({ name: 'skitter', version: '0.2.0' }, { instructions: guide(BASE) })
+const server = new McpServer({ name: 'skitter', version: '0.3.0' }, { instructions: guide(BASE) })
 const canvas = z.string().describe('"project/canvas"')
 const ids = z.array(z.string()).optional()
 const look = { readOnlyHint: true }

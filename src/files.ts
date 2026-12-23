@@ -70,3 +70,16 @@ export async function textOf(file: string): Promise<string> {
   if (/\.(txt|md|csv|tsv|json|ya?ml|xml|log|[jt]sx?|py|go|rs|java|c|h|cpp|rb|sh|sql|css)$/i.test(file)) return fs.readFileSync(file, 'utf8')
   return ''
 }
+
+/** The words inside an uploaded PDF or Word file, read once and kept beside it for search. */
+export async function cachedText(dir: string, file: string): Promise<string> {
+  if (!/\.(pdf|docx)$/i.test(file)) return ''
+  const kept = path.join(dir, '.text', `${path.basename(file)}.txt`)
+  if (fs.existsSync(kept)) return fs.readFileSync(kept, 'utf8')
+  const text = await textOf(path.join(dir, path.basename(file))).catch(() => '')
+  if (fs.existsSync(path.join(dir, path.basename(file)))) {
+    fs.mkdirSync(path.dirname(kept), { recursive: true })
+    fs.writeFileSync(kept, text)
+  }
+  return text
+}

@@ -31,6 +31,8 @@ SAVE TOKENS
 - Replies tell you what the user and other agents changed, and any errors. Do not re-read to check.
 - Diagrams need no check. After designing a frame, call see once.
 
+[[NAME]] in any note, label, Markdown file or frame text links to the item, section or canvas called that (also canvas#item, file#p3, video#1:30). Use it where one thing mentions another.
+
 MARKS are requests pinned to things: "mark-1 on api: ...". Change only that, then edit([{id: "mark-1", delete: true}]) to show it is done. Leave one you could not do and say why.
 
 MEMORY: edit(remember) keeps a lasting decision or preference for the whole project, for you and later agents. Only what someone will need next time and cannot see on the canvas. edit(forget) drops what no longer holds.
