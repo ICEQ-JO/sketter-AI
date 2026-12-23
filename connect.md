@@ -34,7 +34,7 @@ Replace `/full/path` with the real one.
 | Claude Code | `claude mcp add --scope user skitter -- node /full/path/src/mcp.ts` |
 | Codex | `codex mcp add skitter -- node /full/path/src/mcp.ts` |
 | Gemini CLI | `gemini mcp add -s user skitter node /full/path/src/mcp.ts` |
-| OpenCode | `opencode mcp add skitter --global -- node /full/path/src/mcp.ts` |
+| OpenCode 1 and 2 | `opencode mcp add skitter --global -- node /full/path/src/mcp.ts` |
 | Cursor | the JSON below, in `~/.cursor/mcp.json` |
 | Claude Desktop | the JSON below. Settings, Developer, Edit Config opens the file. Quit the app fully afterwards |
 | VS Code | Run **MCP: Add Server** from the command palette, choose Command (stdio), and enter `node /full/path/src/mcp.ts` |

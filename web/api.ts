@@ -4,11 +4,13 @@ export type Where = { project: string; canvas: string }
 let onError = (_: string) => {}
 export const setOnError = (f: (m: string) => void) => (onError = f)
 
-export async function post<T = Record<string, unknown>>(action: string, data: object, quiet = false): Promise<T | null> {
+export async function post<T = Record<string, unknown>>(action: string, data: object, quiet: boolean | ((m: string) => void) = false): Promise<T | null> {
   const r = await fetch(`/api/${action}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-skitter': '1' }, body: JSON.stringify(data) }).catch(() => null)
   const j = await r?.json().catch(() => null)
   if (r?.ok) return j as T
-  if (!quiet) onError(j?.error ?? 'Skitter is not running. Start it with npm start.')
+  const why = j?.error ?? 'Skitter is not running. Start it with npm start.'
+  if (typeof quiet === 'function') quiet(why)
+  else if (!quiet) onError(why)
   return null
 }
 

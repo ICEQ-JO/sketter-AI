@@ -129,10 +129,13 @@ async function shoot({ url, w, h, max, outside: web, tall }) {
 
 const outside = (url) => /^(https?|mailto):/.test(url) && shell.openExternal(url)
 
+/** No title bar: Skitter runs to the top, with the system's own buttons over it in matching colours. */
+const buttons = (dark = settings.dark ?? nativeTheme.shouldUseDarkColors) => ({ color: '#00000000', symbolColor: dark ? '#f2f4f5' : '#1a2024', height: process.platform === 'win32' ? 44 : 68 })
+
 function show() {
   if (win) return win.isMinimized() && win.restore(), win.show(), win.focus()
   const { width = 1360, height = 860, x, y, full } = settings.window ?? {}
-  win = new BrowserWindow({ width, height, x, y, minWidth: 420, minHeight: 480, title: 'Skitter', icon: path.join(import.meta.dirname, 'icon.png'), autoHideMenuBar: true, backgroundColor: nativeTheme.shouldUseDarkColors ? '#121314' : '#f7f8f8', webPreferences: { sandbox: true, spellcheck: false, preload: path.join(import.meta.dirname, 'preload.cjs'), additionalArguments: [`--skitter=${BASE}`] } })
+  win = new BrowserWindow({ width, height, x, y, minWidth: 420, minHeight: 480, title: 'Skitter', titleBarStyle: 'hidden', titleBarOverlay: mac || buttons(), ...(mac && { trafficLightPosition: { x: 18, y: 15 } }), icon: path.join(import.meta.dirname, 'icon.png'), autoHideMenuBar: true, backgroundColor: settings.dark ?? nativeTheme.shouldUseDarkColors ? '#121314' : '#f7f8f8', webPreferences: { sandbox: true, spellcheck: false, preload: path.join(import.meta.dirname, 'preload.cjs'), additionalArguments: [`--skitter=${BASE}`] } })
   if (full) win.maximize()
   win.webContents.setWindowOpenHandler(({ url }) => (outside(url), { action: 'deny' }))
   win.webContents.on('will-navigate', (e) => { if (!e.url.startsWith(`${BASE}/`)) e.preventDefault(), outside(e.url) })
@@ -157,6 +160,12 @@ const say = (message, detail) => asked && ((asked = false), dialog.showMessageBo
 function updates() {
   const ours = (e) => e.senderFrame?.origin === BASE && e.senderFrame === win?.webContents.mainFrame
   ipcMain.handle('news', (e) => (ours(e) ? news : null))
+  ipcMain.on('menu', (e, x, y) => ours(e) && Menu.getApplicationMenu().popup({ window: win, x: Math.round(+x), y: Math.round(+y) }))
+  ipcMain.on('dark', (e, dark) => {
+    if (!ours(e) || typeof dark !== 'boolean') return
+    if (settings.dark !== dark) save({ dark })
+    if (!mac) win.setTitleBarOverlay(buttons(dark))
+  })
   ipcMain.on('update', (e) => {
     if (!ours(e) || !news) return
     if (news.by === 'download') return outside(`${REPO}/releases/latest`)

@@ -351,13 +351,13 @@ g.born { animation-name: born-line; animation-timing-function: ease-out; }
 /* A shadow made of dots, thinning out as it falls. */
 :is(.top, .tools, .zoom, .help-button)::before, .chat::after { content: ''; position: absolute; left: 6px; right: 6px; top: calc(100% + 1px); height: 12px; z-index: -1; pointer-events: none; color: light-dark(#0f171c3d, #000); background: var(--half) 0 0 / 4px 4px repeat-x, var(--dot) 0 4px / 4px 4px repeat-x, var(--dot) 0 8px / 8px 4px repeat-x; }
 .top { top: 12px; }
-.top.left { left: 12px; max-width: min(calc(50cqw - min(300px, 50cqw - 220px) - 24px), 420px); }
+.top.left { left: calc(12px + var(--wl)); max-width: min(calc(50cqw - min(300px, 50cqw - 220px) - 24px), 420px); }
 .top.left button { min-width: 0; gap: 6px; }
 .top.left button span { color: var(--soft); }
 .top.left button b { font-weight: 580; }
 .top.left :is(span, b) { overflow: hidden; text-overflow: ellipsis; }
 .top.left button svg { width: 15px; color: var(--soft); }
-.top.right { right: 12px; }
+.top.right { right: calc(12px + var(--wr)); }
 .tools { top: 64px; bottom: 64px; left: 12px; height: fit-content; margin: auto 0; flex-direction: column; z-index: 6; }
 @media (max-height: 800px) { .tools .icon, .insert-button { min-height: 30px !important; } }
 .tools .icon { min-height: 34px; }
@@ -600,7 +600,35 @@ dialog::backdrop { color: light-dark(#1a202466, #000b); background: var(--half) 
 .dock form:focus-within { box-shadow: 0 0 0 1.5px var(--soft); }
 .dock .compose { flex-wrap: wrap; }
 .dock .compose textarea { flex: 1 0 100%; min-height: 44px; }
-.dock .model { margin-right: auto; background: none; color: var(--soft); font-size: 13px; }
+.dock .brain { margin-right: auto; }
+.brain { position: relative; flex: none; min-width: 0; }
+.brain-now { gap: 6px; min-height: 32px; padding: 0 8px; font-size: 13px; max-width: 230px; }
+.brain-now b { font-weight: 580; }
+.brain-now span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); }
+.brain-now svg { width: 13px; color: var(--soft); }
+.brain-pop { position: fixed; inset: auto; margin: 0; border: 0; color: var(--ink); width: min(310px, calc(100vw - 16px)); padding: 6px; text-align: left; }
+.brain-pop .tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; padding-bottom: 6px; }
+.brain-pop .tabs button { min-height: 32px; font-size: 13px; font-weight: 550; justify-content: center; color: var(--soft); }
+.brain-pop .tabs button[aria-selected='true'] { background: var(--raise); color: var(--ink); }
+.brain-pop .tabs .away { opacity: 0.6; }
+.brain-pop > label { position: relative; display: block; padding-bottom: 6px; }
+.brain-pop > label svg { position: absolute; left: 10px; top: 10px; width: 15px; height: 15px; color: var(--soft); }
+.brain-pop input { width: 100%; height: 35px; padding: 0 10px 0 32px; background: var(--canvas); font-size: 14px; }
+.brain-pop .models { max-height: min(300px, calc(var(--room, 400px) - 90px)); overflow: auto; }
+.brain-pop .models button { width: 100%; min-height: 34px; justify-content: space-between; padding: 4px 10px; font-size: 14px; font-weight: 450; content-visibility: auto; contain-intrinsic-height: 34px; }
+.brain-pop .models button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brain-pop .models button[aria-selected='true'] { font-weight: 580; }
+.brain-pop .models small { margin-left: 8px; font-size: 12.5px; color: var(--soft); }
+.brain-pop .models svg { width: 15px; flex: none; color: var(--hot-text); }
+.brain-pop h4 { padding: 10px 10px 4px; font-size: 12.5px; font-weight: 550; color: var(--soft); }
+.brain-pop p { padding: 8px 10px 10px; font-size: 13.5px; line-height: 1.5; color: var(--soft); text-wrap: pretty; }
+.agents { list-style: none; margin: 14px 0 0; padding: 0; }
+.agents li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 58px; border-top: 1px solid var(--line); }
+.agents li:last-child { border-bottom: 1px solid var(--line); }
+.agents div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.agents b { font-weight: 580; }
+.agents span { font-size: 13.5px; color: var(--soft); }
+.agents li > svg { color: var(--hot-text); margin-right: 10px; }
 .compose > .icon { position: relative; color: var(--soft); }
 .compose .live { position: absolute; right: 6px; top: 6px; }
 .send { width: 36px; padding: 0; justify-content: center; background-color: var(--hot); color: var(--on-hot); }
@@ -618,7 +646,7 @@ dialog::backdrop { color: light-dark(#1a202466, #000b); background: var(--half) 
 
 /* ---------- finding your way ---------- */
 /* The bar at the top: back, forward, where you are, where to go. */
-.navigator { position: absolute; top: 12px; left: 50%; translate: -50% 0; width: min(600px, calc(100cqw - 440px)); display: flex; align-items: center; gap: 2px; padding: 4px; background: var(--panel); border-radius: var(--r); box-shadow: var(--float); z-index: 7; }
+.navigator { position: absolute; top: 12px; left: 50%; translate: -50% 0; width: min(600px, calc(100cqw - 440px - 2 * max(var(--wl), var(--wr)))); display: flex; align-items: center; gap: 2px; padding: 4px; background: var(--panel); border-radius: var(--r); box-shadow: var(--float); z-index: 7; }
 .navigator:not(.open)::before { content: ''; position: absolute; left: 6px; right: 6px; top: calc(100% + 1px); height: 12px; z-index: -1; pointer-events: none; color: light-dark(#0f171c3d, #000); background: var(--half) 0 0 / 4px 4px repeat-x, var(--dot) 0 4px / 4px 4px repeat-x, var(--dot) 0 8px / 8px 4px repeat-x; }
 .navigator > .icon { z-index: 1; }
 .navigator [data-tip]:is(:hover, :focus-visible)::after { bottom: auto; top: calc(100% + 12px); }
@@ -783,6 +811,20 @@ dialog::backdrop { color: light-dark(#1a202466, #000b); background: var(--half) 
   .hello { padding-bottom: 230px; }
   .help > div { columns: 1; }
 }
+/* The desktop app has no title bar. --wl and --wr are the room its window buttons need at each side. */
+:root { --wl: 0px; --wr: 0px; }
+.grab { display: none; }
+[data-app] { --wl: env(titlebar-area-x, 0px); --wr: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw)); }
+[data-app] .grab { display: block; position: absolute; inset: 0 0 auto; height: 18px; z-index: 4; pointer-events: none; app-region: drag; }
+[data-app] .desk { position: relative; }
+[data-app] .desk > .grab { height: 44px; }
+[data-app] .rail > header { app-region: drag; }
+[data-app] .rail h1 { margin-right: auto; }
+[data-app] :is(button, a, input, textarea, select, label, dialog, .ui) { app-region: no-drag; }
+[data-app] .rail { padding-top: calc(14px + min(30px, var(--wl))); }
+[data-app] .docked .stage { --wr: 0px; }
+[data-app] .dock header { padding-top: 15px; padding-right: calc(10px + var(--wr)); }
+@media (max-width: 760px) { [data-app] .rail > header { padding-right: var(--wr); } }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 1ms !important; animation-delay: 0s !important; transition-duration: 1ms !important; } }
 
 /* Links written as [[names]], and web addresses in words. */

@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { Tree } from '../src/types.ts'
 import { post, setOnError, type Where } from './api.ts'
+import { setBrains, type BrainInfo } from './brain.tsx'
 import { Board } from './board.tsx'
 import { Home } from './home.tsx'
 import { moved, SHOT, type Say } from './util.ts'
 
-export type Info = { tree: Tree; chat: boolean; presets: Record<string, string>; mcp: string[]; mcpEnv: Record<string, string>; dir: string }
+export type Info = { tree: Tree; chat: boolean; brains: BrainInfo[]; presets: Record<string, string>; mcp: string[]; mcpEnv: Record<string, string>; dir: string }
 
 const readHash = (): Where | null => {
   const [project, canvas, item] = decodeURIComponent(location.hash.slice(1)).split('/')
@@ -24,7 +25,7 @@ export function App() {
   const say: Say = useCallback((text, action) => setToast({ text, action }), [])
   const refresh = useCallback(async () => {
     const i: Info | null = await fetch('/api/tree').then((r) => r.json(), () => null)
-    if (i) setInfo(i)
+    if (i) setBrains(i.brains), setInfo(i)
     setDown(!i)
   }, [])
   useEffect(() => {
@@ -49,6 +50,7 @@ export function App() {
   }
   return (
     <div className={`app ${SHOT ? 'shot' : ''}`}>
+      <i className="grab" aria-hidden />
       {where ? <Board key={`${where.project}/${where.canvas}`} where={where} info={info} open={open} refresh={refresh} say={say} /> : <Home info={info} refresh={refresh} open={open} say={say} />}
       {toast && !SHOT && <div className="toast" role="alert">{toast.text}{toast.action && <button onClick={() => (toast.action!.run(), setToast(null))}>{toast.action.name}</button>}</div>}
     </div>

@@ -57,7 +57,7 @@ On the home page, say what you want and press Start, or make a blank canvas. The
 
 ### Chat inside the app
 
-This runs the [Claude Code](https://claude.com/claude-code) program already on your computer. Install it and run `claude` once to sign in. Skitter never sees your account. In the chat, the agent can use the canvas and search the web, but it cannot run commands or read your files. Ask from the bar at the bottom, or open the chat beside the canvas to read longer answers. Names in a reply take you to that place. Each reply shows its time and tokens, and one button undoes everything it did.
+Pick who answers next to the message box: [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli) or [OpenCode](https://opencode.ai) (1 or 2), and any model it offers you. You can switch in the middle of a thread. This runs the program already on your computer, so install one and sign in to it once. Skitter never sees your account. In the chat, the agent can use the canvas and search the web, but it cannot run commands or read your files. Ask from the bar at the bottom, or open the chat beside the canvas to read longer answers. Names in a reply take you to that place. Each reply shows its time and tokens, and one button undoes everything it did.
 
 ### Any agent through MCP
 
@@ -72,13 +72,13 @@ Set up Skitter for me and connect yourself to it. It is a free canvas we can bot
 
 [connect.md](connect.md) has the exact step for Claude Code, Codex, Gemini CLI, OpenCode, Cursor, VS Code and Claude Desktop.
 
-Claude Code finds `.mcp.json` when opened in this folder. To use it from anywhere:
+**Connect an agent** on the home page adds Skitter to Claude Code, Codex or OpenCode with one click, for all your projects. By hand, for Claude Code:
 
 ```sh
 claude mcp add --scope user skitter -- node /path/to/skitter/src/mcp.ts
 ```
 
-Other agents need the same command, `node /path/to/skitter/src/mcp.ts`. **Connect an agent** on the home page shows it with your own path filled in, ready to copy. The MCP server runs on your computer and starts the app if it is not running.
+Other agents need the same command, `node /path/to/skitter/src/mcp.ts`. **Connect an agent** also has a message to paste to any other agent, with your own path filled in. The MCP server runs on your computer and starts the app if it is not running.
 
 | Tool | Does |
 |---|---|

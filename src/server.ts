@@ -1,3 +1,4 @@
+import { brains, join, joined, models } from './brains.ts'
 import fs from 'node:fs'
 import http from 'node:http'
 import os from 'node:os'
@@ -26,6 +27,7 @@ const CDN = 'https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare
 const FRAME_CSP = `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' ${CDN}; style-src 'unsafe-inline' https:; font-src https: data:; img-src https: data: blob:; media-src https: data: blob:; connect-src ${CDN}; worker-src blob:`
 /** What to type to connect an agent to this copy of Skitter. */
 const MCP = LINK ? [LINK.command, ...LINK.args] : INSTALLED ? ['npx', '-y', 'skitter-canvas', 'mcp'] : ['node', path.join(import.meta.dirname, 'mcp.ts')]
+const MINE = { command: MCP[0], args: MCP.slice(1), env: LINK?.env ?? {} }
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/
 
 /** Only pages from this app may call it. The custom header stops plain cross-site forms. */
@@ -78,11 +80,13 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'GET') {
       if (a === 'health') return json({ skitter: 2, pid: process.pid })
-      if (a === 'tree') return json({ tree: store.tree(), chat: chat.available(), presets: PRESETS, mcp: MCP, mcpEnv: LINK?.env ?? {}, dir: store.dir })
+      if (a === 'tree') return json({ tree: store.tree(), chat: chat.available(), brains: brains(), presets: PRESETS, mcp: MCP, mcpEnv: LINK?.env ?? {}, dir: store.dir })
       if (a === 'search') {
         await store.index()
         return json({ found: store.search(q.get('q') ?? '') })
       }
+      if (a === 'models') return json(await models(q.get('brain')).then((list) => ({ models: list }), (e) => ({ models: [], error: e.message })))
+      if (a === 'joined') return json({ joined: joined(MINE) })
       if (a === 'links') return json({ back: store.backlinks(q.get('project')!, q.get('canvas')!) })
       if (a === 'resolve') return json({ to: store.resolve(q.get('project')!, q.get('canvas')!, q.get('to') ?? '') })
       if (a === 'events') {
@@ -131,6 +135,10 @@ const server = http.createServer(async (req, res) => {
       return json({ error: 'not found' }, 404)
     })
 
+    if (a === 'join') {
+      await join(d.brain, MINE).catch((e) => { throw new Oops(`Could not connect it: ${e.message}`) })
+      return json({ joined: joined(MINE) })
+    }
     if (a === 'rename') return store.rename(d.project, d.canvas, d.to), json({ ok: true })
     if (a === 'restore') return store.restore(String(d.token), d.project, d.canvas), json({ ok: true })
     const board = store.get(d.project, d.canvas, a === 'create')

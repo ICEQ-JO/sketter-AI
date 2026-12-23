@@ -1,28 +1,22 @@
 import { memory } from './agent.ts'
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import fs from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
 import { LINK } from './desktop.ts'
-import { persona } from './guide.ts'
+import { brains, command, desk, kind, pickBrain, type Heard } from './brains.ts'
 import { nameOf } from './areas.ts'
 import { agentOf, Oops, type Board, type Snap } from './store.ts'
-import type { Chat, Msg } from './types.ts'
+import type { Brain, Chat, Msg } from './types.ts'
 
-// The chat runs the user's own, unmodified `claude` program. It signs in by itself:
-// Skitter never sees, stores or asks for an account or key.
-const BIN = process.env.SKITTER_CLAUDE ?? 'claude'
-let found: boolean | undefined
-export const available = () => (found ??= spawnSync(BIN, ['--version'], { timeout: 8000 }).status === 0)
+export const available = () => brains().some((b) => b.here)
 
 const running = new Map<string, ChildProcess>()
 const WORDS: Record<string, string> = { list: 'Looking around', read: 'Reading the canvas', write: 'Designing', diagram: 'Drawing a diagram', edit: 'Editing', see: 'Checking how it looks', changes: 'Checking your changes', WebSearch: 'Searching the web', WebFetch: 'Reading a page' }
 
-export type Ask = { chat?: string; text: string; about?: string[]; pick?: string; model?: string; marks?: string[] }
+export type Ask = { chat?: string; text: string; about?: string[]; pick?: string; brain?: string; model?: string; marks?: string[] }
 
 export function ask(b: Board, a: Ask, port: number) {
-  if (!available()) throw new Oops('The chat needs Claude Code on this computer. Install it, run "claude" once to sign in, then try again. You can also connect any agent through MCP.')
+  if (!available()) throw new Oops('The chat needs Claude Code, Codex or OpenCode on this computer. Install one and sign in, then try again. You can also connect any agent through MCP.')
   const marks = b.snap.doc.items.filter((i) => i.type === 'mark' && a.marks?.includes(i.id))
   // Marks can speak for themselves.
   const text = a.text.trim() || (marks.length === 1 ? marks[0].text ?? '' : marks.length ? `Do my ${marks.length} marks` : '')
@@ -33,6 +27,11 @@ export function ask(b: Board, a: Ask, port: number) {
     b.side.chats.unshift(chat)
   }
   if (chat.busy) throw new Oops('The agent is still working in this thread. Stop it or start a new one.')
+  const brain = pickBrain(a.brain, chat.brain ?? 'claude')!
+  // Another agent has not heard any of this yet.
+  const said = (chat.brain ?? 'claude') !== brain && chat.msgs.length ? recap(chat) : ''
+  if (said) delete chat.session, delete chat.spent
+  chat.brain = brain
   const about = (a.about ?? []).filter((id) => b.snap.doc.items.some((i) => i.id === id))
   chat.msgs.push({ role: 'user', text, ...(about.length && { about }), ...(marks.length && { marks: marks.map((m) => ({ id: m.id, text: m.text ?? '', on: m.quote || m.el || m.on })) }) })
 
@@ -43,10 +42,19 @@ export function ask(b: Board, a: Ask, port: number) {
     !chat.session ? `${memory(b)}\n\n${b.outline()}\n\ndesign.css:\n${b.store.design(b.project)}` : agentOf.run(chat.id, () => b.news()),
   ].filter(Boolean)
   if (marks.length && chat.session) context.push(b.marks(marks.map((m) => m.id)))
+  if (said) context.push(`Earlier in this conversation, with another agent:\n${said}`)
   if (!chat.session) agentOf.run(chat.id, () => b.news()) // the outline already covers it
-  start(b, chat, `<context>\n${context.join('\n')}\n</context>\n\n${text}`, port, a.model)
+  start(b, chat, brain, `<context>\n${context.join('\n')}\n</context>\n\n${text}`, port, a.model).catch((e) => {
+    Object.assign(chat.msgs.at(-1)!, { error: true, text: String(e.message) })
+    chat.busy = false
+    delete chat.status
+    b.pushChat(chat)
+  })
   return chat.id
 }
+
+/** The end of a conversation, short enough to pass on. */
+const recap = (c: Chat) => c.msgs.map((m) => `${m.role === 'user' ? 'User' : 'Agent'}: ${m.text.slice(0, 1500)}`).join('\n').slice(-8000)
 
 const turns = new Map<string, { chat: string; before: Snap; rev: number }>()
 /** Take back the agent's last turn in one go. */
@@ -59,33 +67,18 @@ export function takeBack(b: Board) {
   b.revert(t.before)
 }
 
+const stopped = new Set<string>()
 export function stop(b: Board, id: string) {
+  if (b.side.chats.find((c) => c.id === id)?.busy) stopped.add(id)
   running.get(id)?.kill('SIGTERM')
 }
 export const stopAll = () => running.forEach((p) => p.kill('SIGTERM'))
 
-function start(b: Board, chat: Chat, prompt: string, port: number, model?: string) {
+async function start(b: Board, chat: Chat, brain: Brain, prompt: string, port: number, model?: string) {
   const mcp = LINK ?? { command: process.execPath, args: [path.join(import.meta.dirname, import.meta.filename.endsWith('.js') ? 'mcp.js' : 'mcp.ts')], env: {} }
-  const server = { ...mcp, env: { ...mcp.env, SKITTER_PORT: String(port), SKITTER_CHAT: '1', SKITTER_AGENT: chat.id } }
-  const args = [
-    '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
-    '--restricted', '--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: { skitter: server } }),
-    '--tools', 'WebSearch,WebFetch', '--allowedTools', 'mcp__skitter,WebSearch,WebFetch',
-    '--disable-slash-commands', '--system-prompt', persona,
-    ...(chat.session ? ['--resume', chat.session] : []),
-    ...(model && /^[\w.-]+$/.test(model) ? ['--model', model] : []),
-  ]
-  // If Skitter itself was started from Claude Code, don't look like a nested session.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'CLAUDECODE' && !/^CLAUDE_CODE_(ENTRYPOINT|SSE_PORT|SESSION|CHILD|EXECPATH)/.test(k)))
-  // An empty folder: the agent works through the canvas, not on files.
-  const cwd = path.join(os.tmpdir(), 'skitter-agent')
-  fs.mkdirSync(cwd, { recursive: true })
-  const p = spawn(BIN, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] })
-  running.set(chat.id, p)
-  p.stdin.on('error', () => {})
-  p.stdin.end(prompt)
+  const link = { ...mcp, env: { ...mcp.env, SKITTER_PORT: String(port), SKITTER_CHAT: '1', SKITTER_AGENT: chat.id } }
 
-  const reply: Msg = { role: 'agent', text: '', steps: [] }
+  const reply: Msg = { role: 'agent', text: '', steps: [], brain, ...(model && { model }) }
   const [t0, rev0, before] = [Date.now(), b.side.rev, b.snap]
   chat.msgs.push(reply)
   chat.busy = true
@@ -109,38 +102,41 @@ function start(b: Board, chat: Chat, prompt: string, port: number, model?: strin
     const what = Array.isArray(items) ? [...new Set(items.map((i) => i.title ?? i.id ?? i.url).filter(Boolean))].join(', ') : ((input.query ?? input.url ?? (input.ids as string[] | undefined)?.join(', ') ?? input.title ?? (input.design ? 'design' : '')) as string)
     reply.steps!.push({ name: WORDS[name] ?? name, detail: String(what ?? '').slice(0, 120) })
   }
-  const on = (m: any) => {
-    if (m.session_id && !m.parent_tool_use_id) chat.session = m.session_id
-    if (m.type === 'stream_event') {
-      const e = m.event
-      if (e.type === 'content_block_start') {
-        if (e.content_block.type === 'tool_use') {
-          tool = e.content_block.name.replace('mcp__skitter__', '')
-          size = 0
-          chat.status = WORDS[tool] ?? tool
-        } else if (e.content_block.type === 'text' && reply.text) reply.text += '\n\n'
-        else if (e.content_block.type === 'thinking') chat.status = 'Thinking'
-      } else if (e.type === 'content_block_delta') {
-        if (e.delta.type === 'text_delta') reply.text += e.delta.text
-        else if (e.delta.type === 'input_json_delta') {
-          size += e.delta.partial_json.length
-          if (size > 400) chat.status = `${WORDS[tool] ?? tool} · ${(size / 1000).toFixed(1)}k characters`
-        } else return
-      } else return
-      push()
-    } else if (m.type === 'assistant') {
-      for (const c of m.message.content) if (c.type === 'tool_use') step(c.name.replace('mcp__skitter__', ''), c.input)
-      push()
-    } else if (m.type === 'result') {
-      ended = true
-      const u = m.usage
-      if (u) reply.tokens = { fresh: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0), cached: u.cache_read_input_tokens ?? 0, out: u.output_tokens ?? 0 }
-      if (m.is_error) {
-        reply.error = true
-        reply.text ||= String(m.result ?? m.errors?.join('\n') ?? 'The agent stopped with an error.')
-      } else reply.text ||= String(m.result ?? '')
+  const on = (h: Heard) => {
+    if (h.session) chat.session = h.session
+    if (h.status) chat.status = h.status
+    if (h.think) chat.status = 'Thinking'
+    if (h.tool) (tool = h.tool), (size = 0), (chat.status = WORDS[tool] ?? tool)
+    if (h.writing) {
+      size += h.writing
+      if (size > 400) chat.status = `${WORDS[tool] ?? tool} · ${(size / 1000).toFixed(1)}k characters`
     }
+    if (h.text !== undefined) reply.text += (reply.text ? '\n\n' : '') + h.text
+    if (h.more) reply.text += h.more
+    if (h.step) step(h.step.name, h.step.input)
+    if (h.tokens) {
+      const t = reply.tokens ?? { fresh: 0, cached: 0, out: 0 }
+      reply.tokens = { fresh: t.fresh + h.tokens.fresh, cached: t.cached + h.tokens.cached, out: t.out + h.tokens.out }
+    }
+    if (h.result) reply.text ||= h.result
+    if (h.soFar) {
+      // Codex counts the whole thread each time.
+      const was = chat.spent ?? { fresh: 0, cached: 0, out: 0 }
+      const less = (a: number, b: number) => Math.max(0, a - b)
+      reply.tokens = { fresh: less(h.soFar.fresh, was.fresh), cached: less(h.soFar.cached, was.cached), out: less(h.soFar.out, was.out) }
+      chat.spent = h.soFar
+    }
+    if (h.error) (reply.error = true), reply.text.includes(h.error) || (reply.text = `${reply.text}\n\n${h.error}`.trim())
+    if (h.done || h.error) ended = true
+    push()
   }
+
+  const c = await command(brain, link, chat.session, model)
+  const p = spawn(c.command, c.args, { cwd: desk(), env: c.env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true })
+  running.set(chat.id, p)
+  if (stopped.has(chat.id)) p.kill('SIGTERM')
+  p.stdin.on('error', () => {})
+  p.stdin.end(prompt)
 
   let rest = ''
   p.stdout.setEncoding('utf8').on('data', (d: string) => {
@@ -149,7 +145,7 @@ function start(b: Board, chat: Chat, prompt: string, port: number, model?: strin
     for (const l of lines)
       if (l.trim())
         try {
-          on(JSON.parse(l))
+          kind(brain).hear(JSON.parse(l)).forEach(on)
         } catch (e) {
           if (!(e instanceof SyntaxError)) console.error(e)
         }
@@ -162,7 +158,8 @@ function start(b: Board, chat: Chat, prompt: string, port: number, model?: strin
     running.delete(chat.id)
     chat.busy = false
     delete chat.status
-    if (!ended) {
+    if (stopped.delete(chat.id)) reply.text = `${reply.text}\n\nStopped.`.trim()
+    else if (!ended && (code || signal || !reply.text)) {
       if (signal || code === 143) reply.text = `${reply.text}\n\nStopped.`.trim()
       else {
         reply.error = true

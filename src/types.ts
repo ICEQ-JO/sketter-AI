@@ -55,8 +55,11 @@ export type Doc = { items: Item[]; arrows: Arrow[] }
 /** who tells agents apart, so each hears about what the others did. */
 export type Entry = { rev: number; by: By; who?: string; id: string; text: string; content?: boolean; at: number }
 
-export type Msg = { role: By; text: string; steps?: { name: string; detail: string }[]; about?: string[]; marks?: { id: string; text: string; on?: string }[]; error?: boolean; secs?: number; tokens?: { fresh: number; cached: number; out: number }; made?: { id: string; name: string }[]; undo?: boolean }
-export type Chat = { id: string; title: string; session?: string; msgs: Msg[]; busy?: boolean; status?: string }
+export type Msg = { role: By; text: string; steps?: { name: string; detail: string }[]; about?: string[]; marks?: { id: string; text: string; on?: string }[]; error?: boolean; secs?: number; tokens?: { fresh: number; cached: number; out: number }; made?: { id: string; name: string }[]; undo?: boolean; brain?: Brain; model?: string }
+export type Brain = 'claude' | 'codex' | 'opencode'
+export type Model = { id: string; name: string; from?: string }
+/** The session belongs to the agent that made it. */
+export type Chat = { id: string; title: string; brain?: Brain; session?: string; spent?: { fresh: number; cached: number; out: number }; msgs: Msg[]; busy?: boolean; status?: string }
 
 /** v maps a frame id to a version, so the browser knows when to reload it. */
 export type State = { project: string; canvas: string; rev: number; doc: Doc; v: Record<string, string>; design: string; notes: string; canUndo: boolean; canRedo: boolean; log: Entry[]; chats: Chat[] }

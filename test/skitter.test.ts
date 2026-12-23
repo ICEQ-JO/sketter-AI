@@ -11,6 +11,7 @@ import type { Item } from '../src/types.ts'
 import { article, fetchPublic, recognise } from '../src/links.ts'
 import { agentOf, arrowName, Oops, replaceText, Store } from '../src/store.ts'
 import { linksIn } from '../src/wiki.ts'
+import { behind, kind } from '../src/brains.ts'
 import { guide } from '../src/guide.ts'
 
 const board = () => new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-'))).get('demo', 'main', true)
@@ -264,4 +265,30 @@ test('more links show live', () => {
   for (const u of ['https://www.tiktok.com/@a/video/123', 'https://www.instagram.com/p/abc/', 'https://www.reddit.com/r/a/comments/b/c/', 'https://soundcloud.com/a/b', 'https://www.google.com/maps/place/Amman/']) assert.equal(type(u), 'embed', u)
   assert.equal(type('https://arxiv.org/abs/1706.03762'), 'pdf')
   assert.equal(type('https://www.figma.com/community'), 'web')
+})
+
+test('each agent is heard in the same way', () => {
+  const heard = (b: 'claude' | 'codex' | 'opencode', ...lines: object[]) => lines.flatMap((l) => kind(b).hear(l))
+  const want = { session: 's1', step: { name: 'diagram', input: { text: 'a > b' } }, text: 'Done' }
+  const all = {
+    claude: heard('claude', { type: 'assistant', session_id: 's1', message: { content: [{ type: 'tool_use', name: 'mcp__skitter__diagram', input: { text: 'a > b' } }] } }, { type: 'stream_event', event: { type: 'content_block_start', content_block: { type: 'text' } } }, { type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Done' } } }),
+    codex: heard('codex', { type: 'thread.started', thread_id: 's1' }, { type: 'item.completed', item: { type: 'error', message: 'a setting is ignored' } }, { type: 'item.completed', item: { type: 'mcp_tool_call', tool: 'diagram', arguments: { text: 'a > b' } } }, { type: 'item.completed', item: { type: 'agent_message', text: 'Done' } }),
+    opencode: heard('opencode', { type: 'tool_use', sessionID: 's1', part: { tool: 'skitter_diagram', state: { input: { text: 'a > b' } } } }, { type: 'text', part: { text: 'Done' } }),
+  }
+  for (const [b, h] of Object.entries(all)) {
+    assert.equal(h.find((x) => x.session)?.session, want.session, b)
+    assert.deepEqual(h.find((x) => x.step)?.step, want.step, b)
+    assert.equal(h.map((x) => (x.text ?? '') + (x.more ?? '')).join(''), want.text, b)
+    assert.ok(!h.some((x) => x.error), b)
+  }
+  assert.equal(heard('codex', { type: 'turn.failed', error: { message: '{"detail":"Not signed in"}' } })[0].error, 'Not signed in')
+})
+
+test('programs npm installs on Windows are found behind their .cmd', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-'))
+  const cmd = (body: string) => (fs.writeFileSync(path.join(dir, 'x.cmd'), body), behind(path.join(dir, 'x.cmd')))
+  const js = 'IF EXIST "%~dp0\\node.exe" (\r\n  SET "_prog=%~dp0\\node.exe"\r\n)\r\n"%_prog%"  "%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js" %*'
+  assert.deepEqual(cmd(js), { command: 'node', before: [path.join(dir, 'node_modules', '@openai', 'codex', 'bin', 'codex.js')] })
+  assert.deepEqual(cmd('"%dp0%\\node_modules\\opencode\\bin\\opencode.exe"   %*'), { command: path.join(dir, 'node_modules', 'opencode', 'bin', 'opencode.exe'), before: [] })
+  assert.equal(cmd('echo hi'), null)
 })

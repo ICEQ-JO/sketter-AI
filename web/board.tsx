@@ -7,6 +7,7 @@ import { goSpot } from './docs.tsx'
 import { setNames } from './suggest.tsx'
 import type { Arrow, End, Item, Op, Push, ShapeKind, Side, State } from '../src/types.ts'
 import type { Info } from './App.tsx'
+import { brainNow } from './brain.tsx'
 import { ops as sendOps, post, upload, type Where } from './api.ts'
 import { bounds, Camera, type Rect } from './camera.ts'
 import { ChatPanel } from './chat.tsx'
@@ -579,7 +580,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const sendMark = async (text: string) => {
     const id = await saveMark(text)
     const free = !state?.chats.some((c) => c.id === chat && c.busy)
-    const r = id && (await post<{ chat: string }>('chat', { ...where, chat: free ? (chat ?? undefined) : undefined, text: '', marks: [id], model: localStorage.getItem('skitter-model') || undefined }))
+    const r = id && (await post<{ chat: string }>('chat', { ...where, chat: free ? (chat ?? undefined) : undefined, text: '', marks: [id], ...brainNow() }))
     if (r) setChat(r.chat)
   }
 
@@ -1131,7 +1132,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   /** Have the agent rebuild one big frame as separate pieces. */
   const split = async (i: Item) => {
     setChatOn(true)
-    const r = await post<{ chat: string }>('chat', { ...where, text: 'Split this into separate pieces I can move and connect: cards in groups, one idea each. Keep all of the content. Put them beside the original and leave the original in place.', about: [i.id], model: localStorage.getItem('skitter-model') || undefined })
+    const r = await post<{ chat: string }>('chat', { ...where, text: 'Split this into separate pieces I can move and connect: cards in groups, one idea each. Keep all of the content. Put them beside the original and leave the original in place.', about: [i.id], ...brainNow() })
     if (r) setChat(r.chat)
   }
   const undo = () => post('undo', where)
@@ -1516,7 +1517,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
           onDrop={(id) => (leave(), setSel(id ? sel.filter((s) => s !== id) : []))} onClearPick={() => setPick(null)} onGo={(id) => { const a = parts.find((x) => x.id === id) ?? find(id); if (a) visit(a) }} />
       )}
       {menu && <Menu {...menu} onClose={() => setMenu(null)} />}
-      {dialog === 'connect' && <Connect mcp={info.mcp} env={info.mcpEnv} dir={info.dir} chat={info.chat} onClose={() => setDialog(null)} />}
+      {dialog === 'connect' && <Connect mcp={info.mcp} env={info.mcpEnv} dir={info.dir} brains={info.brains} onClose={() => setDialog(null)} />}
       {dialog === 'help' && <Help onClose={() => setDialog(null)} />}
       {dialog === 'commands' && (
         <Palette onClose={() => setDialog(null)} more={elsewhere} actions={[

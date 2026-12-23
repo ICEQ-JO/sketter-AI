@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUp, MapPin, MoreHorizontal, Moon, Plug, Plus, Search, X, ChevronRight, ArrowRight } from 'lucide-react'
 import type { Mini, Tree } from '../src/types.ts'
 import type { Info } from './App.tsx'
+import { BrainPicker, brainNow } from './brain.tsx'
 import { post, type Where } from './api.ts'
 import { bounds, type Rect } from './camera.ts'
 import { Connect } from './connect.tsx'
-import { Update } from './update.tsx'
+import { AppMenu, Update } from './update.tsx'
 import { Dunes, Haze, Print, Tile } from './dither.tsx'
 import { Menu, type Action } from './panels.tsx'
 import { ago, flipTheme, keys, pretty, slug, type Say } from './util.ts'
@@ -135,7 +136,7 @@ export function Home({ info, refresh, open, say }: { info: Info; refresh: () => 
     const words = slug(text.replace(/^(please\s+)?(draw|make|create|explain|map|show|build|design|help me)\s+(me\s+)?(a|an|the|how|with)?\s*/i, '')).split('-').slice(0, 5).join('-')
     const w = { project: into, canvas: free(into, words || 'untitled') }
     if (await post('create', w)) {
-      const r = await post<{ chat: string }>('chat', { ...w, text: make === null ? text : `${text}\n\n${MAKE[make][2]}`, model: localStorage.getItem('skitter-model') || undefined })
+      const r = await post<{ chat: string }>('chat', { ...w, text: make === null ? text : `${text}\n\n${MAKE[make][2]}`, ...brainNow() })
       if (r) sessionStorage.setItem('skitter-chat', r.chat)
       location.hash = `${w.project}/${w.canvas}`
     }
@@ -188,7 +189,7 @@ export function Home({ info, refresh, open, say }: { info: Info; refresh: () => 
   return (
     <main className="home">
       <nav className="rail" aria-label="Projects">
-        <header><h1><Mark />Skitter</h1><button className="icon" title="Light or dark" aria-label="Light or dark" onClick={flipTheme}><Moon /></button></header>
+        <header><h1><Mark />Skitter</h1><button className="icon" title="Light or dark" aria-label="Light or dark" onClick={flipTheme}><Moon /></button><AppMenu /></header>
         <button className="solid" onClick={() => blank(into)}><Plus />New canvas</button>
         <label className="find"><Search aria-hidden /><input ref={find} value={q} placeholder="Search everything" aria-label="Search everything" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => {
           if (e.key === 'Escape') setQ(''), e.currentTarget.blur()
@@ -213,6 +214,7 @@ export function Home({ info, refresh, open, say }: { info: Info; refresh: () => 
       </nav>
 
       <div className="desk">
+        <i className="grab" aria-hidden />
         {groups ? (
           <section className="results">
             <h2>{found!.length ? `“${q}”` : `Nothing says “${q}”`}</h2>
@@ -235,10 +237,11 @@ export function Home({ info, refresh, open, say }: { info: Info; refresh: () => 
                 </div>
               ) : <h2>What are we making?</h2>}
               <form onSubmit={(e) => (e.preventDefault(), start())}>
-                <textarea ref={say2} rows={2} value={idea} disabled={!info.chat || starting} aria-label="What to make" placeholder={info.chat ? MAKE[make ?? 3][1] : 'To start with a prompt, install Claude Code and sign in. You can still draw by hand.'}
+                <textarea ref={say2} rows={2} value={idea} disabled={!info.chat || starting} aria-label="What to make" placeholder={info.chat ? MAKE[make ?? 3][1] : 'To start with a prompt, install Claude Code, Codex or OpenCode and sign in. You can still draw by hand.'}
                   onChange={(e) => setIdea(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && (e.preventDefault(), start())} />
                 <div>
                   {info.chat && <div className="make" role="group" aria-label="Kind">{MAKE.map(([n], k) => <button type="button" key={n} aria-pressed={make === k} onClick={() => (setMake(make === k ? null : k), say2.current?.focus())}>{n}</button>)}</div>}
+                  <BrainPicker />
                   <button className="send word" disabled={!idea.trim() || starting}>{starting ? 'Starting' : 'Start'}<ArrowUp /></button>
                 </div>
               </form>
@@ -265,7 +268,7 @@ export function Home({ info, refresh, open, say }: { info: Info; refresh: () => 
         )}
       </div>
       {menu && <Menu {...menu} onClose={() => setMenu(null)} />}
-      {connect && <Connect mcp={info.mcp} env={info.mcpEnv} dir={info.dir} chat={info.chat} onClose={() => setConnect(false)} />}
+      {connect && <Connect mcp={info.mcp} env={info.mcpEnv} dir={info.dir} brains={info.brains} onClose={() => setConnect(false)} />}
     </main>
   )
 }

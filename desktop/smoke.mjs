@@ -34,7 +34,7 @@ try {
 
   const info = await get('tree')
   check('says how to connect an agent', info.mcpEnv.ELECTRON_RUN_AS_NODE === '1' && fs.existsSync(info.mcp[1]))
-  console.log(`     chat finds Claude Code: ${info.chat}`)
+  console.log(`     chat finds: ${info.brains.filter((b) => b.here).map((b) => b.name).join(', ') || 'no agent'}`)
   const agent = new Client({ name: 'smoke', version: '1' })
   await agent.connect(new StdioClientTransport({ command: info.mcp[0], args: info.mcp.slice(1), env: { ...env, ...info.mcpEnv }, stderr: 'inherit' }))
   const call = async (name, args = {}) => { const r = await agent.callTool({ name, arguments: args }); if (r.isError) throw new Error(`${name}: ${r.content[0].text}`); return r.content }

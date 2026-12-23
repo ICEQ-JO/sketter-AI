@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ArrowUp, Check, ChevronRight, Copy, History, MapPin, PanelRight, Plus, Square, Trash2, Undo2, X } from 'lucide-react'
 import type { Chat, Msg } from '../src/types.ts'
 import { post, type Where } from './api.ts'
+import { BrainPicker, byline, choose, brainNow } from './brain.tsx'
 import { Wave } from './dither.tsx'
 import { gist, Markdown } from './md.tsx'
 
@@ -33,6 +34,7 @@ function Foot({ m, where, onGo }: { m: Msg; where: Where; onGo: (id: string) => 
     <>
       {!!m.made?.length && <div className="made">{m.made.map((x) => <button type="button" key={x.id} onClick={() => onGo(x.id)}>{x.name}</button>)}</div>}
       <div className="foot">
+        {m.brain && <span>{byline(m.brain, m.model)}</span>}
         {m.secs !== undefined && <span title={m.tokens && `${m.tokens.fresh.toLocaleString()} new tokens read, ${m.tokens.cached.toLocaleString()} reread from cache at a tenth of the price, ${m.tokens.out.toLocaleString()} written`}>{m.secs < 60 ? `${m.secs} s` : `${Math.floor(m.secs / 60)} min ${m.secs % 60} s`}{m.tokens && `, ${k(m.tokens.fresh + m.tokens.out)} tokens`}</span>}
         {m.text && <button type="button" className="icon" title="Copy" aria-label="Copy reply" onClick={() => (navigator.clipboard?.writeText(m.text), setCopied(true), setTimeout(() => setCopied(false), 1200))}>{copied ? <Check /> : <Copy />}</button>}
         {m.undo && <button type="button" onClick={() => post('chat-undo', where)}><Undo2 />Undo all of this</button>}
@@ -46,7 +48,6 @@ export function ChatPanel(p: Props) {
   const { where, chats, ready, about, pick, marks, blank, docked, setDocked, open, setOpen, onDrop, onClearPick, onGo, goName } = p
   const chat = chats.find((c) => c.id === open)
   const [text, setText] = useState('')
-  const [model, setModel] = useState(() => localStorage.getItem('skitter-model') ?? '')
   const [without, setWithout] = useState(false) // leave the marks out of this message
   const [hushed, setHushed] = useState('') // a reply that was read and put away
   const [listing, setListing] = useState(false) // past threads
@@ -67,7 +68,8 @@ export function ChatPanel(p: Props) {
     el.style.height = 'auto'
     el.style.height = `${Math.min(220, el.scrollHeight)}px`
   }, [text, docked, p.width])
-  useEffect(() => localStorage.setItem('skitter-model', model), [model])
+  // A thread goes on with the agent it was with, until another is picked.
+  useEffect(() => { if (chat?.brain) choose(chat.brain) }, [chat?.id])
   useEffect(() => { if (!marks.length) setWithout(false) }, [marks.length])
   useEffect(() => { if (docked) setHushed(key) }, [docked, key, busy])
 
@@ -75,7 +77,7 @@ export function ChatPanel(p: Props) {
     if ((!say.trim() && !sending.length) || busy) return
     stick.current = true
     setListing(false)
-    const r = await post<{ chat: string }>('chat', { ...where, chat: chat?.id, text: say, marks: sending, about: about.map((i) => i.id), model: model || undefined, pick: pick ? `${pick.el} in ${pick.id}${pick.text ? `, "${pick.text}"` : ''}` : undefined })
+    const r = await post<{ chat: string }>('chat', { ...where, chat: chat?.id, text: say, marks: sending, about: about.map((i) => i.id), ...brainNow(), pick: pick ? `${pick.el} in ${pick.id}${pick.text ? `, "${pick.text}"` : ''}` : undefined })
     if (!r) return
     setOpen(r.chat)
     setText('')
@@ -109,18 +111,14 @@ export function ChatPanel(p: Props) {
       <div className="compose">
         <textarea
           id="ask" ref={input} rows={1} value={text} aria-label="Message"
-          placeholder={!ready ? 'Chat needs Claude Code on this computer' : busy ? 'Working. You can write the next message' : sending.length ? 'Add a note, or just send the marks' : about.length ? 'What should change?' : chat ? 'Reply' : 'Ask for a diagram, slides, anything'}
+          placeholder={!ready ? 'Chat needs Claude Code, Codex or OpenCode' : busy ? 'Working. You can write the next message' : sending.length ? 'Add a note, or just send the marks' : about.length ? 'What should change?' : chat ? 'Reply' : 'Ask for a diagram, slides, anything'}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) e.preventDefault(), send()
             if (e.key === 'Escape') e.stopPropagation(), e.currentTarget.blur()
           }}
         />
-        {docked && (
-          <select className="model" aria-label="Model" value={model} onChange={(e) => setModel(e.target.value)}>
-            <option value="">Default model</option><option value="opus">Opus</option><option value="sonnet">Sonnet</option><option value="haiku">Haiku</option>
-          </select>
-        )}
+        <BrainPicker />
         {!docked && <button type="button" className="icon" title="Open the chat beside the canvas" aria-label="Open chat" onClick={show}><PanelRight />{!!others.length && <i className="live" />}</button>}
         {busy ? <button type="button" className="send" aria-label="Stop" onClick={() => post('chat-stop', { ...where, chat: chat!.id })}><Square fill="currentColor" /></button>
           : <button className={`send ${sending.length ? 'word' : ''}`} aria-label={sending.length ? `Send ${sending.length} marks` : 'Send'} disabled={!text.trim() && !sending.length}>{!!sending.length && `Send ${sending.length}`}<ArrowUp /></button>}
@@ -172,7 +170,7 @@ export function ChatPanel(p: Props) {
             <div className="start">
               <h2>{blank ? 'What are we making?' : 'Ask about this canvas'}</h2>
               {ready ? (blank ? IDEAS : NEXT).map((i) => <button key={i} onClick={() => use(i)}>{i}</button>)
-                : <><p>To chat here, install Claude Code and run <code>claude</code> once to sign in, then reload.</p><button onClick={p.onConnect}>Connect another agent</button></>}
+                : <><p>To chat here, install Claude Code, Codex or OpenCode and sign in to it once, then reload.</p><button onClick={p.onConnect}>Connect another agent</button></>}
             </div>
           )}
           {chat?.msgs.map((m, i) => {
