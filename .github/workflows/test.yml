@@ -1,8 +1,9 @@
 name: Test
 on:
-  push: { branches: [main] }
+  push: { branches: [main, staging] }
   pull_request:
 permissions: { contents: read }
+concurrency: { group: "${{ github.workflow }}-${{ github.ref }}", cancel-in-progress: true }
 jobs:
   test:
     strategy:

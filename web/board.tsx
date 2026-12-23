@@ -13,6 +13,7 @@ import { NewName } from './home.tsx'
 import { isArea, MarkCard, markNo, Marks, type Draft } from './marks.tsx'
 import { Minimap } from './minimap.tsx'
 import { DRAWN, ItemView } from './items.tsx'
+import { Update } from './update.tsx'
 import { CodePanel, NotesPanel, Help, InsertMenu, lookOf, LookPanel, Menu, Palette, SHAPE_ICONS, StyleBar, type Action, type Look } from './panels.tsx'
 import { MapPanel, placeAt, Signs, type Saved } from './places.tsx'
 import { ArrowView, inkPath } from './shapes.tsx'
@@ -1376,6 +1377,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
               </div>
             )}
             <div className="ui top right">
+              <Update short />
               <button aria-pressed={pop === 'look'} onClick={() => setPop(pop === 'look' ? null : 'look')}><PaletteIcon /><span>Look</span></button>
               <button onClick={present} disabled={!deck.length}><Play /><span>Present</span></button>
             </div>

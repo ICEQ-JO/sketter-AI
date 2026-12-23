@@ -5,6 +5,7 @@ import type { Info } from './App.tsx'
 import { post, type Where } from './api.ts'
 import { bounds, type Rect } from './camera.ts'
 import { Connect } from './connect.tsx'
+import { Update } from './update.tsx'
 import { Dunes, Haze, Print, Tile } from './dither.tsx'
 import { Menu, type Action } from './panels.tsx'
 import { ago, flipTheme, keys, pretty, slug, type Say } from './util.ts'
@@ -208,7 +209,7 @@ export function Home({ info, refresh, open, say }: { info: Info; refresh: () => 
           {adding ? <NewName label="Project name" onCancel={() => setAdding(false)} onName={(n) => (setAdding(false), open({ project: n, canvas: 'main' }))} /> : <button className="add" onClick={() => setAdding(true)}><Plus />New project</button>}
         </div>
         <Haze />
-        <footer><button onClick={() => setConnect(true)}><Plug /><span>Connect an agent</span></button></footer>
+        <footer><Update /><button onClick={() => setConnect(true)}><Plug /><span>Connect an agent</span></button></footer>
       </nav>
 
       <div className="desk">

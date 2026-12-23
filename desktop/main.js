@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { app, BrowserWindow, dialog, Menu, nativeTheme, shell, utilityProcess } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell, utilityProcess } from 'electron'
 import updater from 'electron-updater'
 
 const PORT = Number(process.env.SKITTER_PORT ?? 4747)
@@ -103,7 +103,7 @@ const outside = (url) => /^(https?|mailto):/.test(url) && shell.openExternal(url
 function show() {
   if (win) return win.isMinimized() && win.restore(), win.show(), win.focus()
   const { width = 1360, height = 860, x, y, full } = settings.window ?? {}
-  win = new BrowserWindow({ width, height, x, y, minWidth: 420, minHeight: 480, title: 'Skitter', icon: path.join(import.meta.dirname, 'icon.png'), autoHideMenuBar: true, backgroundColor: nativeTheme.shouldUseDarkColors ? '#121314' : '#f7f8f8', webPreferences: { sandbox: true, spellcheck: false } })
+  win = new BrowserWindow({ width, height, x, y, minWidth: 420, minHeight: 480, title: 'Skitter', icon: path.join(import.meta.dirname, 'icon.png'), autoHideMenuBar: true, backgroundColor: nativeTheme.shouldUseDarkColors ? '#121314' : '#f7f8f8', webPreferences: { sandbox: true, spellcheck: false, preload: path.join(import.meta.dirname, 'preload.cjs'), additionalArguments: [`--skitter=${BASE}`] } })
   if (full) win.maximize()
   win.webContents.setWindowOpenHandler(({ url }) => (outside(url), { action: 'deny' }))
   win.webContents.on('will-navigate', (e) => { if (!e.url.startsWith(`${BASE}/`)) e.preventDefault(), outside(e.url) })
@@ -121,26 +121,32 @@ async function pick() {
 }
 
 const { autoUpdater } = updater
-let asked = false
+let asked = false // someone pressed Check for Updates, so answer even when there is nothing
+let news = null
+const tell = (n) => ((news = n), win?.webContents.send('news', n))
+const say = (message, detail) => asked && ((asked = false), dialog.showMessageBox({ message, detail }))
 function updates() {
+  const ours = (e) => e.senderFrame?.origin === BASE && e.senderFrame === win?.webContents.mainFrame
+  ipcMain.handle('news', (e) => (ours(e) ? news : null))
+  ipcMain.on('update', (e) => {
+    if (!ours(e) || !news) return
+    if (news.by === 'download') return outside(`${REPO}/releases/latest`)
+    quitting = true
+    autoUpdater.quitAndInstall(true, true)
+  })
   if (!app.isPackaged || process.env.SKITTER_NO_UPDATE) return
-  // Macs only let signed apps replace themselves, so there it points to the download.
+  // Macs only let signed apps replace themselves, so there the button opens the download.
   autoUpdater.autoDownload = !mac
-  autoUpdater.on('error', (e) => asked && ((asked = false), dialog.showMessageBox({ message: 'Could not check for updates', detail: String(e.message).split('\n')[0] })))
-  autoUpdater.on('update-not-available', () => asked && ((asked = false), dialog.showMessageBox({ message: 'You have the newest Skitter', detail: `Version ${app.getVersion()}` })))
-  autoUpdater.on('update-available', async (i) => {
-    if (!mac || !win) return
-    const r = await dialog.showMessageBox(win, { message: `Skitter ${i.version} is out`, buttons: ['Download', 'Later'], cancelId: 1 })
-    if (r.response === 0) outside(`${REPO}/releases/latest`)
+  autoUpdater.on('error', (e) => say('Could not check for updates', String(e.message).split('\n')[0]))
+  autoUpdater.on('update-not-available', () => say('You have the newest Skitter', `Version ${app.getVersion()}`))
+  autoUpdater.on('update-available', (i) => {
+    if (mac) tell({ version: i.version, by: 'download' })
+    say(`Skitter ${i.version} is out`, mac ? 'Press the update button to download it.' : 'It is downloading. An update button shows when it is ready.')
   })
-  autoUpdater.on('update-downloaded', async (i) => {
-    if (!win) return // it installs when Skitter closes
-    const r = await dialog.showMessageBox(win, { message: `Skitter ${i.version} is ready`, detail: 'Your canvases stay as they are.', buttons: ['Restart to update', 'Later'], cancelId: 1 })
-    if (r.response === 0) (quitting = true), autoUpdater.quitAndInstall()
-  })
+  autoUpdater.on('update-downloaded', (i) => tell({ version: i.version, by: 'restart' }))
   const look = () => autoUpdater.checkForUpdates().catch(() => {})
   look()
-  setInterval(look, 6 * 3600_000).unref()
+  setInterval(look, 3600_000).unref()
 }
 
 function menu() {
@@ -191,6 +197,7 @@ else {
     fs.mkdirSync(home, { recursive: true })
     fs.writeFileSync(script, fs.readFileSync(path.join(import.meta.dirname, 'lib', 'mcp.js')))
     menu()
+    updates()
     if (!(await serve())) return app.quit()
     if (process.argv.includes(HIDDEN)) {
       // Started by an agent. It leaves by itself when nobody has used it for a while.
@@ -198,6 +205,5 @@ else {
       setInterval(() => !win && Date.now() - seen > IDLE && app.quit(), 60_000).unref()
     } else show()
     addIcon()
-    updates()
   })
 }

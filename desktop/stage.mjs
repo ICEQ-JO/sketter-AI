@@ -26,6 +26,7 @@ for (const f of ['frame.js', 'frame.css']) fs.copyFileSync(path.join(root, 'src'
 // PDF reading loads its worker from a file beside it, so it stays as it is.
 const pdf = path.join(root, 'node_modules/pdfjs-dist')
 for (const f of ['package.json', 'LICENSE', 'legacy/build/pdf.mjs', 'legacy/build/pdf.worker.mjs']) fs.cpSync(path.join(pdf, f), path.join(out, 'node_modules/pdfjs-dist', f))
+fs.copyFileSync(path.join(here, 'preload.cjs'), path.join(out, 'preload.cjs'))
 fs.copyFileSync(path.join(here, 'build/icon.png'), path.join(out, 'icon.png'))
 
 const { version, description, license } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))

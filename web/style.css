@@ -116,6 +116,7 @@ hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
 .rail em svg, .cards em svg, .lead em svg { width: 13px; height: 13px; }
 .rail footer { padding-top: 6px; }
 .rail footer button { width: 100%; justify-content: flex-start; padding: 0 8px; background: var(--panel); box-shadow: 0 0 0 1px var(--line); }
+button.update, .rail footer button.update { background: var(--hot); color: #200803; font-weight: 600; box-shadow: none; } button.update:hover { filter: brightness(1.08); } .rail footer .update { margin-bottom: 6px; }
 .newname { display: flex; gap: 6px; padding: 4px 0; min-width: 0; }
 .newname input { flex: 1; }
 

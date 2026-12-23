@@ -32,7 +32,7 @@ The first version is being tested and will appear in [Releases](https://github.c
 | **Windows** | `.exe` | If Windows warns you, choose **More info**, then **Run anyway** |
 | **Mac** | `.dmg`, `arm64` for Apple chips and `x64` for Intel | Drag it to Applications and open it. If the Mac blocks it, go to System Settings, Privacy & Security, **Open Anyway** |
 
-The warnings appear because the app is not signed with a paid certificate. On Windows and with the AppImage, it updates itself. On a Mac it tells you when there is a new version.
+The warnings appear because the app is not signed with a paid certificate. When there is a new version, an update button appears in the app. On Windows and with the AppImage it restarts into the new version. On a Mac it opens the download page.
 
 Your canvases are in the `Skitter` folder in your home folder. **File, Keep Canvases Somewhere Else** changes that. To use it with your agents, in any project, press **Connect an agent** on the home page. An agent can open the app by itself when it needs it.
 
@@ -178,6 +178,10 @@ Scroll to pan. `Ctrl` + scroll or pinch to zoom.
 `desktop/` is the desktop app: `cd desktop && npm install && npm run dist` builds it for your system.
 
 `old-prototype/` is the first version, kept for reference.
+
+## Contributing
+
+Pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says how, and how a change becomes a release.
 
 ## Licence
 
