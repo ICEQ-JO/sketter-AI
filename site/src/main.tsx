@@ -199,6 +199,18 @@ document.addEventListener('click', async (e) => {
   }
   setTimeout(() => (b.textContent = label), 1800)
 })
+// Download starts the right file and flies to the steps for it. A Mac does not say which chip it has, so there you choose.
+const ua = navigator.userAgent
+const os = /Android|iPhone|iPad/.test(ua) || (/Mac/.test(ua) && navigator.maxTouchPoints > 1) ? '' : /Windows/.test(ua) ? 'win' : /Mac/.test(ua) ? 'mac' : /Linux/.test(ua) ? 'linux' : ''
+const mine = os && document.querySelector<HTMLElement>(`#gets [data-os="${os}"]`)
+if (mine) {
+  mine.parentElement!.prepend(mine)
+  mine.querySelector('a')!.className = 'solid'
+  document.querySelectorAll<HTMLElement>('[data-get]').forEach((a) => {
+    a.textContent = `Download for ${mine.querySelector('b')!.textContent}`
+    if (os !== 'mac') a.addEventListener('click', () => (location.href = mine.querySelector('a')!.href))
+  })
+}
 const reel = $<HTMLVideoElement>('reel')
 const play = () => ($('play').hidden = true, (reel.controls = true), reel.play().catch(() => ($('play').hidden = false)))
 $('play').onclick = play
