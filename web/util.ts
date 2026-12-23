@@ -9,8 +9,9 @@ export const flipTheme = () => {
 }
 export const ago = (t: number) => {
   const m = Math.round((Date.now() - t) / 60000)
+  const days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 86400000)
   const f = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
-  return m < 1 ? 'Just now' : m < 60 ? f.format(-m, 'minute') : m < 1440 ? f.format(-Math.round(m / 60), 'hour') : m < 43200 ? f.format(-Math.round(m / 1440), 'day') : new Date(t).toLocaleDateString()
+  return m < 1 ? 'Just now' : m < 60 ? f.format(-m, 'minute') : m < 720 || !days ? f.format(-Math.round(m / 60), 'hour') : days < 30 ? f.format(-days, 'day') : new Date(t).toLocaleDateString()
 }
 document.documentElement.dataset.theme = localStorage.getItem('skitter-theme') ?? ''
 

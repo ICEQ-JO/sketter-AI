@@ -80,5 +80,5 @@ export type Op =
 export const ARRANGE = ['row', 'column', 'grid', 'flow-right', 'flow-down'] as const
 export type Arrange = (typeof ARRANGE)[number]
 
-export type Mini = { t: ItemType; x: number; y: number; w: number; h: number; c?: string; f?: Fill; id?: string; v?: string; src?: string }
+export type Mini = { t: ItemType; x: number; y: number; w: number; h: number; c?: string; f?: Fill; id?: string; v?: string; src?: string; s?: string; p?: string } // s: its name; p: the picture of a page
 export type Tree = { project: string; look: { bg: string; fg: string; accent: string }; canvases: { name: string; at: number; count: number; mini: Mini[]; lines: number[][]; parts: { id: string; name: string; x: number; y: number; w: number; h: number }[]; last: string; busy: boolean; marks: number }[] }[]

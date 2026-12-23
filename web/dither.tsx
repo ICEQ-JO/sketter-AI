@@ -25,8 +25,14 @@ export function ditherPath(w: number, h: number) {
 }
 
 /** Slow dunes in one-bit dots. The pointer lights them up. Draws only while visible. */
-export function Dunes({ className, sun = false }: { className: string; sun?: boolean }) {
+export function Dunes({ className, sun = false, up = true }: { className: string; sun?: boolean; up?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null)
+  // The sun waits on the horizon and climbs when there is something to do.
+  const climb = useRef({ to: 1, now: up ? 1 : 0, paint: () => {} })
+  useEffect(() => {
+    climb.current.to = up ? 1 : 0
+    if (calm()) climb.current.paint()
+  }, [up])
   useEffect(() => {
     const el = ref.current!
     const g = el.getContext('2d')!
@@ -56,10 +62,14 @@ export function Dunes({ className, sun = false }: { className: string; sun?: boo
     }
     const paint = (ms: number) => {
       const t = ms / 1000
+      const c = climb.current
+      c.now = calm() ? c.to : c.now + (c.to - c.now) * 0.07
       mouse.on *= 0.96
       data.fill(0)
       // A sun over the dunes, in the same dots. The land rises toward it, so the left stays calm for reading.
-      const [sx, sy, sr] = [w * 0.8, h * 0.36 + Math.sin(t * 0.12) * 2, Math.min(h * 0.3, w * 0.13)]
+      const low = h < 90 // a strip of land rather than a whole view
+      const sr = low ? Math.min(h * 0.36, w * 0.13) : Math.min(h * 0.3, w * 0.13)
+      const [sx, sy] = [w * (low ? 0.87 : 0.8), h * ((low ? 0.44 : 0.36) + (1 - c.now) * (low ? 0.2 : 0.4)) + Math.sin(t * 0.12) * (low ? 1 : 2)]
       for (let x = 0; x < w; x++) {
         const a = Math.sin(x * 0.021 + t * 0.22) * 0.5 + Math.sin(x * 0.047 - t * 0.31) * 0.28 + 0.5
         const b = Math.sin(x * 0.014 - t * 0.17 + 2) * 0.6 + Math.sin(x * 0.061 + t * 0.2) * 0.16 + 0.5
@@ -93,6 +103,7 @@ export function Dunes({ className, sun = false }: { className: string; sun?: boo
       if (e.clientY > b.bottom + 40) return
       Object.assign(mouse, { x: (e.clientX - b.left) / CELL, y: (e.clientY - b.top) / CELL, on: 1 })
     }
+    climb.current.paint = () => paint(last)
     tint()
     size()
     const ro = new ResizeObserver(size)
@@ -136,26 +147,6 @@ export function Wave() {
     return () => clearInterval(timer)
   }, [])
   return <canvas ref={ref} className="wave" aria-hidden />
-}
-
-/** Still dots, thick at the bottom and gone at the top. */
-export function Haze() {
-  const ref = useRef<HTMLCanvasElement>(null)
-  useEffect(() => {
-    const el = ref.current!
-    const g = el.getContext('2d')!
-    const paint = () => {
-      const [w, h] = [(el.width = Math.ceil(el.clientWidth / 4)), (el.height = Math.ceil(el.clientHeight / 4))]
-      g.fillStyle = getComputedStyle(el).color
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if ((y / h) ** 1.7 * 0.72 + 0.07 * Math.sin(x * 0.12) * (y / h) > BAYER[(y & 7) * 8 + (x & 7)]) g.fillRect(x, y, 1, 1)
-    }
-    const ro = new ResizeObserver(paint)
-    ro.observe(el)
-    const theme = new MutationObserver(paint)
-    theme.observe(document.documentElement, { attributeFilter: ['data-theme'] })
-    return () => (ro.disconnect(), theme.disconnect())
-  }, [])
-  return <canvas ref={ref} className="haze" aria-hidden />
 }
 
 /** A small woven pattern made from a name, so every project is easy to tell apart. */
@@ -227,7 +218,9 @@ export function Print({ mini, lines, r, w, h }: Sketch) {
     paint()
     const theme = new MutationObserver(paint)
     theme.observe(document.documentElement, { attributeFilter: ['data-theme'] })
-    return () => (theme.disconnect(), probe.remove())
+    const dark = matchMedia('(prefers-color-scheme: dark)')
+    dark.addEventListener('change', paint)
+    return () => (theme.disconnect(), dark.removeEventListener('change', paint), probe.remove())
   }, [mini, lines, r.x, r.y, r.w, w, h])
   return <canvas ref={ref} className="print" aria-hidden />
 }

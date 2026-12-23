@@ -51,7 +51,7 @@ To start with something on screen, copy the examples: `mkdir -p projects && cp -
 
 Your canvases are in `projects/`, which git ignores, or in `~/Skitter` when it is installed as a package. `npm pack` makes that package. It adds a `skitter-canvas` command that starts the app, and `skitter-canvas mcp` for agents.
 
-On the home page, say what you want and press Start, or make a blank canvas. The sidebar holds every project and canvas. Search looks inside all of them.
+On the home page, say what you want and press Make it, or start with a blank canvas. Every canvas is below, with a tab for each project. Search looks inside all of them.
 
 ## Two ways to work with an agent
 
