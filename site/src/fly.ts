@@ -126,7 +126,7 @@ export function fly(play: () => void) {
   // Loose things left between the places, to fly past.
   const BITS: [string, number, number, number][] = [
     ['<p class="note">Sun up. Start anywhere</p>', 1.18, 0.12, 190], ['<img src="eagle.webp" alt="">', 2.86, 0.02, 250], ['<p class="scrawl">down here</p>', 3.02, 0.72, 220],
-    ['<img src="bootprint.webp" alt="">', 4.02, 2.18, 230], ['<p class="note">Night shift. The agent keeps going</p>', 3.45, 2.2, 210], ['<img src="flag.webp" alt="">', 2.86, 4.02, 260], ['<p class="scrawl">left, then left again</p>', 2.75, 4.62, 330],
+    ['<img src="bootprint.webp" alt="">', 4.02, 2.18, 230], ['<p class="note">Night shift. The agent keeps going</p>', 3.45, 2.2, 210], ['<img src="flag.webp" alt="">', 2.86, 4.02, 260], ['<p class="scrawl">left, then left again</p>', 2.78, 4.8, 330],
     ['<p class="note">Pin what matters</p>', 1.3, 4.2, 180], ['<p class="scrawl">what does it cost?</p>', 1.22, 4.75, 300], ['<p class="note">Keep it light</p>', -0.5, 3.92, 170], ['<p class="scrawl">almost home</p>', -1.35, 2.62, 240],
   ]
   const bits = () => {
