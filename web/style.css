@@ -257,6 +257,7 @@ g.born { animation-name: born-line; animation-timing-function: ease-out; }
 .label.mono { font-size: 0.9em; }
 :is(.fill-hatch, .fill-dither) + .words .label:not(:empty) { -webkit-text-stroke: 7px var(--canvas); paint-order: stroke fill; stroke-linejoin: round; }
 .on-solid .label { color: oklch(from var(--c) clamp(0.16, (0.66 - l) * 1000, 0.99) 0 0); }
+.on-solid.in-person .label { color: var(--ink); }
 .in-diamond .label { width: 62%; padding: 0; }
 .in-triangle { align-items: end; padding-bottom: 8%; }
 .in-triangle .label { width: 58%; padding: 0; }

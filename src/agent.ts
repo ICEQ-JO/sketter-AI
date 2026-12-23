@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { PRESETS } from './design.ts'
-import { cardSize, idOf, layoutBoard, layoutGraph, parseDiagram, sizeFor } from './diagram.ts'
+import { cardSize, idOf, layoutBoard, layoutFlow, parseDiagram, sizeFor } from './diagram.ts'
 import { keep, textOf, toPdf, typeOf } from './files.ts'
 import { nameOf, preview, recognise } from './links.ts'
 import { shoot } from './shot.ts'
@@ -136,7 +136,7 @@ export async function diagram(b: Board, text: string, o: { title?: string; near?
   const rest = loose.filter((x) => !inGroup.has(x.id))
   for (let i = 0, per = Math.max(1, Math.ceil(Math.sqrt(rest.length / 1.6))); i < rest.length; i += per) sets.push(rest.slice(i, i + per))
   const flow = boxes.filter((x) => !loose.includes(x))
-  const pos = flow.length ? layoutGraph(flow, d.links, d.down, groups.map((g) => g.ids)) : new Map<string, { x: number; y: number }>()
+  const pos = flow.length ? layoutFlow(flow, d.links, d.down, groups.map((g) => g.ids)) : new Map<string, { x: number; y: number }>()
   if (sets.length) {
     const under = flow.length ? Math.max(...flow.map((x) => pos.get(x.id)!.y + x.h)) + 160 : 0
     for (const [id, p] of layoutBoard(sets)) pos.set(id, { x: p.x, y: p.y + under })

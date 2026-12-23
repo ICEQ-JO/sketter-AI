@@ -222,3 +222,16 @@ test('projects remember decisions, within limits', async () => {
 })
 
 test('the guide fits where clients cut it off', () => assert.ok(guide('http://localhost:4747').length < 4096))
+
+test('a big grouped flow stays compact instead of becoming a strip', async () => {
+  const { layoutFlow } = await import('../src/diagram.ts')
+  const boxes = Array.from({ length: 28 }, (_, i) => ({ id: `n${i}`, w: 220, h: 80 }))
+  const links = boxes.slice(1).map((b, i) => ({ from: `n${i}`, to: b.id }))
+  const groups = [0, 7, 14, 21].map((s) => boxes.slice(s, s + 7).map((b) => b.id))
+  const at = layoutFlow(boxes, links, false, groups)
+  const all = boxes.map((b) => ({ ...b, ...at.get(b.id)! }))
+  const w = Math.max(...all.map((b) => b.x + b.w)) - Math.min(...all.map((b) => b.x))
+  const h = Math.max(...all.map((b) => b.y + b.h)) - Math.min(...all.map((b) => b.y))
+  assert.ok(w / h < 4 && w / h > 0.5, `${w}x${h}`)
+  for (const a of all) for (const b of all) if (a.id < b.id) assert.ok(a.x + a.w <= b.x || b.x + b.w <= a.x || a.y + a.h <= b.y || b.y + b.h <= a.y, `${a.id} covers ${b.id}`)
+})

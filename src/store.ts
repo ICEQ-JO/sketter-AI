@@ -387,13 +387,20 @@ export class Board {
     const small = item.type === 'note' || item.type === 'text'
     if (near) {
       const n = this.need(doc, near)
-      const at = { x: n.x + n.w + GAP, y: n.y, w: item.w, h: item.h }
-      for (let i = 0; i < 200; i++) {
-        const hit = doc.items.find((o) => o.type !== 'section' && o.type !== 'mark' && hits(o, at, 20))
-        if (!hit) return { x: at.x, y: at.y }
-        at.x = hit.x + hit.w + GAP
+      // To the right if there is room, or below when right would end up far away.
+      const slide = (down: boolean) => {
+        const at = { x: down ? n.x : n.x + n.w + GAP, y: down ? n.y + n.h + GAP : n.y, w: item.w, h: item.h }
+        const from = down ? at.y : at.x
+        for (let i = 0; i < 200; i++) {
+          const hit = doc.items.find((o) => o.type !== 'section' && o.type !== 'mark' && hits(o, at, 20))
+          if (!hit) break
+          if (down) at.y = hit.y + hit.h + GAP
+          else at.x = hit.x + hit.w + GAP
+        }
+        return { at: { x: at.x, y: at.y }, far: (down ? at.y : at.x) - from }
       }
-      return { x: at.x, y: at.y }
+      const [right, below] = [slide(false), slide(true)]
+      return right.far > 900 && below.far < right.far ? below.at : right.at
     }
     const things = doc.items.filter((i) => i.type !== 'mark')
     if (!things.length) return { x: 0, y: 0 }

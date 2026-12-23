@@ -7,9 +7,11 @@
 
 <p align="center"><b>A free, open source infinite canvas that AI agents can read, draw on and remember.</b></p>
 
-<p align="center"><a href="#run-it">Run it</a> · <a href="#any-agent-through-mcp">Connect an agent</a> · <a href="site/public/film.mp4">Watch the film</a> · <a href="docs/compare.md">Compare</a></p>
+<p align="center"><a href="https://skitter-canvas.vercel.app">Website</a> · <a href="#run-it">Run it</a> · <a href="#any-agent-through-mcp">Connect an agent</a> · <a href="site/public/film.mp4">Watch the film</a> · <a href="docs/compare.md">Compare</a></p>
 
-<p align="center"><a href="site/public/film.mp4"><img src="docs/brand/film.webp" alt="A flight over one canvas about Apollo 11, then an agent drawing a new one. Opens the film." width="800"></a></p>
+<p align="center">If Skitter is useful to you, a star helps other people find it.</p>
+
+<p align="center"><a href="site/public/film.mp4"><img src="docs/brand/film.webp" alt="Six agents drawing on one canvas, then a drawing race. Opens the film." width="800"></a></p>
 
 Draw it, drop it in, or ask for it. Diagrams, slides, small live pages, films, posts, PDFs and photos sit side by side, and arrows connect any of them. Your agent works on the same canvas. It sees what you change and remembers what you decide.
 
@@ -44,6 +46,17 @@ On the home page, say what you want and press Start, or make a blank canvas. The
 This runs the [Claude Code](https://claude.com/claude-code) program already on your computer. Install it and run `claude` once to sign in. Skitter never sees your account. In the chat, the agent can use the canvas and search the web, but it cannot run commands or read your files. Ask from the bar at the bottom, or open the chat beside the canvas to read longer answers. Names in a reply take you to that place. Each reply shows its time and tokens, and one button undoes everything it did.
 
 ### Any agent through MCP
+
+The easy way is to let the agent do it. Paste this into any agent that can run commands:
+
+```
+Set up Skitter for me and connect yourself to it. It is a free canvas we can both draw on.
+1. Clone https://github.com/ICEQ-JO/sketter-AI into my home folder. Run npm install, then npm run build in it.
+2. Follow connect.md in that folder to add Skitter to your own MCP settings.
+3. Tell me if I need to restart you. Then draw a small hello diagram on the canvas hello/first and give me its link.
+```
+
+[connect.md](connect.md) has the exact step for Claude Code, Codex, Gemini CLI, OpenCode, Cursor, VS Code and Claude Desktop.
 
 Claude Code finds `.mcp.json` when opened in this folder. To use it from anywhere:
 

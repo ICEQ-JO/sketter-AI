@@ -139,7 +139,56 @@ export function layoutBoard(sets: Box[][]) {
 }
 
 type Box = { id: string; w: number; h: number }
-export function layoutGraph(boxes: Box[], links: { from: string; to: string; label?: string }[], down: boolean, groups: string[][] = []) {
+type Wire = { from: string; to: string; label?: string }
+type Spots = Map<string, { x: number; y: number }>
+
+const extent = (boxes: Box[], at: Spots) => {
+  const [x, y] = [Math.min(...boxes.map((b) => at.get(b.id)!.x)), Math.min(...boxes.map((b) => at.get(b.id)!.y))]
+  return { x, y, w: Math.max(...boxes.map((b) => at.get(b.id)!.x + b.w)) - x, h: Math.max(...boxes.map((b) => at.get(b.id)!.y + b.h)) - y }
+}
+const off = (e: { w: number; h: number }) => Math.abs(Math.log(e.w / e.h / 1.7))
+
+/** One flow, unless that makes a strip too long to look at. Then every group is laid out by itself and the groups are packed like a page. */
+export function layoutFlow(boxes: Box[], links: Wire[], down: boolean, groups: string[][] = []): Spots {
+  const plain = layoutGraph(boxes, links, down, groups)
+  const sets = groups.map((ids) => boxes.filter((b) => ids.includes(b.id))).filter((s) => s.length)
+  if (boxes.length <= 12 || sets.length < 2 || off(extent(boxes, plain)) < 0.75) return plain
+  const grouped = new Set(sets.flat().map((b) => b.id))
+  for (const b of boxes) if (!grouped.has(b.id)) sets.push([b])
+  const home = new Map(sets.flatMap((s, i) => s.map((b) => [b.id, i] as const)))
+  const pad = 30
+  const blocks = sets.map((s, i) => {
+    const own = links.filter((l) => home.get(l.from) === i && home.get(l.to) === i)
+    const [at, e] = [false, true].map((d) => layoutGraph(s, own, d)).map((at) => [at, extent(s, at)] as const).reduce((a, b) => (off(b[1]) < off(a[1]) ? b : a))
+    return { id: String(i), s, at, e, w: e.w + pad * 2, h: e.h + pad * 2 }
+  })
+  const across = links.filter((l) => home.has(l.from) && home.has(l.to) && home.get(l.from) !== home.get(l.to)).map((l) => ({ from: String(home.get(l.from)), to: String(home.get(l.to)) }))
+  // Read the groups in the order things flow through them.
+  const order = layoutGraph(blocks, across, false)
+  const line = [...blocks].sort((a, b) => order.get(a.id)!.x + a.w / 2 - order.get(b.id)!.x - b.w / 2)
+  const rows = (width: number) => {
+    const at: Spots = new Map()
+    let [x, y, tall] = [0, 0, 0]
+    for (const b of line) {
+      if (x && x + b.w > width) (y += tall + 130), (x = 0), (tall = 0)
+      at.set(b.id, { x, y })
+      x += b.w + 130
+      tall = Math.max(tall, b.h)
+    }
+    return at
+  }
+  const reach = (at: Spots) => {
+    const mid = (id: string) => ({ x: at.get(id)!.x + blocks[+id].w / 2, y: at.get(id)!.y + blocks[+id].h / 2 })
+    const e = extent(blocks, at)
+    return across.reduce((n, l) => n + Math.hypot(mid(l.from).x - mid(l.to).x, mid(l.from).y - mid(l.to).y), 0) / Math.max(1, across.length) / Math.hypot(e.w, e.h)
+  }
+  const tries = [order, layoutGraph(blocks, across, true), ...line.map((_, i) => rows(line.slice(0, i + 1).reduce((n, b) => n + b.w + 130, 0)))]
+  const cost = (at: Spots) => off(extent(blocks, at)) + reach(at)
+  const best = tries.reduce((a, b) => (cost(b) < cost(a) ? b : a))
+  return new Map(blocks.flatMap((k) => k.s.map((b) => [b.id, { x: Math.round(best.get(k.id)!.x + pad + k.at.get(b.id)!.x - k.e.x), y: Math.round(best.get(k.id)!.y + pad + k.at.get(b.id)!.y - k.e.y) }] as const)))
+}
+
+export function layoutGraph(boxes: Box[], links: Wire[], down: boolean, groups: string[][] = []) {
   const g = new dagre.graphlib.Graph({ compound: true, multigraph: true })
   g.setGraph({ rankdir: down ? 'TB' : 'LR', nodesep: 50, ranksep: 90, marginx: 0, marginy: 0 })
   g.setDefaultEdgeLabel(() => ({}))

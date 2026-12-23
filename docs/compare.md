@@ -38,6 +38,15 @@ Some clients load tools only when needed, which shrinks this gap.
 
 Text formats are about equal here. What differs is what comes out: in Skitter each box is a live object you can drag, restyle and link to a video or a slide, and the agent can change one of them later without resending the rest.
 
+**Speed.** The same request to Claude Sonnet, a system diagram of 18 shapes and 20 arrows. The middle of three runs each, December 2026:
+
+| | Until drawn | Tokens written |
+|---|---|---|
+| Skitter | 3.9 s | 611 |
+| Excalidraw MCP | 25.9 s | 4,782 |
+
+A small follow-up edit took about the same time in both, 8.3 s and 8.1 s. Three runs is a small sample.
+
 **Reading.** A canvas with 295 items and 265 arrows reads as a 6,600 character map. The full list was 22,600. Asking about it took about 9,000 to 10,000 new tokens in our runs with Claude Sonnet 5.6. Adding a section with three cards took 10 seconds, 8,300 new tokens and 1,200 written. These are single runs, so expect them to vary.
 
 Figma's docs show a read of 351,378 tokens failing against Claude Code's limit of 25,000. Miro warns that reading a whole board past a few hundred widgets gets expensive.

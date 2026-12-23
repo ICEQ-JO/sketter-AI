@@ -142,12 +142,54 @@ spin > low`), [])
   )
 }
 
+const JSON_CMD = '{ "mcpServers": { "skitter": { "command": "node", "args": ["/full/path/sketter-AI/src/mcp.ts"] } } }'
+const AGENTS: [string, string, string, string][] = [
+  ['claude', 'Claude Code', 'Run this in the sketter-AI folder', 'claude mcp add --scope user skitter -- node "$PWD/src/mcp.ts"'],
+  ['codex', 'Codex', 'Run this in the sketter-AI folder', 'codex mcp add skitter -- node "$PWD/src/mcp.ts"'],
+  ['gemini', 'Gemini CLI', 'Run this in the sketter-AI folder', 'gemini mcp add -s user skitter node "$PWD/src/mcp.ts"'],
+  ['open', 'OpenCode', 'Run this in the sketter-AI folder', 'opencode mcp add skitter --global -- node "$PWD/src/mcp.ts"'],
+  ['cursor', 'Cursor', 'Put this in ~/.cursor/mcp.json', JSON_CMD],
+  ['other', 'Any other', "Put this in the agent's MCP settings", JSON_CMD],
+]
+/** Agents on both sides of Skitter, so no arrow crosses a box. */
+function around(doc: Doc): Doc {
+  const at = (id: string): [number, number] => {
+    const n = AGENTS.findIndex((a) => a[0] === id)
+    return n < 0 ? [0, id === 'sk' ? 0 : 150] : [n < 3 ? -290 : 290, ((n % 3) - 1) * 110]
+  }
+  return { ...doc, items: doc.items.map((i) => ({ ...i, x: at(i.id)[0] - i.w / 2, y: at(i.id)[1] - i.h / 2 })) }
+}
+/** The same connection by hand, one agent at a time. */
+function Agents() {
+  const [on, setOn] = useState('claude')
+  const [, name, where, cmd] = AGENTS.find((a) => a[0] === on)!
+  const doc = useMemo(() => around(draw(`direction down
+${AGENTS.map(([id, n]) => `${id}: ${n} (round${id === on ? ', orange, dither' : ''})`).join('\n')}
+sk: Skitter (hexagon, green, solid)
+you: You (person)
+${AGENTS.map(([id]) => `${id} > sk${id === on ? ' (orange thick)' : ' (gray dashed)'}`).join('\n')}
+sk > you`)), [on])
+  return (
+    <>
+      <p>Or connect one yourself</p>
+      <div className="picks" role="group" aria-label="Your agent">{AGENTS.map(([id, n]) => <button key={id} type="button" aria-pressed={id === on} onClick={() => setOn(id)}>{n}</button>)}</div>
+      <p className="fine">{where}</p>
+      <div className="code"><pre id="c3">{cmd}</pre><button type="button" data-copy="c3" aria-label={`Copy for ${name}`}>Copy</button></div>
+      {createPortal(<Board doc={doc} label="Agents connected to Skitter" />, $('joined'))}
+    </>
+  )
+}
+
 createRoot($('editor')).render(<Writer />)
+createRoot($('agents')).render(<Agents />)
 createRoot($('hears')).render(<Pointing />)
 createRoot(document.createElement('div')).render(<Heap />)
 
 document.querySelectorAll<HTMLElement>('#rows i').forEach((el) => (el.innerHTML = '<s></s>'.repeat(+el.dataset.n!)))
-document.querySelectorAll<HTMLButtonElement>('[data-copy]').forEach((b) => (b.onclick = async () => {
+document.addEventListener('click', async (e) => {
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-copy]')
+  if (!b) return
+  const label = (b.dataset.label ??= b.textContent!)
   try {
     await navigator.clipboard.writeText($(b.dataset.copy!).innerText)
     b.textContent = 'Copied'
@@ -155,8 +197,8 @@ document.querySelectorAll<HTMLButtonElement>('[data-copy]').forEach((b) => (b.on
     getSelection()!.selectAllChildren($(b.dataset.copy!))
     b.textContent = 'Press Ctrl+C'
   }
-  setTimeout(() => (b.textContent = 'Copy'), 1800)
-}))
+  setTimeout(() => (b.textContent = label), 1800)
+})
 const reel = $<HTMLVideoElement>('reel')
 const play = () => ($('play').hidden = true, (reel.controls = true), reel.play().catch(() => ($('play').hidden = false)))
 $('play').onclick = play
