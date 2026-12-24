@@ -1,0 +1,4 @@
+version: 2
+updates:
+  - { package-ecosystem: npm, directories: ["/", "/desktop"], target-branch: staging, schedule: { interval: monthly }, groups: { all: { patterns: ["*"] } } }
+  - { package-ecosystem: github-actions, directory: "/", target-branch: staging, schedule: { interval: monthly }, groups: { actions: { patterns: ["*"] } } }

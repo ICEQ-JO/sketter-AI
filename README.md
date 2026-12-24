@@ -7,7 +7,7 @@
 
 <p align="center"><b>A free, open source infinite canvas that AI agents can read, draw on and remember.</b></p>
 
-<p align="center"><a href="https://skitter-canvas.vercel.app">Website</a> · <a href="#get-the-app">Get the app</a> · <a href="#any-agent-through-mcp">Connect an agent</a> · <a href="site/public/film.mp4">Watch the film</a> · <a href="docs/compare.md">Compare</a></p>
+<p align="center"><a href="https://skitter-canvas.vercel.app">Website</a> · <a href="#get-the-app">Get the app</a> · <a href="#work-with-your-agent">Connect an agent</a> · <a href="site/public/film.mp4">Watch the film</a> · <a href="docs/guide.md">Guide</a> · <a href="docs/compare.md">Compare</a></p>
 
 <p align="center">If Skitter is useful to you, a star helps other people find it.</p>
 
@@ -39,6 +39,38 @@ When there is a new version, an update button appears in the app. On Windows and
 
 Your canvases are in the `Skitter` folder in your home folder. **Keep Canvases Somewhere Else** in the menu changes that. To use it with your agents, in any project, press **Connect an agent** on the home page. An agent can open the app by itself when it needs it.
 
+## Work with your agent
+
+**In the app.** Pick Claude Code, Codex or OpenCode next to the message box, and say what you want. Skitter runs the program you already have and never sees your account. One button undoes everything a reply did.
+
+**From anywhere else.** Press **Connect an agent** on the home page, and your agent can open, read and draw on your canvases from any project. For Gemini CLI, Cursor, VS Code and others, [connect.md](connect.md) has the exact step.
+
+An agent writes a few lines like these, and Skitter draws shapes you can move:
+
+```
+direction right
+app: App server (round, green, tint)
+hit: In cache? (diamond, orange, dither)
+db: Postgres (cylinder, blue)
+group Your servers (gray): app, hit, db
+app > hit
+hit > db: no (dashed red)
+```
+
+**Point at what you mean.** Press `C`, click anything and write what should change. The agent gets your words together with the exact shape, heading or button.
+
+**It remembers.** Decisions are kept in a plain `notes.md` for each project, and every agent reads it first.
+
+![One canvas about Apollo 11: 196 things and 144 connections](docs/canvas.webp)
+
+## Learn more
+
+- [Using Skitter](docs/guide.md): agents, marks, links, files and keys
+- [How it compares](docs/compare.md) with Figma, Stitch, tldraw, Excalidraw and others, with token counts
+- [What changed](CHANGELOG.md) in each version
+- [Security](SECURITY.md): what agents can and cannot reach
+- [Getting help](SUPPORT.md)
+
 ## Run it from the code
 
 Needs Node 22.18 or newer.
@@ -56,144 +88,10 @@ Your canvases are in `projects/`, which git ignores, or in `~/Skitter` when it i
 
 On the home page, say what you want and press Make it, or start with a blank canvas. Every canvas is below, with a tab for each project. Search looks inside all of them.
 
-## Two ways to work with an agent
-
-### Chat inside the app
-
-Pick who answers next to the message box: [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli) or [OpenCode](https://opencode.ai) (1 or 2), and any model it offers you. You can switch in the middle of a thread. This runs the program already on your computer, so install one and sign in to it once. Skitter never sees your account. In the chat, the agent can use the canvas and search the web, but it cannot run commands or read your files. Ask from the bar at the bottom, or open the chat beside the canvas to read longer answers. Names in a reply take you to that place. Each reply shows its time and tokens, and one button undoes everything it did.
-
-### Any agent through MCP
-
-The easy way is to let the agent do it. Paste this into any agent that can run commands:
-
-```
-Set up Skitter for me and connect yourself to it. It is a free canvas we can both draw on.
-1. Clone https://github.com/ICEQ-JO/sketter-AI into my home folder. Run npm install, then npm run build in it.
-2. Follow connect.md in that folder to add Skitter to your own MCP settings.
-3. Tell me if I need to restart you. Then draw a small hello diagram on the canvas hello/first and give me its link.
-```
-
-[connect.md](connect.md) has the exact step for Claude Code, Codex, Gemini CLI, OpenCode, Cursor, VS Code and Claude Desktop.
-
-**Connect an agent** on the home page adds Skitter to Claude Code, Codex or OpenCode with one click, for all your projects. By hand, for Claude Code:
-
-```sh
-claude mcp add --scope user skitter -- node /path/to/skitter/src/mcp.ts
-```
-
-Other agents need the same command, `node /path/to/skitter/src/mcp.ts`. **Connect an agent** also has a message to paste to any other agent, with your own path filled in. The MCP server runs on your computer and starts the app if it is not running.
-
-| Tool | Does |
-|---|---|
-| `list` | Projects and canvases |
-| `read` | A short map of the canvas, or the full content of chosen sections and items, including text inside PDFs and Word files |
-| `write` | Adds frames, links, files and notes |
-| `diagram` | Draws a whole diagram of native, editable shapes from a few lines of text |
-| `edit` | Small find and replace edits, arrows, layout, and the project's look |
-| `see` | A screenshot, so the agent can check its work |
-| `changes` | What you changed since it last looked. Can wait for you |
-
-If you edit something the agent has not seen yet, its edit is refused and it is told what you changed.
-
-### Memory
-
-Agents keep lasting decisions in `notes.md`, one per project, and read it before they start. See and edit it from the canvas menu under **What agents remember**. Several agents can work on one canvas: each is told what you and the others changed since it last looked.
-
-[How this compares with Figma, Stitch, tldraw, Excalidraw and others](docs/compare.md), with token counts.
-
-### Marks
-
-Press `C`, then click anything or drag around an area, and write what should change. Inside a slide or page, a mark lands on the exact heading, button or picture. Make as many as you like and send them together from the chat, or send one straight away with `Ctrl+Enter`.
-
-The agent gets each mark with what it is pinned to, makes the change and clears it. Marks follow what they are on when you move it. Agents connected through MCP see them too, in `read` and `changes`.
-
-### Diagrams from text
-
-The agent writes this, and Skitter lays it out. Every shape stays movable and editable.
-
-```
-direction right
-app: App server (round, green, tint)
-hit: In cache? (diamond, orange, dither)
-db: Postgres (cylinder, blue)
-group Your servers (gray): app, hit, db
-app > hit
-hit > db: no (dashed red)
-```
-
-## Linking
-
-Type `[[` in a note, box or heading and pick a name. `[[Name]]` links to that item, section or canvas, here or in another one. Add `#p3` for a PDF page or `#1:30` for a moment in a video, or write `[[Name|words to show]]`. It works in Markdown files and frames too, and frames can use `data-link="Name"` on a button.
-
-The number on the toolbar shows everything tied to the selected item: arrows, its links and what links back to it. Press `F` to follow. `#project/canvas/item` in the address bar leads straight to one item. Agents read and write the same links.
-
-## What can go on a canvas
-
-- **Shapes and arrows**: hand-drawn or clean, nine shapes, five fills. Arrows connect to anything, including frames, videos and files.
-- **Sections**: move a section and its contents move too. When you present, each section is a slide.
-- **Frames**: anything HTML, CSS and JavaScript can draw. Each runs sandboxed, away from the app and your files.
-- **Links**: YouTube, X, LinkedIn posts, Vimeo, Loom, Figma, Spotify, SoundCloud, TikTok, Instagram, Reddit, Google Maps, Google Docs, CodePen. A PDF link becomes the PDF. Other pages become preview cards, and **Reader** keeps a copy of their words beside them. **Whole page** shows a picture of a site that blocks embedding, which you can scroll. Videos, embeds and live pages load only when you click them, so many of them stay light.
-- **Files**: PDF with selectable text, DOCX, images, video, audio, HTML, Markdown, CSV tables, text and code. PPTX and XLSX need LibreOffice installed. Search looks inside them.
-- **Notes, text and pen drawings.**
-
-LinkedIn profiles block previews, so they show as a simple name card. LinkedIn posts must be public.
-
-![One canvas about Apollo 11: 196 things and 144 connections](docs/canvas.webp)
-
-## Files
-
-```
-projects/
-  biology/              a project
-    design.css          the look shared by every frame in it
-    notes.md            what agents remember about it
-    assets/             uploaded files
-    photosynthesis/     a canvas
-      canvas.json       positions, notes, arrows
-      hero.html         one file per frame
-```
-
-Deleted canvases go to `projects/.trash`.
-
-## Keys
-
-Press `?` in the app for all of them. The ones worth learning first:
-
-- `Ctrl+K` finds anything: a tool, a canvas, or something you drew.
-- `R` box, `D` decision, `A` arrow, `P` pen, `T` text, `S` section.
-- `Ctrl` + arrow key adds the next box, already linked. `Tab` does it while you type.
-- Drag a dot on any side to connect. Drop it on empty space to make a new box there.
-- `0` shows everything, `Shift+P` presents, `/` goes to the chat, `C` marks something for the agent.
-
-### Finding your way
-
-Big headings and sections become a map of the canvas by themselves. Zoom out and their names stay readable.
-
-The bar at the top works like a browser's address bar. It says where you are, goes back and forward, and finds things.
-
-- `Ctrl+F` opens it. Type to search, use the arrow keys to look at each match, `Enter` to stay or `Esc` to return to where you were. `F3` goes to the next match.
-- `Alt` + left and right arrow go back and forward, also between canvases. So do the side buttons of a mouse.
-- `1` to `9` jump to a part of the canvas, `Page Down` and `Page Up` go through them in order, and `0` shows everything.
-- `F` follows a connection from the selected item to what it links to.
-- Small pointers at the edges show what is just out of sight. If you end up in empty space, one button brings you back.
-- `M` keeps the map open at the side. **Save this view** keeps a spot you return to often.
-
-Click a page, video or document to use it: scroll it, press its buttons, follow its links. Drag it as usual, or by its name while it is in use. `Esc` lets go.
-
-Scroll to pan. `Ctrl` + scroll or pinch to zoom.
-
-## Code
-
-`src/store.ts` holds canvases and history, `src/agent.ts` what agents can do, `src/chat.ts` the in-app chat, `src/frame.js` what runs inside frames, `src/diagram.ts` diagram text and layout, `src/areas.ts` finds the parts of a canvas, `web/nav.tsx` the address bar, `web/places.tsx` the map, `web/marks.tsx` the marks, `web/chat.tsx` the chat, `web/home.tsx` the home page, `web/board.tsx` the canvas. `npm test` runs the tests. `site/` is the landing page: `npm run site` opens it, `npm run site:build` builds it. `node scripts/brand.mjs` redraws the banner and share image.
-
-`desktop/` is the desktop app: `cd desktop && npm install && npm run dist` builds it for your system.
-
-`old-prototype/` is the first version, kept for reference.
-
 ## Contributing
 
-Pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says how, and how a change becomes a release.
+Everyone is welcome, also for a first pull request. [CONTRIBUTING.md](CONTRIBUTING.md) says how, and [AGENTS.md](AGENTS.md) has the map of the code for you and your agent.
 
-## Licence
+## License
 
-MIT. The photos and archive film in the demo are from NASA.
+[MIT](LICENSE). Use it, change it, sell what you make with it. The photos and archive film in the demo are from NASA.
