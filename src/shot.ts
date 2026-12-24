@@ -10,6 +10,8 @@ const PLACES = [
   'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
 ]
 
+export const findChrome = () => PLACES.find((p) => p && fs.existsSync(p))
+
 let browser: Promise<Browser> | null = null
 let idle: NodeJS.Timeout
 
@@ -21,7 +23,7 @@ const withPage = <T>(use: (page: Page) => Promise<T>): Promise<T> => {
   return job
 }
 async function openPage<T>(use: (page: Page) => Promise<T>) {
-  const exe = PLACES.find((p) => p && fs.existsSync(p))
+  const exe = findChrome()
   if (!exe) throw new Oops('Screenshots need Chrome, Chromium or Edge. Set SKITTER_CHROME to its path.')
   browser ??= import('puppeteer-core').then((p) => p.default.launch({ executablePath: exe, headless: true, args: ['--hide-scrollbars', '--mute-audio'] }))
   clearTimeout(idle)

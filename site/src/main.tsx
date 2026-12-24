@@ -142,12 +142,12 @@ spin > low`), [])
   )
 }
 
-const JSON_CMD = '{ "mcpServers": { "skitter": { "command": "node", "args": ["/full/path/sketter-AI/src/mcp.ts"] } } }'
+const JSON_CMD = '{ "mcpServers": { "skitter": { "command": "node", "args": ["/full/path/skitter/src/mcp.ts"] } } }'
 const AGENTS: [string, string, string, string][] = [
-  ['claude', 'Claude Code', 'Run this in the sketter-AI folder', 'claude mcp add --scope user skitter -- node "$PWD/src/mcp.ts"'],
-  ['codex', 'Codex', 'Run this in the sketter-AI folder', 'codex mcp add skitter -- node "$PWD/src/mcp.ts"'],
-  ['gemini', 'Gemini CLI', 'Run this in the sketter-AI folder', 'gemini mcp add -s user skitter node "$PWD/src/mcp.ts"'],
-  ['open', 'OpenCode', 'Run this in the sketter-AI folder', 'opencode mcp add skitter --global -- node "$PWD/src/mcp.ts"'],
+  ['claude', 'Claude Code', 'Run this in the skitter folder', 'claude mcp add --scope user skitter -- node "$PWD/src/mcp.ts"'],
+  ['codex', 'Codex', 'Run this in the skitter folder', 'codex mcp add skitter -- node "$PWD/src/mcp.ts"'],
+  ['gemini', 'Gemini CLI', 'Run this in the skitter folder', 'gemini mcp add -s user skitter node "$PWD/src/mcp.ts"'],
+  ['open', 'OpenCode', 'Run this in the skitter folder', 'opencode mcp add skitter --global -- node "$PWD/src/mcp.ts"'],
   ['cursor', 'Cursor', 'Put this in ~/.cursor/mcp.json', JSON_CMD],
   ['other', 'Any other', "Put this in the agent's MCP settings", JSON_CMD],
 ]

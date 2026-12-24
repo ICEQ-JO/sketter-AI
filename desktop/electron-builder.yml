@@ -4,7 +4,7 @@ copyright: MIT licensed
 directories: { app: stage, output: out, buildResources: build }
 files: ["**/*"]
 npmRebuild: false
-publish: { provider: github, owner: ICEQ-JO, repo: sketter-AI, releaseType: draft }
+publish: { provider: github, owner: ICEQ-JO, repo: skitter, releaseType: draft }
 # No version in the names, so agents keep finding the app after an update.
 artifactName: Skitter-${os}-${arch}.${ext}
 linux:

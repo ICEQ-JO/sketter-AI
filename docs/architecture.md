@@ -1,0 +1,57 @@
+# How Skitter works
+
+```mermaid
+flowchart LR
+  person([You]) --> page[Page, web/]
+  chat[Agent in the chat] --> mcp
+  outside[Claude Code, Codex, Cursor...] --> mcp[MCP server, src/mcp.ts]
+  page <--> server[Server, src/server.ts]
+  mcp --> server
+  server --> board[Open canvas, src/store.ts]
+  board --> files[(Plain files)]
+```
+
+One small server runs on your computer. The page and every agent talk to it, so they always see the same canvas. There is no database and no server of ours.
+
+## One change, start to end
+
+1. A person drags a box. The page sends an **op**, such as `{ op: 'set', id, props }`, to `/api/ops`.
+2. `Board.apply` in `src/store.ts` checks the whole list of ops and applies all of it or none of it.
+3. It writes the changed files, adds an entry to the log and raises the revision number.
+4. Every open page hears about it through `/api/events` and redraws.
+5. The next time an agent reads or edits, the reply starts with what changed since it last looked.
+
+An agent's edit takes the same road. `src/agent.ts` turns its request into ops first. If the person changed something the agent has not seen, the agent's edit to it is refused and it is told why. That rule keeps an agent from undoing someone's work.
+
+## What is on disk
+
+| File | Holds |
+|---|---|
+| `project/canvas/canvas.json` | Items and arrows |
+| `project/canvas/<id>.html` | One file for each frame |
+| `project/canvas/.local.json` | The log and chats. Private to this computer, and ignored by git |
+| `project/design.css`, `project/notes.md`, `project/assets/` | The look, the memory, added files |
+
+`upgrade` in `src/store.ts` opens canvases made by older versions. Undo history lives in memory only.
+
+## Keeping it safe
+
+- The server listens on `127.0.0.1` and turns away requests from other hosts and other sites' pages.
+- A frame is served with its own content policy and a sandbox without `allow-same-origin`. It cannot reach the app, your files or the network beyond a short list of script hosts.
+- Previews of web links refuse addresses on your computer or local network (`src/links.ts`).
+- Agents started by the chat get Skitter's tools and web search, and nothing else (`src/brains.ts`).
+
+## Keeping it light for agents
+
+- `read` gives a short map first. The agent then asks for one section or a few items.
+- `diagram` takes a few lines of text. `src/diagram.ts` works out sizes and places, so the agent never writes coordinates.
+- `edit` finds and replaces, so a frame is never sent twice.
+- The instructions in `src/guide.ts` stay under 4,096 characters, because some agents cut them there. A test checks.
+
+## The desktop app
+
+`desktop/main.js` is Electron. It runs the same server in its own process and opens the same page. `desktop/stage.mjs` gathers what goes inside, `desktop/smoke.mjs` uses the finished app like a person and an agent would, and `electron-updater` looks for new releases.
+
+## The website
+
+`site/` is one page on its own. It uses the app's real drawing and diagram code, so what you try there is what you get.

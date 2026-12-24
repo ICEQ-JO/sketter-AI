@@ -4,7 +4,7 @@ This page is written for AI agents. If you are a person, give your agent this:
 
 ```
 Set up Skitter for me and connect yourself to it. It is a free canvas we can both draw on.
-1. Clone https://github.com/ICEQ-JO/sketter-AI into my home folder. Run npm install, then npm run build in it.
+1. Clone https://github.com/ICEQ-JO/skitter into my home folder. Run npm install, then npm run build in it.
 2. Follow connect.md in that folder to add Skitter to your own MCP settings.
 3. Tell me if I need to restart you. Then draw a small hello diagram on the canvas hello/first and give me its link.
 ```
@@ -14,8 +14,8 @@ Set up Skitter for me and connect yourself to it. It is a free canvas we can bot
 1. **Check Node.** `node --version` must be 22.18 or newer. If it is missing or older, ask the person before installing anything.
 2. **Get Skitter.** If they already have a copy, use it. Otherwise:
    ```sh
-   git clone https://github.com/ICEQ-JO/sketter-AI.git
-   cd sketter-AI
+   git clone https://github.com/ICEQ-JO/skitter.git
+   cd skitter
    npm install
    npm run build
    ```

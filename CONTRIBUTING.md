@@ -7,7 +7,7 @@ Everyone is welcome. Fix something, add something, or open an issue about what a
 3. Run `npm run check` and `npm test`.
 4. Open a pull request into `staging`. Say what changed, with a picture if you can see it.
 
-A fix or a small improvement can go straight to a pull request. For a new feature, a new dependency or a change to how something works, open an [idea](https://github.com/ICEQ-JO/sketter-AI/issues/new?template=idea.yml) first so we can agree on it.
+A fix or a small improvement can go straight to a pull request. For a new feature, a new dependency or a change to how something works, open an [idea](https://github.com/ICEQ-JO/skitter/issues/new?template=idea.yml) first so we can agree on it.
 
 Using an agent is fine. [AGENTS.md](AGENTS.md) is written for it. You are still the author, so try the change yourself and keep the description short.
 

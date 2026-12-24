@@ -12,7 +12,7 @@ const PORT = Number(process.env.SKITTER_PORT ?? 4747)
 const BASE = `http://localhost:${PORT}`
 const HIDDEN = '--background'
 const IDLE = 30 * 60_000
-const REPO = 'https://github.com/ICEQ-JO/sketter-AI'
+const REPO = 'https://github.com/ICEQ-JO/skitter'
 const mac = process.platform === 'darwin'
 
 if (process.env.SKITTER_DATA) app.setPath('userData', process.env.SKITTER_DATA)

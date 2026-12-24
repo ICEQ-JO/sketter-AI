@@ -2,6 +2,10 @@
 
 What people will notice in each version. The newest is first.
 
+## Next
+
+- A new logo.
+
 ## 0.5.0, 24 December 2026
 
 The first public version of the desktop app.

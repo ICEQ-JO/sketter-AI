@@ -28,14 +28,14 @@ Download it and open it. You do not need Node or a terminal.
 
 | | Download | The first time |
 |---|---|---|
-| **Windows** | [Installer](https://github.com/ICEQ-JO/sketter-AI/releases/latest/download/Skitter-win-x64.exe) | If Windows warns you, choose **More info**, then **Run anyway** |
-| **Mac** | [Apple chip](https://github.com/ICEQ-JO/sketter-AI/releases/latest/download/Skitter-mac-arm64.dmg) or [Intel](https://github.com/ICEQ-JO/sketter-AI/releases/latest/download/Skitter-mac-x64.dmg) | Drag it to Applications and open it. If the Mac blocks it, go to System Settings, Privacy & Security, **Open Anyway** |
-| **Linux** | [AppImage](https://github.com/ICEQ-JO/sketter-AI/releases/latest/download/Skitter-linux-x86_64.AppImage), or [.deb](https://github.com/ICEQ-JO/sketter-AI/releases/latest/download/Skitter-linux-amd64.deb) for Ubuntu and Debian | Make the AppImage executable: right-click, Properties, allow running it. It then adds itself to your app menu |
+| **Windows** | [Installer](https://github.com/ICEQ-JO/skitter/releases/latest/download/Skitter-win-x64.exe) | If Windows warns you, choose **More info**, then **Run anyway** |
+| **Mac** | [Apple chip](https://github.com/ICEQ-JO/skitter/releases/latest/download/Skitter-mac-arm64.dmg) or [Intel](https://github.com/ICEQ-JO/skitter/releases/latest/download/Skitter-mac-x64.dmg) | Drag it to Applications and open it. If the Mac blocks it, go to System Settings, Privacy & Security, **Open Anyway** |
+| **Linux** | [AppImage](https://github.com/ICEQ-JO/skitter/releases/latest/download/Skitter-linux-x86_64.AppImage), or [.deb](https://github.com/ICEQ-JO/skitter/releases/latest/download/Skitter-linux-amd64.deb) for Ubuntu and Debian | Make the AppImage executable: right-click, Properties, allow running it. It then adds itself to your app menu |
 
 > [!NOTE]
-> **Skitter does not have a signing certificate.** They cost money every year, and this is a free side project. That is why Windows and Mac may warn you that they do not know who made it. The code is all here, and GitHub builds the downloads from it in [public](https://github.com/ICEQ-JO/sketter-AI/actions/workflows/app.yml). If you would rather not open an unsigned app, [run it from the code](#run-it-from-the-code).
+> **Skitter does not have a signing certificate.** They cost money every year, and this is a free side project. That is why Windows and Mac may warn you that they do not know who made it. The code is all here, and GitHub builds the downloads from it in [public](https://github.com/ICEQ-JO/skitter/actions/workflows/app.yml). If you would rather not open an unsigned app, [run it from the code](#run-it-from-the-code).
 
-When there is a new version, an update button appears in the app. On Windows and with the AppImage it restarts into the new version. On a Mac it opens the download page. Every version is in [Releases](https://github.com/ICEQ-JO/sketter-AI/releases).
+When there is a new version, an update button appears in the app. On Windows and with the AppImage it restarts into the new version. On a Mac it opens the download page. Every version is in [Releases](https://github.com/ICEQ-JO/skitter/releases).
 
 Your canvases are in the `Skitter` folder in your home folder. **Keep Canvases Somewhere Else** in the menu changes that. To use it with your agents, in any project, press **Connect an agent** on the home page. An agent can open the app by itself when it needs it.
 
@@ -67,6 +67,7 @@ hit > db: no (dashed red)
 
 - [Using Skitter](docs/guide.md): agents, marks, links, files and keys
 - [How it compares](docs/compare.md) with Figma, Stitch, tldraw, Excalidraw and others, with token counts
+- [How it works](docs/architecture.md) inside, and [why](docs/decisions/README.md) it was made this way
 - [What changed](CHANGELOG.md) in each version
 - [Security](SECURITY.md): what agents can and cannot reach
 - [Getting help](SUPPORT.md)
@@ -76,8 +77,8 @@ hit > db: no (dashed red)
 Needs Node 22.18 or newer.
 
 ```sh
-git clone https://github.com/ICEQ-JO/sketter-AI.git
-cd sketter-AI
+git clone https://github.com/ICEQ-JO/skitter.git
+cd skitter
 npm install
 npm start        # http://localhost:4747
 ```

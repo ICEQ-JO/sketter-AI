@@ -1,6 +1,6 @@
 # Security
 
-Found a way to make Skitter do something it should not? Please [report it privately](https://github.com/ICEQ-JO/sketter-AI/security/advisories/new), not in a public issue. Say what you did and what happened. Fixes go into the newest version only.
+Found a way to make Skitter do something it should not? Please [report it privately](https://github.com/ICEQ-JO/skitter/security/advisories/new), not in a public issue. Say what you did and what happened. Fixes go into the newest version only.
 
 ## What Skitter protects
 
@@ -11,4 +11,4 @@ Found a way to make Skitter do something it should not? Please [report it privat
 
 A way around any of these is a security problem, and we want to hear about it.
 
-The apps are not signed with a certificate. Download them only from [Releases](https://github.com/ICEQ-JO/sketter-AI/releases).
+The apps are not signed with a certificate. Download them only from [Releases](https://github.com/ICEQ-JO/skitter/releases).

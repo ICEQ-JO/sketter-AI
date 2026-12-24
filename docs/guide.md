@@ -14,7 +14,7 @@ The easy way is to let the agent do it. Paste this into any agent that can run c
 
 ```
 Set up Skitter for me and connect yourself to it. It is a free canvas we can both draw on.
-1. Clone https://github.com/ICEQ-JO/sketter-AI into my home folder. Run npm install, then npm run build in it.
+1. Clone https://github.com/ICEQ-JO/skitter into my home folder. Run npm install, then npm run build in it.
 2. Follow connect.md in that folder to add Skitter to your own MCP settings.
 3. Tell me if I need to restart you. Then draw a small hello diagram on the canvas hello/first and give me its link.
 ```
