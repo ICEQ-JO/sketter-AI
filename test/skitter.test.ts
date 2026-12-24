@@ -11,6 +11,8 @@ import type { Item } from '../src/types.ts'
 import { article, fetchPublic, recognise } from '../src/links.ts'
 import { agentOf, arrowName, Oops, replaceText, Store } from '../src/store.ts'
 import { linksIn } from '../src/wiki.ts'
+import { linked, linkMap, linkMention } from '../src/backlinks.ts'
+import { teller } from '../web/wheel.ts'
 import { behind, kind } from '../src/brains.ts'
 import { guide } from '../src/guide.ts'
 
@@ -253,6 +255,92 @@ test('[[links]] are found, followed and counted backwards', async () => {
   assert.deepEqual(store.backlinks('demo', 'main').plan.map((r) => r.id), ['budget'])
   assert.match(await read(a, ['plan']), /linked from: demo\/other budget/)
   assert.match(await read(b), /links: budget -> \[\[Road map#p2\]\]/)
+})
+
+test('renaming a thing updates every link to it, and undo takes them back', async () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const a = store.get('demo', 'main', true)
+  const b = store.get('demo', 'other', true)
+  const c = store.get('else', 'far', true)
+  const text = (x: typeof a, id: string) => x.snap.doc.items.find((i) => i.id === id)?.text
+  a.apply([{ op: 'add', item: { id: 'note', type: 'note', title: 'Budget' } }, { op: 'add', item: { id: 'near', type: 'note', title: 'Near', text: 'See [[budget]], [[Budget|the money]] and [[note]]' } }], 'user')
+  b.apply([{ op: 'add', item: { id: 'one', type: 'note', text: 'First [[Budget#p3]]\nthen `code`' } }, { op: 'add', item: { id: 'two', type: 'note', title: 'Two', text: 'Read [[First Budget#p3]]' } }], 'user')
+  await write(c, [{ id: 'page', title: 'Page', html: '<p>In [[main#Budget]]</p><button data-link="demo/main#Budget">go</button><script>x = "[[Budget]]"</script>' }], undefined, false)
+  b.apply([{ op: 'set', id: 'two', props: { color: 'red' } }], 'user')
+
+  a.apply([{ op: 'set', id: 'note', props: { title: 'Costs 2027' } }], 'user')
+  assert.equal(text(a, 'near'), 'See [[Costs 2027]], [[Costs 2027|the money]] and [[note]]')
+  assert.equal(text(b, 'one'), 'First [[Costs 2027#p3]]\nthen `code`')
+  assert.equal(c.snap.html.page, '<p>In [[main#Costs 2027]]</p><button data-link="demo/main#Costs 2027">go</button><script>x = "[[Budget]]"</script>')
+  assert.deepEqual(store.backlinks('demo', 'main').note.map((r) => r.id), ['near', 'one', 'page'])
+  // Undo somewhere else goes back a step of that canvas, and its links still work.
+  b.undo()
+  assert.equal(b.snap.doc.items.find((i) => i.id === 'two')?.color, undefined)
+  assert.equal(text(b, 'one'), 'First [[Costs 2027#p3]]\nthen `code`')
+  a.undo()
+  assert.equal(text(a, 'near'), 'See [[budget]], [[Budget|the money]] and [[note]]')
+  assert.equal(text(b, 'one'), 'First [[Budget#p3]]\nthen `code`')
+  // It is on disk too, not only in memory.
+  assert.equal(new Store(store.dir).backlinks('demo', 'main').note.length, 3)
+})
+
+test('a new name that cannot be a link, or is taken, still leads to the right thing', () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const a = store.get('demo', 'main', true)
+  a.apply([{ op: 'add', item: { id: 'y', type: 'note', title: 'Costs' } }, { op: 'add', item: { id: 'x', type: 'note', title: 'Budget' } }, { op: 'add', item: { id: 'z', type: 'note', title: 'Z', text: '[[Budget]]' } }], 'user')
+  const leads = () => store.resolve('demo', 'main', linksIn(a.snap.doc.items[2])[0])?.id
+  for (const title of ['A [draft]', '', 'Costs', 'C# #1', 'Money']) {
+    a.apply([{ op: 'set', id: 'x', props: { title } }], 'user')
+    assert.equal(leads(), 'x', `${title}: ${a.snap.doc.items[2].text}`)
+    assert.equal(store.backlinks('demo', 'main').x?.length, 1, `${title}: ${a.snap.doc.items[2].text}`)
+  }
+})
+
+test('renaming a canvas or project keeps the links to it', () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  store.get('demo', 'plans', true).apply([{ op: 'add', item: { id: 'a', type: 'note', title: 'Alpha', text: 'Back to [[plans]]' } }], 'user')
+  store.get('demo', 'main', true).apply([{ op: 'add', item: { id: 'b', type: 'note', title: 'Beta', text: '[[plans]] [[demo/plans|here]] [[plans#Alpha]] [[Alpha]]' } }], 'user')
+  store.rename('demo', 'plans', 'ideas')
+  assert.equal(store.get('demo', 'main').snap.doc.items[0].text, '[[ideas]] [[demo/ideas|here]] [[Alpha]] [[Alpha]]')
+  store.rename('demo', undefined, 'work')
+  assert.equal(store.get('work', 'main').snap.doc.items[0].text, '[[ideas]] [[work/ideas|here]] [[Alpha]] [[Alpha]]')
+  assert.equal(store.get('work', 'ideas').snap.doc.items[0].text, 'Back to [[ideas]]')
+  assert.deepEqual(store.backlinks('work', 'ideas')[''].map((r) => r.id), ['b'])
+})
+
+test('links read backwards come with their sentence, and plain mentions can be linked', async () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const a = store.get('demo', 'main', true)
+  const b = store.get('demo', 'other', true)
+  a.apply([{ op: 'add', item: { id: 'note', type: 'note', title: 'Heat shield' } }], 'user')
+  b.apply([
+    { op: 'add', item: { id: 'one', type: 'note', title: 'One', text: 'Skip this. The [[heat shield]] burns away slowly. And this.' } },
+    { op: 'add', item: { id: 'two', type: 'note', title: 'Two', text: 'See https://x.example/heat shields. A heat shield is heavy.' } },
+  ], 'user')
+  await write(b, [{ id: 'page', title: 'Page', html: '<p>Our <b>Heat shield</b> &amp; more</p>' }], undefined, false)
+  const look = () => linked(a, 'note', store.all(), store.links())
+  assert.deepEqual(look().back.map((r) => [r.id, r.said]), [['one', [{ before: 'The ', link: 'heat shield', after: ' burns away slowly.' }]]])
+  assert.deepEqual(look().mentions.map((r) => [r.id, r.said[0].before, r.said[0].link]), [['two', 'A ', 'heat shield'], ['page', 'Our ', 'Heat shield']])
+  for (const id of ['two', 'page']) assert.ok(linkMention(b, id, a, 'note', store.links().go))
+  assert.equal(b.snap.doc.items[1].text, 'See https://x.example/heat shields. A [[heat shield]] is heavy.')
+  assert.equal(b.snap.html.page, '<p>Our <b>[[Heat shield]]</b> &amp; more</p>')
+  assert.equal(look().mentions.length, 0)
+  assert.equal(look().back.length, 3)
+  const map = linkMap(store.all(), store.links())
+  assert.equal(map.lines.length, 3)
+  assert.equal(map.dots.find((d) => d.id === 'note')?.n, 3)
+})
+
+test('a mouse wheel is told from a touchpad', () => {
+  const is = teller()
+  const turn = (t: number, y: number, wheel: number, x = 0) => is({ timeStamp: t, deltaX: x, deltaY: y, deltaMode: 0, wheelDeltaX: x * -1.2, wheelDeltaY: wheel })
+  assert.equal(turn(0, 100, -120), true)
+  assert.equal(turn(50, 200, -240), true)
+  assert.equal(turn(1000, 4, -12), false)
+  assert.equal(turn(1016, 40, -120), false) // a swipe passing through a whole notch
+  assert.equal(turn(3000, 3, -9, 2), false)
+  assert.equal(turn(4000, 7, -120), false) // too short for a notch
+  assert.equal(is({ timeStamp: 9000, deltaX: 0, deltaY: 3, deltaMode: 1 }), true)
 })
 
 test('the reader keeps the words and drops the rest', () => {

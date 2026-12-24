@@ -71,7 +71,11 @@ hit > db: no (dashed red)
 
 Type `[[` in a note, box or heading and pick a name. `[[Name]]` links to that item, section or canvas, here or in another one. Add `#p3` for a PDF page or `#1:30` for a moment in a video, or write `[[Name|words to show]]`. It works in Markdown files and frames too, and frames can use `data-link="Name"` on a button.
 
-The number on the toolbar shows everything tied to the selected item: arrows, its links and what links back to it. Press `F` to follow. `#project/canvas/item` in the address bar leads straight to one item. Agents read and write the same links.
+Rename something and every link to it follows, on every canvas. Links that show their own words keep them.
+
+The number on the toolbar shows everything tied to the selected item: arrows, its links and what links back to it. Click it or press `B` for the Links panel: each link with the sentence it is in, and places that mention the name without linking it. **Link** turns a mention into a link. With nothing selected, the panel is about the whole canvas. `Shift` + `B` opens the link map of all your canvases.
+
+Press `F` to follow a link. `#project/canvas/item` in the address bar leads straight to one item. Agents read and write the same links.
 
 ## What can go on a canvas
 
@@ -126,4 +130,4 @@ The bar at the top works like a browser's address bar. It says where you are, go
 
 Click a page, video or document to use it: scroll it, press its buttons, follow its links. Drag it as usual, or by its name while it is in use. `Esc` lets go.
 
-Scroll to pan. `Ctrl` + scroll or pinch to zoom.
+Scroll to pan. `Ctrl` + scroll or pinch to zoom. If you want the mouse wheel to zoom by itself, choose **Make the mouse wheel zoom** in the canvas menu. Touchpads keep moving the canvas.

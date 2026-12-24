@@ -14,7 +14,7 @@ export async function post<T = Record<string, unknown>>(action: string, data: ob
   return null
 }
 
-export const ops = (w: Where, list: Op[]) => post<{ ids: string[] }>('ops', { ...w, ops: list })
+export const ops = (w: Where, list: Op[]) => post<{ ids: string[]; links?: number }>('ops', { ...w, ops: list })
 
 export async function upload(w: Where, f: File, at: { x: number; y: number }, size?: { w: number; h: number }) {
   const q = new URLSearchParams({ ...w, name: f.name, x: String(Math.round(at.x)), y: String(Math.round(at.y)), ...(size && { w: String(size.w), h: String(size.h) }) })

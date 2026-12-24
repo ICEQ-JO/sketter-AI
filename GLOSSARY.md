@@ -24,6 +24,8 @@ One word for each thing, in the code, the app, the docs and issues. If the right
 
 **Link**: `[[Name]]` in text, leading to an item, section or canvas. A web address is a "web link".
 
+**Link map**: the picture of how canvases link to each other. Not "graph".
+
 **Memory**: what agents remember about a project, kept in `notes.md`.
 
 **Look**: a project's colors and fonts, kept in `design.css`. In the app it is called Look. Not "theme", which is only light or dark.

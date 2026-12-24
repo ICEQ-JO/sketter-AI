@@ -15,6 +15,7 @@ import { Connect } from './connect.tsx'
 import { Dunes } from './dither.tsx'
 import { NewName } from './home.tsx'
 import { isArea, MarkCard, markNo, Marks, type Draft } from './marks.tsx'
+import { LinkMap, LinksPanel } from './linked.tsx'
 import { Minimap } from './minimap.tsx'
 import { DRAWN, ItemView, plays, sleeps } from './items.tsx'
 import { Update } from './update.tsx'
@@ -22,6 +23,7 @@ import { CodePanel, NotesPanel, Help, InsertMenu, lookOf, LookPanel, Menu, Palet
 import { MapPanel, placeAt, Signs, type Saved } from './places.tsx'
 import { ArrowView, inkPath } from './shapes.tsx'
 import { Edges, Navigator, step as stepHunt, type Hunt, type Stop } from './nav.tsx'
+import { setWheelZooms, wheelTo, wheelZooms } from './wheel.ts'
 import { cameFrom, flipTheme, keys, pretty, SHOT, type Say } from './util.ts'
 
 type Tool = 'select' | 'hand' | 'shape' | 'arrow' | 'line' | 'pen' | 'text' | 'note' | 'section' | 'eraser' | 'mark'
@@ -90,10 +92,11 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const [pop, setPop] = useState<Pop>(null)
   const [menu, setMenu] = useState<{ at: P; actions: Action[] } | null>(null)
   const [part, setPart] = useState<string | null>(null) // which style popover is open
-  const [dialog, setDialog] = useState<'help' | 'commands' | 'connect' | null>(null)
+  const [dialog, setDialog] = useState<'help' | 'commands' | 'connect' | 'linkmap' | null>(null)
   const [chatOn, setChatOn] = useState(() => innerWidth > 900 && localStorage.getItem('skitter-dock') === '1') // the chat sits beside the canvas
   const [dockW, setDockW] = useState(() => +(localStorage.getItem('skitter-dock-w') ?? 400))
   const [mapOn, setMapOn] = useState(false)
+  const [linksOn, setLinksOn] = useState(false) // the panel that says what links here
   const [seeking, setSeeking] = useState(false) // the address bar is open
   const [hunt, setHunt] = useState<Hunt | null>(null)
   const [lost, setLost] = useState(false) // nothing in view
@@ -112,7 +115,11 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const live = useRef({ state, sel, inside, follow, step, tool })
   live.current = { state, sel, inside, follow, step, tool }
 
-  const run = useCallback((...list: Op[]) => sendOps(where, list), [where])
+  const save = useCallback((list: Op[]) => sendOps(where, list).then((r) => {
+    if (r?.links) say(`Renamed. ${r.links === 1 ? '1 link follows' : `${r.links} links follow`} the new name.`)
+    return r
+  }), [where, say])
+  const run = useCallback((...list: Op[]) => save(list), [save])
   const rects = (ids?: string[]) => bounds((live.current.state?.doc.items ?? []).filter((i) => i.type !== 'mark' && (!ids || ids.includes(i.id))))
   const fit = useCallback((ids?: string[]) => {
     const r = rects(ids)
@@ -121,7 +128,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const room = innerWidth - (chatOn && innerWidth > 760 ? dockW : 0) // the canvas is narrower beside an open chat
   const small = room <= 760
   const glow = hunt?.ids ?? []
-  cam.inset = step !== null || SHOT ? { l: 0, t: 0, r: 0, b: 0 } : { l: small ? 0 : (mapOn ? 290 : 0) + 58, t: small ? 116 : 68, r: 0, b: small ? 124 : chatOn ? 60 : 84 }
+  cam.inset = step !== null || SHOT ? { l: 0, t: 0, r: 0, b: 0 } : { l: small ? 0 : (mapOn ? 290 : 0) + 58, t: small ? 116 : 68, r: linksOn && !small ? 330 : 0, b: small ? 124 : chatOn ? 60 : 84 }
 
   useEffect(() => {
     const leave = () => settled.current()
@@ -366,6 +373,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     const el = stage.current!
     const ro = new ResizeObserver(() => (cam.measure(), cam.apply(), redraw((x) => x + 1)))
     ro.observe(el)
+    const turn = wheelTo(cam)
     const wheel = (e: WheelEvent) => {
       const t = e.target as Element
       if (t.closest('.popover, .map, .mark-card, .menu, dialog')) return
@@ -374,9 +382,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       if (own && own.scrollHeight > own.clientHeight && !e.ctrlKey && !e.metaKey) return
       e.preventDefault()
       touched.current = Date.now()
-      const px = e.deltaMode === 1 ? 24 : 1
-      if (e.ctrlKey || e.metaKey) cam.zoomAt(e.clientX, e.clientY, Math.exp(-Math.max(-60, Math.min(60, e.deltaY * px)) * 0.01))
-      else cam.pan(-(e.shiftKey ? e.deltaY : e.deltaX) * px, e.shiftKey ? 0 : -e.deltaY * px)
+      turn(e)
     }
     el.addEventListener('wheel', wheel, { passive: false })
     return () => (ro.disconnect(), el.removeEventListener('wheel', wheel), cam.stop())
@@ -449,7 +455,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     visit(list[n < 0 ? (d > 0 ? 0 : list.length - 1) : (n + d + list.length) % list.length])
   }
   /** Everything tied to this: arrows, [[links]] it makes and [[links]] made to it. */
-  const tiesOf = (id: string) => {
+  const tiesOf = (id: string, arrows = false) => {
     const out: { key: string; name: string; label?: string; run: () => void }[] = []
     const put = (key: string, name: string, run: () => void, label?: string) => out.some((t) => t.key === key) || out.push({ key, name, run, label })
     const go = (i: Item) => () => (setSel([i.id]), visit(i))
@@ -458,6 +464,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       const i = typeof other === 'string' ? find(other) : undefined
       if (i) put(i.id, `${a.from === id ? '→' : '←'} ${linkName(i).slice(0, 34)}`, go(i), a.label)
     }
+    if (arrows) return out
     const me = find(id)
     for (const target of me ? linksIn(me) : []) {
       const i = findItem(all, target.split('#')[0])
@@ -510,7 +517,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     const near = resolve(target, here, [{ ...here, items: () => all }])
     const to = near ?? (await fetch(`/api/resolve?${new URLSearchParams({ ...here, to: target })}`).then((x) => x.json(), () => null))?.to
     if (to) return openRef(to)
-    say(`Nothing is called “${target}” yet`, { name: 'Make a note', run: () => void add({ ...only(brush('note'), 'note'), type: 'note', id: nameFor('note', taken()), title: target, text: '', auto: true, w: 260, h: 180, ...middle({ w: 260, h: 180 }) }) })
+    say(`Nothing is called “${target}” yet`, { name: 'Make a note', run: () => void add({ ...only(brush('note'), 'note'), type: 'note', id: nameFor('note', taken()), title: '', text: target.replace(/^.*#(?=[^#])/, ''), auto: true, w: 260, h: 180, ...middle({ w: 260, h: 180 }) }) })
   }
   const links = useRef(follow_)
   links.current = follow_
@@ -768,8 +775,22 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const pinched = useRef(false)
 
   const pan = (): Drag => {
-    let last: P | null = null
-    return { move: (_, m) => (last && cam.pan(m.clientX - last.x, m.clientY - last.y), (last = { x: m.clientX, y: m.clientY })) }
+    const way: (P & { t: number })[] = []
+    return {
+      move: (_, m) => {
+        const last = way.at(-1)
+        if (last) cam.pan(m.clientX - last.x, m.clientY - last.y)
+        way.push({ x: m.clientX, y: m.clientY, t: m.timeStamp })
+      },
+      // Let go while moving and the canvas glides on at that speed. Stop first and it stays put.
+      up: (_, u) => {
+        const [first, last] = [way.find((p) => u.timeStamp - p.t < 90), way.at(-1)]
+        if (!first || !last || last.t - first.t < 8) return
+        const [vx, vy] = [(last.x - first.x) / (last.t - first.t), (last.y - first.y) / (last.t - first.t)]
+        const slow = Math.min(1, 5 / Math.max(0.01, Math.hypot(vx, vy)))
+        if (Math.hypot(vx, vy) > 0.25) cam.glide({ x: vx * slow * 200, y: vy * slow * 200 }, 200)
+      },
+    }
   }
   const drawBox = (w0: P): Drag => {
     let r: Rect | null = null
@@ -953,6 +974,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     // Something in use takes its own clicks. Its name still drags it.
     const name = target.closest('.tag:not([contenteditable])')
     if (e.button === 2 || target.closest('.ui, [contenteditable]') || (target.closest('.inside') && !(name && inside?.mode === 'use')) || step !== null) return
+    cam.stop()
     if (inside) leave()
     setDraft(null)
     const mark = marks.find((m) => m.id === target.closest<HTMLElement>('[data-mark]')?.dataset.mark)
@@ -1141,6 +1163,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     { name: 'Edit text', keys: one?.type === 'html' ? undefined : 'Enter', off: !one || !EDITS.has(one.type), run: () => one && enter(one, 'edit') },
     { name: 'Ask the agent about this', keys: '/', run: ask },
     { name: 'Copy as [[link]]', off: !one, run: () => one && void navigator.clipboard.writeText(`[[${linkName(one)}]]`) },
+    { name: 'What links to this', keys: 'B', off: !one, run: () => setLinksOn(true) },
     { name: 'Mark this', keys: 'C', off: !one, run: () => one && setDraft({ x: one.x + one.w, y: one.y, w: 4, h: 4, on: one.id, text: '' }) },
     { name: 'Cut', keys: keys('Ctrl X'), line: true, run: () => copy(true) },
     { name: 'Copy', keys: keys('Ctrl C'), run: () => copy() },
@@ -1158,6 +1181,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     ...(all.some((i) => i.group && sel.includes(i.id)) ? [{ name: 'Ungroup', keys: keys('Ctrl Shift G'), run: ungroup }] : []),
     { name: 'Delete', keys: 'Del', line: true, run: () => remove() },
   ]
+  const wheelAction: Action = { name: wheelZooms() ? 'Make the mouse wheel move the canvas' : 'Make the mouse wheel zoom', run: () => (setWheelZooms(!wheelZooms()), say(wheelZooms() ? 'The mouse wheel zooms now. A touchpad still moves the canvas.' : 'The mouse wheel moves the canvas now. Hold Ctrl to zoom.'), redraw((x) => x + 1)) }
   const views: Action[] = [
     { name: 'Show everything', keys: 'Shift 1', run: () => fit() },
     { name: 'Go back to where you were', keys: 'Alt ←', off: trail.current.at < 1 && !cameFrom(), run: () => jump(-1) },
@@ -1165,7 +1189,10 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     { name: 'Next part', keys: 'PgDn', off: parts.length < 2, run: () => turn(1) },
     { name: 'Previous part', keys: 'PgUp', off: parts.length < 2, run: () => turn(-1) },
     { name: 'Map at the side', keys: 'M', run: () => setMapOn(!mapOn) },
+    { name: 'Links to this canvas', keys: 'B', run: () => setLinksOn(true) },
+    { name: 'Link map: how canvases connect', keys: 'Shift B', run: () => setDialog('linkmap') },
     { name: 'Save this view', run: saveView },
+    wheelAction,
     { name: 'Zoom to selection', keys: 'Shift 2', off: !sel.length, run: () => fit(sel) },
     { name: 'Actual size', keys: 'Shift 0', run: () => cam.zoom(1 / cam.k) },
     { name: 'Present', keys: 'Shift P', off: !deck.length, run: present },
@@ -1186,6 +1213,8 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       { name: 'Rename this canvas', run: () => setPop('rename') },
       { name: follow ? 'Stop following the agent' : 'Follow the agent as it works', line: true, run: () => setFollow(!follow) },
       { name: 'What agents remember', run: () => setPop('notes') },
+      { name: 'Link map', keys: 'Shift B', run: () => setDialog('linkmap') },
+      wheelAction,
       { name: 'Light or dark', run: flipTheme },
       { name: 'Connect an agent', run: () => setDialog('connect') },
       { name: 'Keyboard shortcuts', keys: '?', run: () => setDialog('help') },
@@ -1279,6 +1308,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       if (ends?.length) { const v = cam.view(); const off = (i: Item) => Math.hypot(i.x + i.w / 2 - v.x - v.w / 2, i.y + i.h / 2 - v.y - v.h / 2); visit(ends.toSorted((a, b) => off(b) - off(a))[0]) }
       return
     }
+    if (k === 'b') return stop(), e.shiftKey ? setDialog('linkmap') : setLinksOn(!linksOn)
     const t = tools.find((x) => x[2].toLowerCase() === k)
     if (t) return stop(), choose(t[0], t[4])
     if (/^[1-9]$/.test(k) && parts[+k - 1]?.name) return stop(), visit(parts[+k - 1])
@@ -1304,10 +1334,10 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     setInside((i) => (i?.id === id ? null : i))
     const item = live.current.state?.doc.items.find((i) => i.id === id)
     if (!item || text === null) return
-    if (item.type === 'section') return void (text && text !== item.title && sendOps(where, [{ op: 'set', id, props: { title: text } }]))
-    if (!text && item.type !== 'shape') return void sendOps(where, [{ op: 'del', ids: [id] }])
-    if (text !== (item.text ?? '')) sendOps(where, [{ op: 'set', id, props: { text } }])
-  }, [where])
+    if (item.type === 'section') return void (text && text !== item.title && save([{ op: 'set', id, props: { title: text } }]))
+    if (!text && item.type !== 'shape') return void save([{ op: 'del', ids: [id] }])
+    if (text !== (item.text ?? '')) save([{ op: 'set', id, props: { text } }])
+  }, [save])
 
   // ---------- drawing it all ----------
 
@@ -1443,7 +1473,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
                     {one?.type === 'web' && <button onClick={async () => { setBusy('Reading the page…'); const r = await post<{ ids: string[] }>('reader', { ...where, id: one.id }); setBusy(''); if (r) setSel(r.ids) }}><BookOpen />Reader</button>}
                     {!one && lines.length === 1 && sel.length === 1 && <button onClick={() => setInside({ id: sel[0], mode: 'edit' })}><Type />Label</button>}
                     {chosen.length > 1 && <><button onClick={tidy}><LayoutGrid />Tidy up</button><button className="icon" title="Group" aria-label="Group" onClick={group}><Group /></button></>}
-                    {one && !!tiesOf(one.id).length && <button data-tip="Go to what it links to" data-key="F" aria-label="Go to what it links to" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); linkMenu(one.id, { x: r.left, y: r.bottom + 6 }) }}><Waypoints />{tiesOf(one.id).length}</button>}
+                    {one && !!tiesOf(one.id).length && <button data-tip="Links" data-key="B" aria-label="Links" aria-pressed={linksOn} onClick={() => setLinksOn(!linksOn)}><Waypoints />{tiesOf(one.id).length}</button>}
                     {!!chosen.length && <button onClick={ask}><MessageSquare />Ask</button>}
                     {!!chosen.length && <button className="icon" title="Duplicate" aria-label="Duplicate" onClick={() => duplicate()}><Copy /></button>}
                     <button className="icon" title="Delete" aria-label="Delete" onClick={() => remove()}><Trash2 /></button>
@@ -1496,6 +1526,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
 
             {!small && <Minimap items={all} cam={cam} refresh={map} />}
 
+            {linksOn && !(pop === 'notes' || pop === 'look' || (pop && typeof pop === 'object')) && <LinksPanel where={where} id={one?.id} rev={state.rev} arrows={one ? tiesOf(one.id, true) : []} onGo={openRef} onFollow={(t) => void follow_(t)} onAll={() => setSel([])} onMap={() => setDialog('linkmap')} onClose={() => setLinksOn(false)} />}
             {pop === 'notes' && <NotesPanel key={state.notes} notes={state.notes} onSave={(text) => post('notes', { ...where, text })} onClose={() => setPop(null)} />}
             {pop === 'look' && <LookPanel key={state.design} css={state.design} presets={info.presets} onSave={(css) => run({ op: 'design', css })} onClose={() => setPop(null)} />}
             {pop && typeof pop === 'object' && <CodePanel key={pop.code} id={pop.code} where={where} onSave={(html) => run({ op: 'html', id: pop.code, html })} onClose={() => setPop(null)} />}
@@ -1518,6 +1549,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       )}
       {menu && <Menu {...menu} onClose={() => setMenu(null)} />}
       {dialog === 'connect' && <Connect mcp={info.mcp} env={info.mcpEnv} dir={info.dir} brains={info.brains} onClose={() => setDialog(null)} />}
+      {dialog === 'linkmap' && <LinkMap where={where} onGo={openRef} onClose={() => setDialog(null)} />}
       {dialog === 'help' && <Help onClose={() => setDialog(null)} />}
       {dialog === 'commands' && (
         <Palette onClose={() => setDialog(null)} more={elsewhere} actions={[
