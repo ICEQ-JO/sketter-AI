@@ -18,7 +18,7 @@ One small server runs on your computer. The page and every agent talk to it, so 
 1. A person drags a box. The page sends an **op**, such as `{ op: 'set', id, props }`, to `/api/ops`.
 2. `Board.apply` in `src/store.ts` checks the whole list of ops and applies all of it or none of it.
 3. It writes the changed files, adds an entry to the log and raises the revision number.
-4. Every open page hears about it through `/api/events` and redraws.
+4. Every open page hears about it through `/api/events` (`web/updates.ts`) and redraws.
 5. The next time an agent reads or edits, the reply starts with what changed since it last looked.
 
 An agent's edit takes the same road. `src/agent.ts` turns its request into ops first. If the person changed something the agent has not seen, the agent's edit to it is refused and it is told why. That rule keeps an agent from undoing someone's work.

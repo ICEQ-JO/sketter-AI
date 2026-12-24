@@ -9,9 +9,8 @@ import { goSpot } from './docs.tsx'
 import { kind as kindOf, PeekCard, setLeads } from './wl.tsx'
 import { arriving, carried } from '../src/live.ts'
 import { useLive } from './live.ts'
-import { listen } from './tabs.ts'
 import { keepWords } from './unsaved.tsx'
-import type { Arrow, Draft as Drawing, End, Item, Op, Push, ShapeKind, Side, State } from '../src/types.ts'
+import type { Arrow, End, Item, Op, ShapeKind, Side, State } from '../src/types.ts'
 import type { Info } from './App.tsx'
 import { brainNow } from './brain.tsx'
 import { measure, ops as sendOps, post, upload, type Where } from './api.ts'
@@ -27,6 +26,7 @@ import { LinkMap, LinksPanel } from './linked.tsx'
 import { Minimap } from './minimap.tsx'
 import { DRAWN, ItemView, plays, Sketch, sleeps, APP, isPage, opens, webview } from './items.tsx'
 import { Update } from './update.tsx'
+import { useUpdates } from './updates.ts'
 import { CodePanel, NotesPanel, Help, InsertMenu, lookOf, LookPanel, Menu, Palette, SHAPE_ICONS, StyleBar, type Action, type Look } from './panels.tsx'
 import { drags, hit, RATIO, usePointer, type Drag, type Tool } from './pointer.ts'
 import { headed, Planner, Presenting, Route, type Veil } from './present.tsx'
@@ -60,9 +60,6 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const zoomText = useRef<HTMLButtonElement>(null)
   const bar = useRef<HTMLDivElement>(null)
   const fileInput = useRef<HTMLInputElement>(null)
-  const [state, setState] = useState<State | null>(null)
-  const [gone, setGone] = useState(false)
-  const [silent, setSilent] = useState(false)
   const [tool, setTool] = useState<Tool>('select')
   const [kind, setKind] = useState<ShapeKind>('round')
   const [sel, setSel] = useState<string[]>([])
@@ -70,11 +67,6 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const [pick, setPick] = useState<Pick | null>(null)
   const [typingIn, setTypingIn] = useState('') // the frame whose words are being typed
   const [hover, setHover] = useState<string | null>(null)
-  const [flash, setFlash] = useState<string[]>([])
-  const [born, setBorn] = useState<string[]>([])
-  const [drafts, setDrafts] = useState<Record<string, Drawing>>({}) // what each agent is writing right now
-  const drafted = useRef<Record<string, Drawing>>({})
-  const made = useRef(new Set<string>()) // everything agents touched since the last one finished
   const [follow, setFollow] = useState(true)
   const [pop, setPop] = useState<Pop>(null)
   const [menu, setMenu] = useState<{ at: P; actions: Action[] } | null>(null)
@@ -105,14 +97,26 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const [, redraw] = useState(0)
   const [draft, setDraft] = useState<Draft | null>(null) // the mark being written
   const [aim, setAim] = useState<(Rect & { id: string; el?: string; quote?: string }) | null>(null) // what a mark would land on
-  const [ticked, setTicked] = useState<Item[]>([]) // marks the agent just finished
   const touched = useRef(0)
   const hand = usePointer(cam, stage, touched)
   const { move, setMove, moveArrow, setMoveArrow, guides, box, setBox, stroke, wire, rubbed, space } = hand
+  const { state, latest, gone, silent, flash, born, drafts, ticked } = useUpdates(where, cam, {
+    free: () => {
+      const l = live.current
+      return l.follow && !l.inside && l.step === null && !l.planning && Date.now() - touched.current > 2500
+    },
+    fit: (ids) => fit(ids),
+    lives: (lives, from) => wires.current.adopt(lives, from),
+    arrived: (all) => {
+      setMove({})
+      setMoveArrow({})
+      setSel((s) => (s.every((id) => all.has(id)) ? s : s.filter((id) => all.has(id))))
+    },
+  })
   const doc = state?.doc
   const planning = plan !== null
-  const live = useRef({ state, sel, inside, follow, step, at, tool, planning })
-  live.current = { state, sel, inside, follow, step, at, tool, planning }
+  const live = useRef({ sel, inside, follow, step, at, tool, planning })
+  live.current = { sel, inside, follow, step, at, tool, planning }
 
   const save = useCallback((list: Op[], quiet?: (why: string) => void) => sendOps(where, list, quiet).then((r) => {
     // A rename takes its links along. Something new with a name in use leaves them where they were.
@@ -120,7 +124,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     return r
   }), [where, say])
   const run = useCallback((...list: Op[]) => save(list), [save])
-  const rects = (ids?: string[]) => bounds((live.current.state?.doc.items ?? []).filter((i) => i.type !== 'mark' && (!ids || ids.includes(i.id))))
+  const rects = (ids?: string[]) => bounds((latest.current?.doc.items ?? []).filter((i) => i.type !== 'mark' && (!ids || ids.includes(i.id))))
   const fit = useCallback((ids?: string[]) => {
     const r = rects(ids)
     if (r) cam.fly(r, 56, 1.25)
@@ -162,92 +166,6 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   })
   const { lives, holes, moving: flowing } = wires.current
 
-  // ---------- live updates ----------
-
-  useEffect(() => {
-    let quiet: ReturnType<typeof setTimeout> | undefined
-    const calm = () => (clearTimeout(quiet), (quiet = undefined), setSilent(false))
-    const hear = (m: MessageEvent) => {
-      const p: Push = JSON.parse(m.data)
-      if ('lives' in p) return wires.current.adopt(p.lives, p.from)
-      if ('draft' in p) {
-        const { chat, items } = p.draft
-        const old = drafted.current[chat]
-        const known = new Set(old?.items.map((i) => i.id))
-        // The one before stays until the real frame behind it has loaded.
-        const kept = old?.items.filter((i) => i.type === 'html' && find(i.id) && !items.some((o) => o.id === i.id)) ?? []
-        drafted.current = { ...drafted.current, [chat]: { ...p.draft, items: [...kept, ...items], html: { ...old?.html, ...p.draft.html } } }
-        setDrafts(drafted.current)
-        // Look at it from the first moment, unless the person is busy elsewhere.
-        const r = bounds(items)
-        const v = cam.view()
-        const seen = r && r.x >= v.x && r.y >= v.y && r.x + r.w <= v.x + v.w && r.y + r.h <= v.y + v.h
-        const l = live.current
-        if (r && l.follow && !l.inside && l.step === null && !l.planning && (!seen || items.some((i) => i.type === 'html' && !known.has(i.id))) && Date.now() - touched.current > 2500) requestAnimationFrame(() => cam.fly(r, 56, 1.25))
-        return
-      }
-      if ('chat' in p) {
-        // Done: step back and show all of it, unless the person has gone to look at something.
-        const was = live.current.state?.chats.find((c) => c.id === p.chat.id)?.busy
-        if (was && !p.chat.busy && made.current.size) {
-          const ids = [...made.current]
-          made.current.clear()
-          const l = live.current
-          if (l.follow && !l.inside && l.step === null && !l.planning && Date.now() - touched.current > 2500) setTimeout(() => fit(ids), 800)
-        }
-      }
-      if ('chat' in p) return setState((s) => s && { ...s, chats: s.chats.some((c) => c.id === p.chat.id) ? s.chats.map((c) => (c.id === p.chat.id ? p.chat : c)) : [p.chat, ...s.chats] })
-      const { state: old, follow, inside, step } = live.current
-      const d = p.state.doc
-      const all = new Set([...d.items, ...d.arrows].map((i) => i.id))
-      setGone(false)
-      live.current.state = p.state
-      setState(p.state)
-      setMove({})
-      setMoveArrow({})
-      setSel((s) => (s.every((id) => all.has(id)) ? s : s.filter((id) => all.has(id))))
-      if (p.by !== 'agent') return
-      for (const id of p.touched) made.current.add(id)
-      const had = new Set([...(old?.doc.items ?? []), ...(old?.doc.arrows ?? [])].map((i) => i.id))
-      const finished = (old?.doc.items ?? []).filter((i) => i.type === 'mark' && !all.has(i.id))
-      if (finished.length) setTicked(finished), setTimeout(() => setTicked([]), 1500)
-      const shown = new Set(Object.values(drafted.current).flatMap((d) => d.items.filter((i) => i.type !== 'html').map((i) => i.id)))
-      setBorn(p.touched.filter((id) => !had.has(id) && !shown.has(id)))
-      // The real thing takes over. A frame needs a moment to load behind its sketch.
-      const done = new Set(p.touched)
-      const drop = (frames: boolean) => {
-        drafted.current = Object.fromEntries(Object.entries(drafted.current).map(([k, d]) => [k, { ...d, arrows: [], items: d.items.filter((i) => !done.has(i.id) || (!frames && i.type === 'html')) }]))
-        setDrafts(drafted.current)
-      }
-      drop(false)
-      setTimeout(() => drop(true), 700)
-      setFlash(p.touched.filter((id) => had.has(id)))
-      const seen = p.touched.filter((id) => d.items.some((i) => i.id === id && i.type !== 'mark'))
-      // Go to new things. Small edits only move the view when they are out of sight.
-      const r = bounds(d.items.filter((i) => seen.includes(i.id)))
-      const v = cam.view()
-      const visible = r && r.x >= v.x && r.y >= v.y && r.x + r.w <= v.x + v.w && r.y + r.h <= v.y + v.h
-      const fresh = seen.some((id) => !had.has(id))
-      if (follow && !inside && step === null && !live.current.planning && r && (fresh || !visible) && Date.now() - touched.current > 2500) requestAnimationFrame(() => fit(fresh ? seen : undefined))
-    }
-    const stop = listen(`/api/events?${new URLSearchParams(where)}`, (es) => {
-      es.onmessage = hear
-      es.onopen = calm
-      // Closed means Skitter answered that there is no such canvas. Otherwise nobody answered, and the browser keeps trying.
-      es.onerror = () => {
-        setGone(es.readyState === EventSource.CLOSED)
-        if (es.readyState === EventSource.CLOSED) calm()
-        else quiet ??= setTimeout(() => setSilent(true), 4000)
-      }
-    }, () => (calm(), setDrafts((drafted.current = {})))) // what was being drawn is old news by the time we are back
-    return () => (calm(), stop())
-  }, [where, fit])
-
-  useEffect(() => {
-    if (!flash.length && !born.length) return
-    const t = setTimeout(() => (setFlash([]), setBorn([])), 2600)
-    return () => clearTimeout(t)
-  }, [flash, born])
   useEffect(() => void (document.title = `${pretty(where.canvas)} · Skitter`), [where])
 
   // ---------- messages from frames ----------
@@ -276,7 +194,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       if (!e.data?.sk) return
       const f = [...document.querySelectorAll<HTMLIFrameElement>('[data-frame]')].find((x) => x.contentWindow === e.source)
       const id = f?.dataset.frame
-      const item = live.current.state?.doc.items.find((i) => i.id === id)
+      const item = latest.current?.doc.items.find((i) => i.id === id)
       if (!f || !id || !item) return
       const d = e.data
       // These two also count from a frame whose next version is loading already. That one waits until the words are in.
@@ -368,7 +286,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const [awake, setAwake] = useState<string[]>([])
   const wake = useCallback((id: string) => setAwake((list) => {
     const next = [...list.filter((x) => x !== id), id]
-    const pages = next.filter((x) => { const i = live.current.state?.doc.items.find((o) => o.id === x); return i && !plays(i) })
+    const pages = next.filter((x) => { const i = latest.current?.doc.items.find((o) => o.id === x); return i && !plays(i) })
     return next.filter((x) => !pages.slice(0, -3).includes(x))
   }), [])
   const enter = useCallback((item: Item, mode: 'use' | 'edit') => {
@@ -488,7 +406,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   }, [cull, all, doc?.arrows, sel, inside, ready])
   useEffect(() => cull.stop, [cull])
   const marks = useMemo(() => (doc?.items ?? []).filter((i) => i.type === 'mark'), [doc?.items])
-  const find = (id: string) => live.current.state?.doc.items.find((i) => i.id === id)
+  const find = (id: string) => latest.current?.doc.items.find((i) => i.id === id)
   const itemAt = (p: P, pad = 0) => all.findLast((i) => i.type !== 'section' && i.type !== 'ink' && hit(i, p, pad / cam.k)) ?? all.findLast((i) => i.type === 'section' && hit(i, p))
   const withGroup = (ids: string[]) => {
     const groups = new Set(all.filter((i) => ids.includes(i.id) && i.group).map((i) => i.group))
@@ -501,7 +419,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     taken.add(id)
     return id
   }
-  const taken = () => new Set([...(live.current.state?.doc.items ?? []), ...(live.current.state?.doc.arrows ?? [])].map((i) => i.id))
+  const taken = () => new Set([...(latest.current?.doc.items ?? []), ...(latest.current?.doc.arrows ?? [])].map((i) => i.id))
 
   // ---------- making things ----------
 
@@ -1340,7 +1258,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
 
   const done = useCallback((id: string, field: 'text' | 'title' | 'label', text: string | null, was: string) => {
     setInside((i) => (i?.id === id ? null : i))
-    const doc = live.current.state?.doc
+    const doc = latest.current?.doc
     const item = doc?.items.find((i) => i.id === id)
     const arrow = doc?.arrows.find((a) => a.id === id)
     // Something new that was left empty goes away again. Their own words, if they typed none, change nothing.
