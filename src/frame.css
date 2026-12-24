@@ -6,6 +6,8 @@ h1, h2, h3, h4 { font-family: var(--display, inherit); line-height: 1.08; text-w
 code, pre, kbd { font-family: var(--mono, monospace); }
 img, video, svg { max-width: 100%; }
 button, input, select, textarea { font: inherit; color: inherit; }
+/* The system's own button is light, and its words take the look's color: white on white in a dark look. */
+button { padding: 0.4em 0.9em; background: var(--surface, transparent); border: 1px solid var(--line, currentColor); border-radius: min(var(--radius, 6px), 10px); }
 sk-flow, sk-chart { display: block; }
 sk-flow svg, sk-chart > svg { display: block; width: 100%; height: auto; margin: auto; overflow: visible; }
 sk-flow text { font: 500 17px var(--body); fill: var(--fg); }
@@ -33,3 +35,5 @@ sk-chart .donut li.hot::before { background: var(--accent); }
 .sk-editing .sk-over { outline: 1.5px dashed #ff4326 !important; outline-offset: 3px; }
 .sk-editing .sk-picked { outline: 2px solid #ff4326 !important; outline-offset: 3px; }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; } }
+.sk-link, [data-link] { cursor: pointer; }
+.sk-link { text-decoration: underline; text-underline-offset: 0.18em; text-decoration-color: var(--accent, currentColor); }

@@ -30,7 +30,8 @@ export function App() {
   }, [])
   useEffect(() => {
     setOnError(say)
-    const on = () => (moved(), setWhere(readHash()))
+    // A message is about the canvas it was said on.
+    const on = () => (moved(), setToast(null), setWhere(readHash()))
     addEventListener('hashchange', on)
     return () => removeEventListener('hashchange', on)
   }, [say])

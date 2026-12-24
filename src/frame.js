@@ -307,9 +307,32 @@
     if (e.data?.sk !== 'edit') return
     editing = e.data.on
     document.documentElement.classList.toggle('sk-editing', editing)
-    if (!editing) commit(), mark(null, 'sk-picked'), mark(null, 'sk-over')
+    if (editing) undress()
+    else commit(), mark(null, 'sk-picked'), mark(null, 'sk-over'), dress()
   })
   addEventListener('mouseover', (e) => editing && mark(e.target === document.body ? null : e.target, 'sk-over'))
+  // [[Name|words]] shows as its words, with its brackets put back while text is edited, so an edit finds the text as it was written.
+  const dress = () => texts(document.body).forEach((n) => {
+    if (!n.data.includes('[[') || n.parentElement.closest('[data-link], textarea, pre, code, svg')) return
+    const parts = n.data.split(/(\[\[[^[\]\n|]+(?:\|[^[\]\n]+)?\]\])/)
+    // In a flex or grid box each piece would become a column of its own.
+    if (parts.length < 2 || (n.data.trim() !== parts[1] && /flex|grid/.test(getComputedStyle(n.parentElement).display))) return
+    n.replaceWith(...parts.map((p, i) => {
+      if (i % 2 === 0) return p
+      const [to, label] = p.slice(2, -2).split('|')
+      const el = document.createElement('span')
+      Object.assign(el, { className: 'sk-link', textContent: label ?? to })
+      el.dataset.link = to.trim()
+      el.dataset.raw = p
+      return el
+    }))
+  })
+  const undress = () => document.querySelectorAll('.sk-link').forEach((el) => {
+    const up = el.parentElement
+    el.replaceWith(el.dataset.raw)
+    up.normalize()
+  })
+  addEventListener('DOMContentLoaded', dress)
   // A click on [[words]], or on anything with data-link, goes there.
   const linkAt = (e) => {
     const tagged = e.target.closest?.('[data-link]')

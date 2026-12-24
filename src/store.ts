@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { areas, nameOf } from './areas.ts'
 import { cachedText } from './files.ts'
-import { movedLink, relinked, renamedLink, renames, Web, type Links, type Relink, type Renamed } from './backlinks.ts'
+import { keep, relinked, Web, type Links, type Relink } from './backlinks.ts'
 import { eachText } from './html.ts'
 import { linkName, type Place, type Ref } from './wiki.ts'
 import { PRESETS } from './design.ts'
@@ -12,7 +12,7 @@ import { arrange } from './diagram.ts'
 import { inside, route } from './geometry.ts'
 import { clean, empty, tellValues, type Lives } from './live.ts'
 import { loose } from './types.ts'
-import type { Arrow, ArrowStyle, By, Chat, Doc, Draft, End, Entry, Item, Op, Push, State, Tree } from './types.ts'
+import type { Arrow, ArrowStyle, By, Chat, Doc, Draft, End, Entry, Item, Op, Push, State, Sketch, Tree } from './types.ts'
 
 /** A problem worth telling the user or agent about. */
 export class Oops extends Error {}
@@ -399,16 +399,20 @@ export class Board {
     for (const l of this.listeners) l({ draft })
   }
 
-  /** Take on a new state. Links to anything it renames follow, here and on other canvases. */
-  private become(next: Snap, by: By, log: Omit<Entry, 'rev' | 'by' | 'at'>[] = []) {
-    const news = renames(this, this.snap.doc, next.doc)
-    const old = news.length ? this.store.links() : null
+  /** What everything here is called, by id. */
+  names = () => new Map(this.snap.doc.items.filter((i) => i.type !== 'mark' && i.type !== 'ink').map((i) => [i.id, linkName(i)]))
+
+  /** Take on a new state. Links to anything it renames follow, here and on other canvases, and none is taken over by a new thing with an old name. */
+  private become(next: Snap, by: By, log: Omit<Entry, 'rev' | 'by' | 'at'>[] = [], pin = true) {
+    const old = this.store.links()
+    // In order, because the first of two things with one name is the one a link finds.
+    const was = JSON.stringify([...this.names()])
     this.snap = next
     this.followed = 0
-    if (!old) return
+    if (was === JSON.stringify([...this.names()])) return
     this.quiet = log
     try {
-      this.followed = this.store.follow(news, old, by, this)
+      this.followed = this.store.hold(old, by, { home: this, pin })
     } finally {
       this.quiet = null
     }
@@ -517,7 +521,7 @@ export class Board {
       me.h = Math.ceil(h)
       return 'grown'
     }
-    if (me.type === 'text' && w && Number.isFinite(w) && Math.abs(w - me.w) > 2) {
+    if (me.type === 'text' && w && Number.isFinite(w) && Number.isFinite(h) && (Math.abs(w - me.w) > 2 || Math.abs(h - me.h) > 2)) {
       Object.assign(me, { w: Math.ceil(w), h: Math.ceil(h) })
       return 'grown'
     }
@@ -543,7 +547,7 @@ export class Board {
     const before = this.snap
     this.past.push(before)
     this.future = []
-    this.become(to, 'user')
+    this.become(to, 'user', [], false)
     this.commit(before, 'user', [{ id: 'canvas', text: 'The user took back everything you did in your last turn', content: true }])
   }
 
@@ -555,7 +559,8 @@ export class Board {
     if (!last) return
     const before = this.snap
     to.push(before)
-    this.become(last, 'user')
+    // Going back a step puts the old words back by itself. Only names are followed.
+    this.become(last, 'user', [], false)
     const all = (s: Snap) => new Map([...s.doc.items, ...s.doc.arrows].map((i) => [i.id, JSON.stringify(i) + (s.html[i.id] ?? '')]))
     const [a, b] = [all(before), all(this.snap)]
     const changed = [...new Set([...a.keys(), ...b.keys()])].filter((k) => a.get(k) !== b.get(k))
@@ -682,29 +687,28 @@ export class Store {
   }
 
   /** Everything the home page shows: names, dates and a sketch of each canvas. */
-  tree(): Tree {
-    return this.names().map(({ project, canvases }) => {
-      const css = this.design(project)
-      const token = (k: string) => css.match(new RegExp(`--${k}:\\s*([^;]+);`))?.[1].trim() ?? ''
-      return {
-        project,
-        look: { bg: token('bg'), fg: token('fg'), accent: token('accent') },
-        canvases: canvases.map((name) => {
-          const b = this.get(project, name)
-          const items = b.snap.doc.items.filter((i) => i.type !== 'mark')
-          const at = b.side.log.at(-1)?.at ?? fs.statSync(path.join(this.dir, project, name, 'canvas.json')).mtimeMs
-          const parts = areas(items).flatMap((a): { id: string; name: string; x: number; y: number; w: number; h: number }[] => (a.name ? [a] : a.sections.map((s) => ({ ...s, name: s.title })))).filter((a) => a.name)
-          const mid = new Map(items.map((i) => [i.id, [i.x + i.w / 2, i.y + i.h / 2]]))
-          const lines = b.snap.doc.arrows.slice(0, 400).flatMap((a) => (typeof a.from === 'string' && typeof a.to === 'string' && mid.has(a.from) && mid.has(a.to) ? [[...mid.get(a.from)!, ...mid.get(a.to)!].map(Math.round)] : []))
-          // What was last said here, so you remember what this was about.
-          const last = b.side.chats[0]?.msgs.findLast((m) => m.role === 'user')?.text ?? ''
-          return {
-            name, at, count: items.length, parts: parts.slice(0, 12).map(({ id, name, x, y, w, h }) => ({ id, name, x, y, w, h })), lines, last: last.slice(0, 140), busy: b.side.chats.some((c) => c.busy), marks: b.snap.doc.items.length - items.length,
-            mini: items.slice(0, 500).map((i) => ({ t: i.type, x: i.x, y: i.y, w: i.w, h: i.h, ...(i.color && { c: i.color }), ...(i.fill && { f: i.fill }), ...(i.type === 'html' && { id: i.id }), ...(i.type === 'youtube' && i.src && { v: i.src.match(/embed\/([\w-]{6,20})/)?.[1] }), ...((i.type === 'image' || i.type === 'video') && i.src && { src: i.src }), ...(i.type === 'web' && i.meta?.image && /^https:/.test(i.meta.image) && { p: i.meta.image }), ...(i.type !== 'ink' && i.type !== 'html' && { s: nameOf(i).slice(0, 60) }) })),
-          }
-        }),
-      }
-    })
+  tree = (): Tree => this.names().map(({ project, canvases }) => ({ project, look: this.look(project), canvases: canvases.map((name) => this.small(project, name)) }))
+  /** One canvas in small, for a card that links to it. */
+  sketch = (project: string, name: string): Sketch => ({ ...this.small(project, name), project, look: this.look(project) })
+
+  private look(project: string) {
+    const css = this.design(project)
+    const token = (k: string) => css.match(new RegExp(`--${k}:\\s*([^;]+);`))?.[1].trim() ?? ''
+    return { bg: token('bg'), fg: token('fg'), accent: token('accent') }
+  }
+  private small(project: string, name: string): Tree[number]['canvases'][number] {
+    const b = this.get(project, name)
+    const items = b.snap.doc.items.filter((i) => i.type !== 'mark')
+    const at = b.side.log.at(-1)?.at ?? fs.statSync(path.join(this.dir, project, name, 'canvas.json')).mtimeMs
+    const parts = areas(items).flatMap((a): { id: string; name: string; x: number; y: number; w: number; h: number }[] => (a.name ? [a] : a.sections.map((s) => ({ ...s, name: s.title })))).filter((a) => a.name)
+    const mid = new Map(items.map((i) => [i.id, [i.x + i.w / 2, i.y + i.h / 2]]))
+    const lines = b.snap.doc.arrows.slice(0, 400).flatMap((a) => (typeof a.from === 'string' && typeof a.to === 'string' && mid.has(a.from) && mid.has(a.to) ? [[...mid.get(a.from)!, ...mid.get(a.to)!].map(Math.round)] : []))
+    // What was last said here, so you remember what this was about.
+    const last = b.side.chats[0]?.msgs.findLast((m) => m.role === 'user')?.text ?? ''
+    return {
+      name, at, count: items.length, parts: parts.slice(0, 12).map(({ id, name, x, y, w, h }) => ({ id, name, x, y, w, h })), lines, last: last.slice(0, 140), busy: b.side.chats.some((c) => c.busy), marks: b.snap.doc.items.length - items.length,
+      mini: items.slice(0, 500).map((i) => ({ t: i.type, x: i.x, y: i.y, w: i.w, h: i.h, ...(i.color && { c: i.color }), ...(i.fill && { f: i.fill }), ...(i.type === 'html' && { id: i.id }), ...(i.type === 'youtube' && i.src && { v: i.src.match(/embed\/([\w-]{6,20})/)?.[1] }), ...((i.type === 'image' || i.type === 'video') && i.src && { src: i.src }), ...(i.type === 'web' && i.meta?.image && /^https:/.test(i.meta.image) && { p: i.meta.image }), ...(i.type !== 'ink' && i.type !== 'html' && { s: nameOf(i).slice(0, 60) }) })),
+    }
   }
 
   private web = new Web()
@@ -717,33 +721,47 @@ export class Store {
     return this.links().go(target, { project, canvas })
   }
 
+  /** Where each link written on a canvas leads, or null for a name nothing has yet. */
+  leads = (project: string, canvas: string) => Object.fromEntries(this.links().all.filter((l) => l.project === project && l.canvas === canvas).map((l) => [l.target, l.to]))
+
   /** For each item on a canvas, everything anywhere that links to it with [[ ]]. Links to the canvas itself are under ''. */
   backlinks(project: string, canvas: string): Record<string, Ref[]> {
     return Object.fromEntries([...(this.links().back.get(`${project}/${canvas}`) ?? [])].map(([id, list]) => [id, list.filter((l, n) => list.findIndex((o) => o.id === l.id && o.project === l.project && o.canvas === l.canvas) === n).map(({ project, canvas, id, name }) => ({ project, canvas, id, name }))]))
   }
 
-  /** Things got new names: every link that used an old one says the new one. Returns how many places changed. */
-  follow(news: Renamed[], old: Links, by: By, home?: Board): number {
+  /**
+   * A link never changes where it leads unless someone changes the link. Names do change: things are renamed, or something
+   * new takes a name that was already in use. This compares every link with where it led before, and gives it new words
+   * where the old ones would now lead elsewhere. Returns how many places changed.
+   * `moved` says where a place is now. Without `pin`, only renamed things are followed.
+   */
+  hold(old: Links, by: By, { home, pin = true, moved = (p) => p }: { home?: Board; pin?: boolean; moved?: <T extends Place>(p: T) => T } = {}): number {
     let count = 0
     // A changed link can sit in the first line of a note, which renames that note too.
-    for (let round = 0; news.length && round < 4; round++) {
-      const go = this.links().go
+    for (let round = 0; round < 4; round++) {
+      const now = this.links()
+      if (now === old) break
+      const names = new Map(this.all().map((b) => [b.name, b.names()]))
       const edits = new Map<Board, { map: Relink; ids: Set<string> }>()
-      for (const { board, id, was } of news)
-        for (const l of old.back.get(board.name)?.get(id) ?? []) {
-          const from = this.get(l.project, l.canvas)
-          const next = renamedLink(l.target, was, linkName(board.need(board.snap.doc, id)), { project: board.project, canvas: board.canvas, id }, l, go)
-          if (!next) continue
-          const e = edits.get(from) ?? edits.set(from, { map: new Map(), ids: new Set() }).get(from)!
-          e.map.set(l.target, next)
-          e.ids.add(l.id)
-        }
-      news = []
-      for (const [board, e] of edits) {
-        const before = board.snap
-        count += board.relink(e.map, by, board === home ? e.ids : undefined)
-        news.push(...renames(board, before.doc, board.snap.doc))
+      for (const l of old.all) {
+        if (!l.to) continue
+        const here = moved(l)
+        const place = names.get(`${moved(l.to).project}/${moved(l.to).canvas}`)
+        const name = l.to.id ? place?.get(l.to.id) : moved(l.to).canvas
+        // What it led to is gone. Its words stay, so it works again when that comes back.
+        if (!place || name === undefined || !names.has(`${here.project}/${here.canvas}`)) continue
+        if (!pin && name === l.to.name) continue
+        const next = keep(l.target, l.to, { ...moved(l.to), name }, here, now.go)
+        if (!next) continue
+        const from = this.get(here.project, here.canvas)
+        const e = edits.get(from) ?? edits.set(from, { map: new Map(), ids: new Set() }).get(from)!
+        e.map.set(l.target, next)
+        e.ids.add(l.id)
       }
+      if (!edits.size) break
+      old = now
+      moved = (p) => p
+      for (const [board, e] of edits) count += board.relink(e.map, by, board === home ? e.ids : undefined)
     }
     return count
   }
@@ -755,12 +773,13 @@ export class Store {
   }
 
   /** Find words anywhere: in every canvas, box, note, frame and thread title. */
-  search(q: string) {
+  search(q: string, only?: Place) {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean)
     if (!words.length) return []
     const out: { project: string; canvas: string; id: string; text: string; type: string; area?: string }[] = []
     for (const { project, canvases } of this.names())
       for (const canvas of canvases) {
+        if (only && (project !== only.project || canvas !== only.canvas)) continue
         const { doc, html } = this.get(project, canvas).snap
         const parts = areas(doc.items)
         const sections = doc.items.filter((i) => i.type === 'section')
@@ -776,10 +795,10 @@ export class Store {
           const at = Math.max(0, low.indexOf(words[0]) - 24)
           const home = sections.find((s) => s !== i && inside(s, i)) ?? i
           out.push({ project, canvas, id: i.id, type: i.shape ?? i.type, text: `${at ? '…' : ''}${text.slice(at, at + 90)}`, area: home !== i ? home.title : parts.find((p) => p.rest.includes(i))?.name || undefined })
-          if (++n >= 12) break
+          if (++n >= (only ? 80 : 12)) break
         }
       }
-    return out.slice(0, 60)
+    return out.slice(0, 80)
   }
 
   rename(project: string, canvas: string | undefined, to: string) {
@@ -795,17 +814,7 @@ export class Store {
     fs.renameSync(from, target)
     for (const k of [...this.boards.keys()]) if (canvas ? k === `${project}/${canvas}` : k.startsWith(`${project}/`)) this.boards.delete(k)
     // Links that named the old place name the new one.
-    const now = <T extends Place>(p: T): T => (p.project !== project || (canvas && p.canvas !== canvas) ? p : canvas ? { ...p, canvas: to } : { ...p, project: to })
-    const go = this.links().go
-    const edits = new Map<Board, Relink>()
-    for (const l of old.all) {
-      const next = l.to && movedLink(l.target, now(l.to), now(l), go)
-      if (!next) continue
-      const p = now(l)
-      const b = this.get(p.project, p.canvas)
-      edits.set(b, (edits.get(b) ?? new Map()).set(l.target, next))
-    }
-    for (const [b, map] of edits) b.relink(map, 'user')
+    this.hold(old, 'user', { moved: (p) => (p.project !== project || (canvas && p.canvas !== canvas) ? p : canvas ? { ...p, canvas: to } : { ...p, project: to }) })
   }
 
   assets(project: string) {
@@ -820,6 +829,8 @@ export class Store {
     if (!b) {
       const exists = fs.existsSync(path.join(this.dir, key, 'canvas.json'))
       if (!exists && !create) throw new Oops(`no canvas "${key}"`)
+      // A new canvas can have a name that links already use for something else.
+      const old = exists ? null : this.links()
       b = new Board(this, project, canvas)
       if (!exists) {
         // New projects start with the house look.
@@ -827,6 +838,7 @@ export class Store {
         b.save()
       }
       this.boards.set(key, b)
+      if (old?.all.length) this.hold(old, 'user')
     }
     return b
   }

@@ -161,9 +161,9 @@ export function Palette({ actions, more, onClose }: { actions: Action[]; more?: 
 
 const KEYS: [string, [string, string][]][] = [
   ['Draw', [['Select', 'V'], ['Pan', 'H or Space'], ['Rounded box', 'R'], ['Decision', 'D'], ['Ellipse', 'O'], ['Arrow', 'A'], ['Line', 'L'], ['Pen', 'P'], ['Text', 'T'], ['Note', 'N'], ['Section', 'S'], ['Eraser', 'E'], ['Mark for the agent', 'C']]],
-  ['Connect', [['Next box, already linked', 'Ctrl + arrow key'], ['Link to anything', 'Drag a side dot'], ['Edit text', 'Enter or double-click'], ['Link by name', 'Type [['], ['Use a page, video or file', 'Click it'], ['Move it while in use', 'Drag its name']]],
+  ['Connect', [['Next box, with an arrow', 'Ctrl + arrow key'], ['Arrow to anything', 'Drag a side dot'], ['Edit text', 'Enter or double-click'], ['Link by name', 'Type [['], ['Use a page, video or file', 'Click it'], ['Move it while in use', 'Drag its name']]],
   ['Edit', [['Undo', 'Ctrl Z'], ['Redo', 'Ctrl Shift Z'], ['Copy, paste', 'Ctrl C, Ctrl V'], ['Duplicate', 'Ctrl D'], ['Group', 'Ctrl G'], ['Ungroup', 'Ctrl Shift G'], ['Move without snapping', 'Hold Alt']]],
-  ['Get around', [['Find or go to a place', 'Ctrl F'], ['Next, previous match', 'F3, Shift F3'], ['Next, previous part', 'PgDn, PgUp'], ['Follow a connection', 'F'], ['What links here', 'B'], ['Link map', 'Shift B'], ['Map at the side', 'M'], ['Find anything, anywhere', 'Ctrl K'], ['Back, forward', 'Alt ←, Alt →'], ['Jump to a part', '1 to 9'], ['Everything', '0'], ['Selection', 'Shift 2'], ['Actual size', 'Shift 0'], ['Present', 'Shift P'], ['Next slide, look closer', '→, ↓'], ['All slides', 'G'], ['Chat', '/']]],
+  ['Get around', [['Find or go to a place', 'Ctrl F'], ['Next, previous match', 'F3, Shift F3'], ['Next, previous part', 'PgDn, PgUp'], ['Follow a link or arrow', 'F'], ['What links here', 'B'], ['Link map', 'Shift B'], ['Map at the side', 'M'], ['Find anything, anywhere', 'Ctrl K'], ['Back, forward', 'Alt ←, Alt →'], ['Jump to a part', '1 to 9'], ['Everything', '0'], ['Selection', 'Shift 2'], ['Actual size', 'Shift 0'], ['Present', 'Shift P'], ['Next slide, look closer', '→, ↓'], ['All slides', 'G'], ['Chat', '/']]],
 ]
 export function Help({ onClose }: { onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)

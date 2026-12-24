@@ -1,5 +1,6 @@
 import { inside, type Rect } from './geometry.ts'
 import { loose, type Item } from './types.ts'
+import { WIKI } from './wiki.ts'
 
 /** A named part of a canvas: a big heading and everything gathered under it, or a slide and what stands beside it. */
 export type Area = { id: string; name: string; x: number; y: number; w: number; h: number; sections: Item[]; rest: Item[]; slide?: Item }
@@ -10,8 +11,9 @@ export const around = (box: Rect[]): Rect => {
 }
 const row = (a: Item, b: Item) => (Math.abs(a.y - b.y) < 120 ? a.x - b.x : a.y - b.y)
 const split = (list: Item[]) => ({ sections: list.filter((i) => i.type === 'section').sort(row), rest: list.filter((i) => i.type !== 'section').sort(row) })
-export const heading = (i: Item) => i.type === 'text' && (i.size ?? 52) >= 36 && !!i.text?.trim()
-export const nameOf = (i: Item) => (i.title || i.text?.split('\n')[0] || i.id).trim()
+// A link drawn as a card is a thing on the canvas, not the name of a part.
+export const heading = (i: Item) => i.type === 'text' && !i.card && (i.size ?? 52) >= 36 && !!i.text?.trim()
+export const nameOf = (i: Item) => (i.title || i.text?.split('\n')[0].replace(WIKI, (_, t, l) => l ?? t) || i.id).trim()
 
 /** Where to go for a part: the slide itself, not the long row beside it. */
 export const spotOf = (a: Area): Rect => a.slide ?? a
@@ -76,7 +78,7 @@ export function areas(all: Item[]): Area[] {
     const mine = groups.get(h) ?? []
     if (!h && !mine.length) return []
     const box = h ? [h, ...mine] : mine
-    return [{ id: h?.id ?? '', name: h ? h.text!.split('\n')[0].trim() : '', ...around(box), ...split(mine) }]
+    return [{ id: h?.id ?? '', name: h ? nameOf(h) : '', ...around(box), ...split(mine) }]
   })
   const shown = deck.map((s): Area => ({ id: s.id, name: nameOf(s), ...around([s, ...kept.get(s)!]), ...split(kept.get(s)!), slide: s }))
   return shown.concat(list.sort((a, b) => (a.id ? 0 : 1) - (b.id ? 0 : 1) || a.y - b.y || a.x - b.x))

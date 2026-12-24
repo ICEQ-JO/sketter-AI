@@ -5,7 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { outside } from '../web/cull.ts'
 import { diagram, edit, read, write, linkOp } from '../src/agent.ts'
-import { areas } from '../src/areas.ts'
+import { heading, areas } from '../src/areas.ts'
 import { deck } from '../src/deck.ts'
 import { draft, partial } from '../src/draft.ts'
 import { parseDiagram } from '../src/diagram.ts'
@@ -14,8 +14,8 @@ import type { Item } from '../src/types.ts'
 import { article, fetchPublic, recognise } from '../src/links.ts'
 import { arriving, carried, clean, fill, targets, tellValues } from '../src/live.ts'
 import { agentOf, arrowName, Oops, replaceText, Store } from '../src/store.ts'
-import { linksIn } from '../src/wiki.ts'
-import { linked, linkMap, linkMention } from '../src/backlinks.ts'
+import { linksIn, lone } from '../src/wiki.ts'
+import { address, linked, linkMap, linkMention, peek, picks } from '../src/backlinks.ts'
 import { teller } from '../web/wheel.ts'
 import { behind, kind } from '../src/brains.ts'
 import { guide } from '../src/guide.ts'
@@ -251,13 +251,14 @@ test('[[links]] are found, followed and counted backwards', async () => {
   await write(a, [{ id: 'plan', title: 'Road map', html: '<p>See [[Budget|money]] and <button data-link="other">there</button></p><script>x = "[[no]]"</script>' }], undefined, false)
   await write(b, [{ id: 'budget', title: 'Budget', text: 'Part of [[Road map#p2]] and [[demo/main]]' }], undefined, false)
   assert.deepEqual(linksIn(a.snap.doc.items[0], a.snap.html.plan), ['Budget', 'other'])
-  assert.deepEqual(store.resolve('demo', 'main', 'budget'), { project: 'demo', canvas: 'other', id: 'budget', at: undefined, name: 'Budget' })
+  assert.deepEqual(store.resolve('demo', 'main', 'budget'), { project: 'demo', canvas: 'other', id: 'budget', at: undefined, name: 'Budget', type: 'note' })
   assert.equal(store.resolve('demo', 'other', 'road map#p2')?.at, 'p2')
   assert.equal(store.resolve('demo', 'other', 'main#plan')?.id, 'plan')
   assert.equal(store.resolve('demo', 'main', 'other')?.id, undefined)
   assert.equal(store.resolve('demo', 'main', 'nothing here'), null)
   assert.deepEqual(store.backlinks('demo', 'main').plan.map((r) => r.id), ['budget'])
   assert.match(await read(a, ['plan']), /linked from: demo\/other budget/)
+  assert.match(await write(b, [{ id: 'more', text: 'See [[Budget]] and [[Later]]' }], undefined, false), /nothing has yet: \[\[Later\]\]$/m)
   assert.match(await read(b), /links: budget -> \[\[Road map#p2\]\]/)
 })
 
@@ -310,6 +311,112 @@ test('renaming a canvas or project keeps the links to it', () => {
   assert.equal(store.get('work', 'main').snap.doc.items[0].text, '[[ideas]] [[work/ideas|here]] [[Alpha]] [[Alpha]]')
   assert.equal(store.get('work', 'ideas').snap.doc.items[0].text, 'Back to [[ideas]]')
   assert.deepEqual(store.backlinks('work', 'ideas')[''].map((r) => r.id), ['b'])
+})
+
+test('a link never changes where it leads by itself', () => {
+  const start = (...links: string[]) => {
+    const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+    const [here, near, far] = [store.get('demo', 'main', true), store.get('demo', 'near', true), store.get('else', 'far', true)]
+    const say = (text: string, id = 'link') => ({ op: 'add' as const, item: { id, type: 'note' as const, title: id === 'link' ? 'Link' : '', text } })
+    here.apply([say(links.join(' '))], 'user')
+    const [text, leads] = [() => here.snap.doc.items.find((i) => i.id === 'link')!.text, () => linksIn(here.snap.doc.items.find((i) => i.id === 'link')!).map((t) => { const r = store.resolve('demo', 'main', t); return r && `${r.canvas}#${r.id ?? ''}` })]
+    return { store, here, near, far, say, text, leads }
+  }
+  // Something new takes the name: on this canvas, as a canvas, and as a twin that comes to the front.
+  let t = start('[[Cell]]')
+  t.near.apply([t.say('Cell', 'x')], 'user')
+  t.here.apply([t.say('Cell', 'y')], 'user')
+  assert.deepEqual([t.text(), t.leads()], ['[[near#Cell|Cell]]', ['near#x']])
+  t.here.undo()
+  assert.deepEqual([t.text(), t.leads()], ['[[Cell]]', ['near#x']])
+  t = start('[[Cell]]')
+  t.far.apply([t.say('Cell', 'x')], 'user')
+  t.store.get('demo', 'cell', true)
+  assert.deepEqual([t.text(), t.leads()], ['[[far#Cell|Cell]]', ['far#x']])
+  t = start('[[Cell]] [[Cell|this one]]')
+  t.here.apply([t.say('Cell', 'x'), t.say('Cell', 'y')], 'user')
+  t.here.apply([{ op: 'order', ids: ['x'], to: 'front' }], 'user')
+  assert.deepEqual([t.text(), t.leads()], ['[[x|Cell]] [[x|this one]]', ['main#x']])
+  // A name that becomes a sentence, or cannot be written in a link, does not end up in other people's text.
+  const long = 'The cell is the smallest living thing, and here is why that matters'
+  for (const [name, link] of [[long, `[[${long}|Cell]]`], ['Cell [draft]', '[[x|Cell]]']]) {
+    t = start('[[Cell]]')
+    t.near.apply([t.say('Cell', 'x')], 'user')
+    t.near.apply([{ op: 'set', id: 'x', props: { text: name } }], 'user')
+    assert.deepEqual([t.text(), t.leads()], [link, ['near#x']])
+  }
+  // What it led to is deleted, and comes back.
+  t = start('[[Cell]]')
+  t.near.apply([t.say('Cell', 'x')], 'user')
+  t.near.apply([{ op: 'del', ids: ['x'] }], 'user')
+  assert.deepEqual([t.text(), t.leads()], ['[[Cell]]', [null]])
+  t.near.undo()
+  assert.deepEqual([t.text(), t.leads()], ['[[Cell]]', ['near#x']])
+})
+
+test('names are found however they are typed', () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const a = store.get('demo', 'main', true)
+  const long = 'A very long first line that goes on and on about how plants make sugar out of light and air'
+  a.apply([...['**Cell** wall', 'Ohm’s law', long, 'C# basics'].map((text, n) => ({ op: 'add' as const, item: { id: `n${n}`, type: 'note' as const, text } })), { op: 'add', item: { id: 'api', type: 'note', text: 'Gateway' } }, { op: 'add', item: { id: 'other', type: 'note', text: 'API' } }, { op: 'add', item: { id: 'doc', type: 'file', title: 'notes.md', text: '# Top\n## Parts' } }], 'user')
+  const to = (name: string) => { const r = store.resolve('demo', 'main', name); return r && [r.id, r.at].filter(Boolean).join(' ') }
+  assert.deepEqual(['cell wall', "ohm's law", long, 'c# basics', 'API', 'gateway', 'Notes#Parts', 'nothing'].map(to), ['n0', 'n1', 'n2', 'n3', 'other', 'api', 'doc Parts', null])
+})
+
+test('searching one canvas finds words in its frames too', async () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const a = store.get('demo', 'main', true)
+  await write(a, [{ id: 'quiz', title: 'Quiz', html: '<p>It is often called <b>light</b>-independent</p>' }], undefined, false)
+  store.get('demo', 'other', true).apply([{ op: 'add', item: { type: 'note', text: 'independent' } }], 'user')
+  assert.deepEqual(store.search('independent', { project: 'demo', canvas: 'main' }).map((f) => f.id), ['quiz'])
+  assert.equal(store.search('independent').length, 2)
+})
+
+test('the list to link to starts close by, and tells twins apart', () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const add = (canvas: string, id: string, text: string) => store.get('demo', canvas, true).apply([{ op: 'add', item: { id, type: 'note', text, x: canvas === 'main' ? 20 : 0, y: 20 } }], 'user')
+  store.get('demo', 'main', true).apply([{ op: 'add', item: { id: 'part', type: 'section', title: 'Biology', x: 0, y: 0, w: 900, h: 900 } }], 'user')
+  add('other', 'x', 'Cell')
+  add('other', 'z', 'Stem cell')
+  add('main', 'y', 'Cell')
+  add('cells', 'w', 'Something')
+  const list = (q: string) => picks(store.all(), store.links(), { project: 'demo', canvas: 'main' }, q)
+  const say = (q: string) => list(q).groups.map((g) => [g.canvas, g.whole?.to, ...g.picks.map((p) => [p.to, p.label, p.area])])
+  assert.deepEqual(say('cell'), [['main', undefined, ['Cell', undefined, 'Biology']], ['other', undefined, ['other#Cell', 'Cell', undefined], ['Stem cell', undefined, undefined]], ['cells', 'cells']])
+  // The closest name is ready to take, also when this canvas has a weaker match.
+  assert.deepEqual([list('cell').best, list('stem').best, list('cells').best, list('').best], ['Cell', 'Stem cell', 'cells', undefined])
+  // Whatever it offers leads to what it said.
+  for (const q of ['', 'cell', 'some']) for (const p of list(q).groups.flatMap((g) => [...(g.whole ? [g.whole] : []), ...g.picks])) assert.deepEqual([store.resolve('demo', 'main', p.to)?.canvas, store.resolve('demo', 'main', p.to)?.id], [p.canvas, p.id])
+  assert.equal(address(store.get('demo', 'other'), 'z', store.all(), store.links().go), '[[Stem cell]]')
+  assert.equal(address(store.get('demo', 'other'), 'x', store.all(), store.links().go), '[[demo/other#Cell|Cell]]')
+  const see = (name: string) => peek(store.resolve('demo', 'main', name), store.all(), store.links())
+  assert.deepEqual([see('Biology')?.holds, see('other')?.count, see('nope')], [['Cell'], 2, null])
+  add('main', 'long', 'Plants make food out of light, water and the air around them')
+  assert.deepEqual(list('plants').groups[0].picks.map((p) => p.label), ['Plants make food out of…'])
+})
+
+test('a text that is only a link leads to the thing, never to itself', () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const a = store.get('demo', 'main', true)
+  a.apply([{ op: 'add', item: { id: 'lone', type: 'text', text: '[[budget]]', x: 0, y: 0, w: 100, h: 50 } }], 'user')
+  const to = (name: string) => { const r = store.resolve('demo', 'main', name); return r && [r.canvas, r.id] }
+  assert.equal(to('budget'), null)
+  assert.deepEqual(to('lone'), ['main', 'lone'])
+  store.get('demo', 'budget', true).apply([{ op: 'add', item: { id: 'n', type: 'note', text: 'Rent', x: 5, y: 6, w: 200, h: 90 } }], 'user')
+  assert.deepEqual(to('budget'), ['budget', undefined])
+  assert.deepEqual(linksIn(a.snap.doc.items[0]), ['budget'])
+  // The list of things to link to leaves it out as well.
+  assert.deepEqual(picks(store.all(), store.links(), { project: 'demo', canvas: 'main' }, 'budget').groups.map((g) => [g.canvas, g.picks.length]), [['budget', 0]])
+  assert.deepEqual([lone(' [[a b|c]] '), lone('[[a]] and [[b]]'), lone('see [[a]]'), lone()], ['a b', undefined, undefined, undefined])
+  // Its card can get taller without getting wider. It is not a heading either.
+  a.measure('lone', 272, 100)
+  assert.equal(a.snap.doc.items[0].h, 272)
+  assert.deepEqual([heading(a.snap.doc.items[0]), heading({ ...a.snap.doc.items[0], card: true })], [true, false])
+  // What its card draws is what the home page draws.
+  const { project, look, ...small } = store.sketch('demo', 'budget')
+  const home = store.tree().find((t) => t.project === 'demo')!
+  assert.deepEqual([project, look, small], ['demo', home.look, home.canvases.find((c) => c.name === 'budget')])
+  assert.deepEqual(peek(store.resolve('demo', 'main', 'budget#n'), store.all(), store.links())?.box, { x: 5, y: 6, w: 200, h: 90 })
 })
 
 test('links read backwards come with their sentence, and plain mentions can be linked', async () => {

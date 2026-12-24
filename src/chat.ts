@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { LINK } from './desktop.ts'
 import { brains, command, desk, kind, pickBrain, type Heard } from './brains.ts'
-import { nameOf } from './areas.ts'
+import { heading, nameOf } from './areas.ts'
 import { draft } from './draft.ts'
 import { agentOf, Oops, type Board, type Snap } from './store.ts'
 import type { Brain, Chat, Msg } from './types.ts'
@@ -183,7 +183,7 @@ async function start(b: Board, chat: Chat, brain: Brain, prompt: string, port: n
     const things = b.snap.doc.items.filter((i) => mine.some((e) => e.id === i.id))
     const fresh = things.filter((i) => !had.has(i.id))
     const pool = fresh.length ? fresh : things
-    const big = [...pool.filter((i) => i.type === 'text' && (i.size ?? 52) >= 36), ...pool.filter((i) => i.type === 'section'), ...pool.filter((i) => !['text', 'section', 'shape', 'ink'].includes(i.type)), ...pool.filter((i) => i.type === 'shape')]
+    const big = [...pool.filter(heading), ...pool.filter((i) => i.type === 'section'), ...pool.filter((i) => !['text', 'section', 'shape', 'ink'].includes(i.type)), ...pool.filter((i) => i.type === 'shape')]
     if (big.length) reply.made = big.slice(0, 5).map((i) => ({ id: i.id, name: nameOf(i).slice(0, 48) }))
     for (const c of b.side.chats) for (const x of c.msgs) delete x.undo
     if (mine.length) (reply.undo = true), turns.set(b.name, { chat: chat.id, before, rev: b.side.rev })
