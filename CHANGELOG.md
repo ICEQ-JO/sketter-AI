@@ -2,6 +2,10 @@
 
 What people will notice in each version. The newest is first.
 
+## Next
+
+- Fixed: a broken address opens the home page instead of an error.
+
 ## 0.6.1, 24 December 2026
 
 - `[[Links]]` are rebuilt. A link never changes where it leads by itself, also when something new gets the same name.

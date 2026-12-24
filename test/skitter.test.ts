@@ -5,6 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { outside } from '../web/cull.ts'
+import { parseHash } from '../web/hash.ts'
 import { diagram, edit, read, write, linkOp } from '../src/agent.ts'
 import { heading, areas } from '../src/areas.ts'
 import { deck } from '../src/deck.ts'
@@ -24,6 +25,13 @@ import { behind, kind } from '../src/brains.ts'
 import { guide } from '../src/guide.ts'
 
 const board = () => new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-'))).get('demo', 'main', true)
+
+test('malformed addresses go home and valid escaped addresses still open their canvas', () => {
+  for (const hash of ['', '#project', '#50%/x', '#demo/%E0%A4%A', '#demo/main/%'])
+    assert.equal(parseHash(hash), null)
+  assert.deepEqual(parseHash('#d%65mo/m%61in'), { project: 'demo', canvas: 'main', item: undefined })
+  assert.deepEqual(parseHash('#demo/main/item%20one'), { project: 'demo', canvas: 'main', item: 'item one' })
+})
 
 test('links become the right kind of item', () => {
   const src = (u: string) => {
