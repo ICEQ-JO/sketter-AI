@@ -79,7 +79,7 @@ Arrows between frames carry values. Ask for something you can try, such as "teac
 
 ## Linking
 
-Type `[[` in a note, box or heading and pick from the list. It holds everything on all your canvases, and says what each thing is and where it is. `[[Name]]` links to that item, section or canvas. Add `#p3` for a PDF page or `#1:30` for a moment in a video, or write `[[Name|words to show]]`. It works in Markdown files and frames too, and frames can use `data-link="Name"` on a button.
+Type `[[` in a note, box or heading and pick from the list. What is on this canvas comes first and lights up as you move through the list. Under it are your other canvases, each with what is on it. `[[Name]]` links to that item, section or canvas. Add `#p3` for a PDF page or `#1:30` for a moment in a video, or write `[[Name|words to show]]`. It works in Markdown files and frames too, and frames can use `data-link="Name"` on a button.
 
 Rest the pointer on a link to see what is there before you go. A dashed grey link leads to something that is not made yet. Click it, and a note with that name appears beside it.
 

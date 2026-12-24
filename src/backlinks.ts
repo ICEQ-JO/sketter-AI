@@ -242,35 +242,47 @@ export function linkMention(from: Board, id: string, to: Board, target: string |
 // ---------- choosing and peeking ----------
 
 export type Pick = Ref & { to: string; label?: string; color?: string; area?: string }
+/** One canvas and what on it can be linked to. `whole` is the canvas itself. */
+export type Picks = Place & { here: boolean; whole?: Pick; picks: Pick[]; more: number }
 
-/** What can be linked to, best first: what is on this canvas, then this project, then everywhere. */
-export function picks(boards: Board[], links: Links, here: Place, q: string, not?: string): Pick[] {
+/** What can be linked to, canvas by canvas: this one first, then the best matches, then the ones used last. `best` leads to the closest name. */
+export function picks(boards: Board[], links: Links, here: Place, q: string, not?: string): { groups: Picks[]; best?: string } {
   const want = plain(q)
   const parts = want.split(' ').filter(Boolean)
-  const found: { rank: number; name: string; ref: Ref; item?: Item; board: Board }[] = []
-  const look = (name: string, ref: Ref, board: Board, item?: Item) => {
-    const n = plain(name)
-    if (!parts.every((w) => n.includes(w))) return
-    const match = !want ? 0 : n === want ? 0 : n.startsWith(want) ? 1 : new RegExp(`(^|[^\\p{L}\\p{N}])${want.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'u').test(n) ? 2 : 3
-    const far = ref.project !== here.project ? 2 : ref.canvas !== here.canvas ? 1 : 0
-    found.push({ rank: match * 4 + far, name, ref, item, board })
-  }
-  for (const b of boards) {
-    const at = { project: b.project, canvas: b.canvas }
-    if (b.project !== here.project || b.canvas !== here.canvas) look(b.canvas.replace(/-/g, ' '), { ...at, name: b.canvas, type: 'canvas' }, b)
-    for (const i of b.snap.doc.items) {
-      if (i.type === 'mark' || i.type === 'ink' || (i.id === not && b.project === here.project && b.canvas === here.canvas)) continue
-      const name = linkName(i)
-      if (name !== i.id) look(name, { ...at, id: i.id, name, type: i.shape ?? i.type }, b, i)
-    }
-  }
-  return found.sort((a, b) => a.rank - b.rank || (want ? a.name.length - b.name.length : 0)).slice(0, 60).flatMap(({ ref, item, board }) => {
+  const starts = new RegExp(`(^|[^\\p{L}\\p{N}])${want.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'u')
+  const rank = (name: string) => { const n = plain(name); return !parts.every((w) => n.includes(w)) ? -1 : !want || n === want ? 0 : n.startsWith(want) ? 1 : starts.test(n) ? 2 : 3 }
+  const pick = (ref: Ref, item?: Item, area?: string): Pick[] => {
     const w = words(ref, here, links.go)
     // A note that starts with a sentence is linked by its first words, not by all of them.
     if (w && ref.id && ref.name.length > LONG && fits(ref.name)) w.label = `${ref.name.slice(0, 28).replace(/\s+\S*$/, '')}…`
-    const area = item && board.snap.doc.items.find((s) => s !== item && s.type === 'section' && s.title && inside(s, item))?.title
     return w ? [{ ...ref, ...w, color: item?.color, area }] : []
+  }
+  const all = boards.flatMap((b) => {
+    const at = { project: b.project, canvas: b.canvas }
+    const mine = b.project === here.project && b.canvas === here.canvas
+    const { items } = b.snap.doc
+    const found = items.flatMap((item) => {
+      const name = linkName(item)
+      const r = item.type === 'mark' || item.type === 'ink' || name === item.id || !/[\p{L}\p{N}]/u.test(name) || (mine && item.id === not) ? -1 : rank(name)
+      return r < 0 ? [] : [{ r, item, name }]
+    }).sort((x, y) => x.r - y.r || (want ? x.name.length - y.name.length : 0))
+    const self = mine ? -1 : rank(b.canvas.replace(/-/g, ' '))
+    if (!found.length && self < 0) return []
+    const best = Math.min(...[self, found[0]?.r ?? -1].filter((r) => r >= 0))
+    return [{ b, at, mine, found, self, best, near: b.project === here.project ? 0 : 1, used: b.side.log.at(-1)?.at ?? 0 }]
+  }).sort((x, y) => +y.mine - +x.mine || x.best - y.best || x.near - y.near || y.used - x.used).slice(0, 12)
+  const groups = all.map(({ b, at, mine, found, self }): Picks => {
+    const shown = found.slice(0, mine ? 40 : 5)
+    const parts_ = b.snap.doc.items.filter((s) => s.type === 'section' && s.title)
+    return {
+      ...at, here: mine, more: found.length - shown.length,
+      whole: self < 0 ? undefined : pick({ ...at, name: b.canvas, type: 'canvas' })[0],
+      picks: shown.flatMap(({ item, name }) => pick({ ...at, id: item.id, name, type: item.shape ?? item.type }, item, parts_.find((s) => s !== item && inside(s, item))?.title)),
+    }
   })
+  const top = want ? all.map((g, n) => ({ g, n })).sort((x, y) => x.g.best - y.g.best || x.n - y.n)[0] : undefined
+  const g = top && groups[top.n]
+  return { groups, best: g && (top.g.self === top.g.best ? g.whole : g.picks[0])?.to }
 }
 
 /** A link to copy, to paste on any canvas. When something else has the name too, it says which one. */

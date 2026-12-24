@@ -5,7 +5,7 @@ What people will notice in each version. The newest is first.
 ## Next
 
 - `[[Links]]` are rebuilt. A link never changes where it leads by itself, also when something new gets the same name.
-- Typing `[[` finds things on every canvas, and shows what each one is and where it is.
+- Typing `[[` lists what is on this canvas, then each of your other canvases with what is on it. What you are about to link to lights up.
 - Rest the pointer on a link to see what is there. A link to something that is not made yet is dashed and grey, and a click makes it, beside the note you are in.
 - Select an item to see dotted lines to what it is linked with. The Links panel lists what is not made yet.
 - The link map can show this canvas, this project or everything, and you can drag and zoom it.

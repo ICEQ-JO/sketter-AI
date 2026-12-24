@@ -381,15 +381,18 @@ test('the list to link to starts close by, and tells twins apart', () => {
   add('main', 'y', 'Cell')
   add('cells', 'w', 'Something')
   const list = (q: string) => picks(store.all(), store.links(), { project: 'demo', canvas: 'main' }, q)
-  assert.deepEqual(list('cell').map((p) => [p.to, p.label, p.canvas, p.area]), [['Cell', undefined, 'main', 'Biology'], ['other#Cell', 'Cell', 'other', undefined], ['cells', undefined, 'cells', undefined], ['Stem cell', undefined, 'other', undefined]])
+  const say = (q: string) => list(q).groups.map((g) => [g.canvas, g.whole?.to, ...g.picks.map((p) => [p.to, p.label, p.area])])
+  assert.deepEqual(say('cell'), [['main', undefined, ['Cell', undefined, 'Biology']], ['other', undefined, ['other#Cell', 'Cell', undefined], ['Stem cell', undefined, undefined]], ['cells', 'cells']])
+  // The closest name is ready to take, also when this canvas has a weaker match.
+  assert.deepEqual([list('cell').best, list('stem').best, list('cells').best, list('').best], ['Cell', 'Stem cell', 'cells', undefined])
   // Whatever it offers leads to what it said.
-  for (const q of ['', 'cell', 'some']) for (const p of list(q)) assert.equal(store.resolve('demo', 'main', p.to)?.id, p.id)
+  for (const q of ['', 'cell', 'some']) for (const p of list(q).groups.flatMap((g) => [...(g.whole ? [g.whole] : []), ...g.picks])) assert.deepEqual([store.resolve('demo', 'main', p.to)?.canvas, store.resolve('demo', 'main', p.to)?.id], [p.canvas, p.id])
   assert.equal(address(store.get('demo', 'other'), 'z', store.all(), store.links().go), '[[Stem cell]]')
   assert.equal(address(store.get('demo', 'other'), 'x', store.all(), store.links().go), '[[demo/other#Cell|Cell]]')
   const see = (name: string) => peek(store.resolve('demo', 'main', name), store.all(), store.links())
   assert.deepEqual([see('Biology')?.holds, see('other')?.count, see('nope')], [['Cell'], 2, null])
   add('main', 'long', 'Plants make food out of light, water and the air around them')
-  assert.deepEqual(list('plants').map((p) => p.label), ['Plants make food out of…'])
+  assert.deepEqual(list('plants').groups[0].picks.map((p) => p.label), ['Plants make food out of…'])
 })
 
 test('links read backwards come with their sentence, and plain mentions can be linked', async () => {
