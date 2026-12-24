@@ -23,6 +23,8 @@ One small server runs on your computer. The page and every agent talk to it, so 
 
 An agent's edit takes the same road. `src/agent.ts` turns its request into ops first. If the person changed something the agent has not seen, the agent's edit to it is refused and it is told why. That rule keeps an agent from undoing someone's work.
 
+In the chat, Claude Code also sends the words of a request while it is still writing them. `src/draft.ts` reads the unfinished part, and the page shows it as a sketch. A sketch is never saved, sits in the same sandbox as any frame, and its script tags do not run. It goes away when the real thing arrives.
+
 ## What is on disk
 
 | File | Holds |

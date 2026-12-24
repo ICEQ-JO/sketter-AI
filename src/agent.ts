@@ -161,7 +161,14 @@ const parsed = (text: string) => {
 }
 
 /** Text in, native shapes out. Names that already exist are updated or linked to, never duplicated or moved. */
-export async function diagram(b: Board, text: string, o: { title?: string; near?: string; clean?: boolean; line?: 'curve' | 'straight' | 'elbow' } = {}) {
+type Drawing = { title?: string; near?: string; clean?: boolean; line?: 'curve' | 'straight' | 'elbow' }
+export async function diagram(b: Board, text: string, o: Drawing = {}) {
+  const ops = drawing(b, text, o)
+  const rev = b.side.rev
+  return finish(b, b.apply(ops, 'agent'), rev)
+}
+
+export function drawing(b: Board, text: string, o: Drawing = {}): Op[] {
   const d = parsed(text)
   if (!d.nodes.length) throw new Oops('The diagram is empty.')
   const have = new Map(b.snap.doc.items.map((i) => [i.id, i]))
@@ -221,8 +228,16 @@ export async function diagram(b: Board, text: string, o: { title?: string; near?
     }
   }
   for (const l of d.links) ops.push({ op: 'arrow', arrow: { line: o.line ?? 'curve', ...(o.clean && { clean: true }), ...l } })
-  const rev = b.side.rev
-  return finish(b, b.apply(ops, 'agent'), rev)
+  return ops
+}
+
+/** Where an item that is still being written will stand. */
+export function frameOf(b: Board, i: WriteItem, before: Item[]): Item {
+  const old = i.id ? b.snap.doc.items.find((o) => o.id === i.id) : undefined
+  if (old) return old
+  const type = i.html !== undefined ? 'html' : i.big ? 'text' : 'note'
+  const size = i.size === undefined || (Array.isArray(i.size) && !(i.size[0] >= 40)) ? {} : sizeOf(i.size)
+  return b.guess({ id: i.id ?? idOf(i.title ?? type), type, title: i.title ?? '', ...size, ...(type !== 'html' && { text: i.text, auto: true, h: 180 }), ...(type === 'text' && headSize(i.text!)), ...(i.x !== undefined && i.y !== undefined && { x: i.x, y: i.y }) }, i.near, before, i.html)
 }
 
 export async function write(b: Board, items: WriteItem[], links: string[] | undefined, localFiles: boolean) {
@@ -283,7 +298,7 @@ export async function edit(b: Board, changes: Change[] = [], links?: string[], a
       ops.push({ op: 'design', css: css.replace(find, () => replace ?? '') })
     } else {
       if (find !== undefined) ops.push({ op: 'replace', id, find, replace: replace ?? '' })
-      if (Object.keys(props).length) ops.push({ op: 'set', id, props: { ...props, ...(props.h !== undefined && { auto: false }) } })
+      if (Object.keys(props).length) ops.push({ op: 'set', id, props: { ...props, ...(props.h !== undefined && b.snap.doc.items.find((i) => i.id === id)?.type !== 'note' && { auto: false }) } })
     }
   }
   if (arrange) ops.push({ op: 'arrange', ...arrange })
@@ -300,9 +315,12 @@ async function finish(b: Board, touched: string[], rev: number) {
   // An open browser reports real heights and script errors. Give it a moment.
   if (frames.length && b.listeners.size) await sleep(1300)
   const items = touched.map((id) => b.snap.doc.items.find((i) => i.id === id)).filter((i) => !!i)
+  const clash = b.clashes(touched)
+  const trouble = b.report(frames)
+  const state = join(trouble, clash.length ? `On top of each other: ${clash.slice(0, 6).join(', ')}${clash.length > 6 ? ` and ${clash.length - 6} more` : ''}` : frames.length && !trouble && b.listeners.size ? 'Checked in the browser: fits, no errors, nothing overlaps.' : '')
   // Shapes from a diagram: names are enough, positions would only cost tokens.
-  if (items.length > 6) return join(`ok: ${items.map((i) => i.id).join(', ')}`, b.report(frames), b.news())
-  return join(`ok: ${items.map((i) => `${i.id} @${i.x},${i.y} ${i.w}x${i.h}`).join(', ') || touched.join(', ')}`, b.report(frames), b.news())
+  if (items.length > 6) return join(`ok: ${items.map((i) => i.id).join(', ')}`, state, b.news())
+  return join(`ok: ${items.map((i) => `${i.id} @${i.x},${i.y} ${i.w}x${i.h}`).join(', ') || touched.join(', ')}`, state, b.news())
 }
 
 export async function see(b: Board, ids: string[] | undefined, base: string) {

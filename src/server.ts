@@ -74,6 +74,12 @@ const server = http.createServer(async (req, res) => {
       const began = JSON.stringify({ ...board.lives[c], got: arriving(board.snap.doc, board.lives, c) }).replace(/</g, '\\u003c')
       return res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${design}</style><style>@layer base{${FRAME_CSS}}</style><script>window.skBegan=${began}</script><script>${FRAME_JS}</script></head><body>${html}</body></html>`)
     }
+    if (root === 'draft') {
+      if (!store.names().some((t) => t.project === a)) return json({ error: 'not found' }, 404)
+      // A frame that is still being written. The same walls, and its script tags do not run yet.
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': FRAME_CSP, 'cache-control': 'no-store' })
+      return res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${store.design(a).replace(/<\/style/gi, '')}</style><style>@layer base{${FRAME_CSS}}</style><script>${FRAME_JS}</script></head><body><script>addEventListener('message', (e) => { if (e.source === parent && typeof e.data?.draft === 'string') document.body.innerHTML = e.data.draft }); parent.postMessage({ sk: 'draft' }, '*')</script></body></html>`)
+    }
     if (root === 'files') return file(path.join(store.assets(a), path.basename(b)), req, res, true)
     if (root !== 'api') {
       const f = path.join(DIST, path.normalize(url.pathname))

@@ -94,6 +94,20 @@ async function isPublic(url) {
   return !found.some((a) => inside.check(a.address, a.family === 6 ? 'ipv6' : 'ipv4'))
 }
 
+/** Waits until pictures are in and nothing moves any more: two views in a row are the same. At most as long as before. */
+async function calm(contents) {
+  const end = Date.now() + 1300
+  const busy = '[...document.images].some((i) => !i.complete) || document.fonts.status !== "loaded" || document.getAnimations().some((a) => a.playState !== "finished" && a.effect?.getComputedTiming().endTime !== Infinity)'
+  let last = null
+  while (Date.now() < end) {
+    await new Promise((r) => setTimeout(r, 150))
+    const now = (await contents.capturePage()).toBitmap()
+    const moving = await Promise.all(contents.mainFrame.framesInSubtree.map((f) => f.executeJavaScript(busy).catch(() => false)))
+    if (last?.equals(now) && !moving.some(Boolean)) return
+    last = now
+  }
+}
+
 /** Pictures for agents and for sleeping pages, made by the app itself, so nobody needs Chrome. */
 async function shoot({ url, w, h, max, outside: web, tall }) {
   if (web ? !(await isPublic(url)) : !url.startsWith(`${BASE}/`)) throw new Error('not a page to take a picture of')
@@ -114,7 +128,8 @@ async function shoot({ url, w, h, max, outside: web, tall }) {
     if (web) page.webContents.session.webRequest.onBeforeRequest((r, done) => isPublic(r.url).then((ok) => done({ cancel: !ok }), () => done({ cancel: true })))
     page.webContents.on('console-message', (e) => e.level === 'error' && /^Uncaught/.test(e.message) && errors.push(e.message.replace(/^Uncaught (\w*Error: )?/, '$1')))
     await Promise.race([page.loadURL(url), new Promise((_, no) => setTimeout(() => no(new Error('the page took too long')), 15_000))])
-    await new Promise((r) => setTimeout(r, 1300)) // let pictures and entrance animations finish
+    if (web) await new Promise((r) => setTimeout(r, 1300)) // let pictures and entrance animations finish
+    else await calm(page.webContents)
     if (tall) {
       const full = await page.webContents.executeJavaScript('document.documentElement.scrollHeight')
       page.setContentSize(Math.round(w), Math.max(Math.round(h), Math.min(4000, full)))

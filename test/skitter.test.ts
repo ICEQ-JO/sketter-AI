@@ -6,6 +6,7 @@ import test from 'node:test'
 import { diagram, edit, read, write } from '../src/agent.ts'
 import { areas } from '../src/areas.ts'
 import { deck } from '../src/deck.ts'
+import { draft, partial } from '../src/draft.ts'
 import { parseDiagram } from '../src/diagram.ts'
 import { inside, route } from '../src/geometry.ts'
 import type { Item } from '../src/types.ts'
@@ -379,4 +380,37 @@ test('without slides, what belongs together is presented together', async () => 
   assert.deepEqual(stops.map((s) => s.id), ['head', 'why-title', 'one', 'two'])
   assert.deepEqual(stops[0].more.map((s) => s.id), ['knobs', 'chart'])
   assert.deepEqual(stops[1].ids.toSorted(), ['a', 'b', 'c', 'why-title'])
+})
+
+test('what an agent is writing shows before it is finished, where it will stand', async () => {
+  const full = JSON.stringify({ canvas: 'demo/main', items: [{ id: 'dial', title: 'A "dial" \\ é', size: [400, 300], html: '<style>p{color:red}</style><p>One</p><p>Two</p><script>live(() => 1)</script>' }], arrows: ['a > b'] })
+  for (let n = 1; n <= full.length; n++) assert.notEqual(partial(full.slice(0, n)), undefined, full.slice(0, n))
+  assert.deepEqual(partial(full), JSON.parse(full))
+  assert.deepEqual(partial('{"a":[1,{"b":"x\\'), { a: [1, { b: 'x' }] })
+  const b = board()
+  await write(b, [{ id: 'a', html: '<p>one</p>', size: 'card' }], undefined, false)
+  const at = (s: string) => draft(b, 'write', full.slice(0, full.indexOf(s) + s.length))
+  assert.equal(at('color:re')!.html.dial, '') // styles first, nothing to look at yet
+  assert.match(at('<p>On')!.html.dial, /<p>On$/)
+  assert.doesNotMatch(at('live((')!.html.dial, /script/) // half a script never runs
+  const spot = at('<p>Two')!.items[0]
+  await write(b, JSON.parse(full).items, undefined, false)
+  const real = b.snap.doc.items.find((i) => i.id === 'dial')!
+  assert.deepEqual([spot.x, spot.y, spot.w, spot.h], [real.x, real.y, real.w, real.h])
+  const lines = JSON.stringify({ canvas: 'demo/main', title: 'Flow', text: 'x: Start (blue)\nx > y: go\ny > ' })
+  const d = draft(b, 'diagram', lines.slice(0, -3))!
+  assert.deepEqual(d.items.map((i) => i.id), ['flow-title', 'x', 'y'])
+  assert.equal(d.arrows.length, 1)
+  assert.equal(b.snap.doc.items.length, 2) // nothing was saved
+  assert.equal(draft(b, 'edit', '{"canvas":"demo/main"}'), null)
+})
+
+test('a note an agent resizes keeps fitting its text', async () => {
+  const b = board()
+  await write(b, [{ id: 'idea', text: 'One idea' }, { id: 'pic', html: '<p>one</p>', size: 'card' }], undefined, false)
+  await edit(b, [{ id: 'idea', w: 760, h: 180 }, { id: 'pic', w: 700, h: 400 }])
+  const of = (id: string) => b.snap.doc.items.find((i) => i.id === id)!
+  assert.equal(of('idea').w, 760)
+  assert.equal(of('idea').auto, true)
+  assert.equal(of('pic').auto, false)
 })

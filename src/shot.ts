@@ -48,8 +48,21 @@ async function openPage<T>(use: (page: Page) => Promise<T>) {
 }
 const settle = async (page: Page, url: string) => {
   await page.goto(url, { waitUntil: 'load', timeout: 15_000 })
-  await page.waitForNetworkIdle({ idleTime: 400, timeout: 5000 }).catch(() => {})
-  await new Promise((r) => setTimeout(r, 900)) // let entrance animations finish
+  await page.waitForNetworkIdle({ idleTime: 200, timeout: 5000 }).catch(() => {})
+}
+const nap = (ms: number) => new Promise((r) => setTimeout(r, ms))
+// Entrances that have not ended, also ones that wait to begin. Endless ones do not count.
+const MOVING = 'document.getAnimations().some((a) => a.playState !== "finished" && a.effect?.getComputedTiming().endTime !== Infinity)'
+/** A picture once nothing moves any more: two in a row are the same. Something that never rests gets a second. */
+async function calm(page: Page, take: () => Promise<string>) {
+  const end = Date.now() + 1000
+  for (let last = ''; ; ) {
+    const now = await take()
+    const busy = (await Promise.all(page.frames().map((f) => f.evaluate(MOVING).catch(() => false)))).some(Boolean)
+    if ((now === last && !busy) || Date.now() > end) return now
+    last = now
+    await nap(120)
+  }
 }
 
 /** A small JPEG of a page, plus any script errors, so the agent can check its own work. */
@@ -61,7 +74,7 @@ export async function shoot(url: string, w: number, h: number, max = 1000) {
     await page.setViewport({ width: Math.round(w), height: Math.min(4000, Math.round(h)), deviceScaleFactor: Math.min(1, max / Math.max(w, Math.min(h, 4000))) })
     await settle(page, url)
     const over = await page.evaluate('document.body.scrollHeight - innerHeight') as number
-    return { data: await page.screenshot({ type: 'jpeg', quality: 72, encoding: 'base64' }), errors, over }
+    return { data: await calm(page, () => page.screenshot({ type: 'jpeg', quality: 72, encoding: 'base64' })), errors, over }
   })
 }
 
@@ -81,6 +94,7 @@ export async function picture(url: string, w: number, h: number, tall: boolean) 
     const scale = Math.min(1, 1000 / w)
     await page.setViewport({ width: Math.round(w), height: Math.round(h), deviceScaleFactor: scale })
     await settle(page, url)
+    await nap(900)
     if (tall) {
       const full = await page.evaluate('document.documentElement.scrollHeight') as number
       await page.setViewport({ width: Math.round(w), height: Math.max(Math.round(h), Math.min(4000, full)), deviceScaleFactor: scale })

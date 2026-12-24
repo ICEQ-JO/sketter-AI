@@ -466,6 +466,19 @@ dialog::backdrop { color: light-dark(#1a202466, #000b); background: var(--half) 
 .hint svg { width: 40px; margin: 0 4px 0 0; rotate: -90deg; }
 .hint span { align-self: flex-end; }
 
+/* ---------- while an agent draws ---------- */
+.sketches { display: contents; }
+.sketches .item { pointer-events: none; }
+.sketch { z-index: 1; }
+.sketch::after { content: ''; position: absolute; inset: 0; outline: calc(2px * var(--ik)) dashed var(--hot); outline-offset: calc(3px * var(--ik)); }
+.sketch .tag { color: var(--hot-text); }
+.sketch.blank .body { color: var(--hot); background: var(--dot) 0 0 / 8px 8px, var(--panel); }
+/* Its script comes last and draws the rest, so show that something is still going on. */
+.sketch.code::before { content: ''; position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; height: 8px; color: var(--hot); background: var(--half) 0 0 / 4px 4px; animation: code 0.9s steps(12) infinite alternate; }
+@keyframes code { from { clip-path: inset(0 70% 0 0); } to { clip-path: inset(0 0 0 70%); } }
+@media (prefers-reduced-motion: reduce) { .sketch.code::before { animation: none; } }
+.sketch.blank iframe { opacity: 0; }
+
 /* ---------- minimap ---------- */
 .minimap { position: absolute; right: 12px; bottom: 66px; width: 172px; height: 112px; overflow: hidden; background: var(--panel); border-radius: var(--r); box-shadow: var(--float); z-index: 4; cursor: pointer; touch-action: none; transition: opacity 0.2s, visibility 0.2s; }
 .minimap.away { opacity: 0; visibility: hidden; }

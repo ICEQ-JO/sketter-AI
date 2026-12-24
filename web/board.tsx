@@ -8,7 +8,7 @@ import { goSpot } from './docs.tsx'
 import { setNames } from './suggest.tsx'
 import { arriving, carried } from '../src/live.ts'
 import { useLive } from './live.ts'
-import type { Arrow, End, Item, Op, Push, ShapeKind, Side, State } from '../src/types.ts'
+import type { Arrow, Draft as Drawing, End, Item, Op, Push, ShapeKind, Side, State } from '../src/types.ts'
 import type { Info } from './App.tsx'
 import { brainNow } from './brain.tsx'
 import { ops as sendOps, post, upload, type Where } from './api.ts'
@@ -19,7 +19,7 @@ import { Dunes } from './dither.tsx'
 import { NewName } from './home.tsx'
 import { isArea, MarkCard, markNo, Marks, type Draft } from './marks.tsx'
 import { Minimap } from './minimap.tsx'
-import { DRAWN, ItemView, plays, sleeps } from './items.tsx'
+import { DRAWN, ItemView, plays, Sketch, sleeps } from './items.tsx'
 import { Update } from './update.tsx'
 import { CodePanel, NotesPanel, Help, InsertMenu, lookOf, LookPanel, Menu, Palette, SHAPE_ICONS, StyleBar, type Action, type Look } from './panels.tsx'
 import { Presenting, walk, type At } from './present.tsx'
@@ -90,6 +90,9 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const [hover, setHover] = useState<string | null>(null)
   const [flash, setFlash] = useState<string[]>([])
   const [born, setBorn] = useState<string[]>([])
+  const [drafts, setDrafts] = useState<Record<string, Drawing>>({}) // what each agent is writing right now
+  const drafted = useRef<Record<string, Drawing>>({})
+  const made = useRef(new Set<string>()) // everything agents touched since the last one finished
   const [follow, setFollow] = useState(true)
   const [pop, setPop] = useState<Pop>(null)
   const [menu, setMenu] = useState<{ at: P; actions: Action[] } | null>(null)
@@ -169,6 +172,32 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     es.onmessage = (m) => {
       const p: Push = JSON.parse(m.data)
       if ('lives' in p) return wires.current.adopt(p.lives, p.from)
+      if ('draft' in p) {
+        const { chat, items } = p.draft
+        const old = drafted.current[chat]
+        const known = new Set(old?.items.map((i) => i.id))
+        // The one before stays until the real frame behind it has loaded.
+        const kept = old?.items.filter((i) => i.type === 'html' && find(i.id) && !items.some((o) => o.id === i.id)) ?? []
+        drafted.current = { ...drafted.current, [chat]: { ...p.draft, items: [...kept, ...items], html: { ...old?.html, ...p.draft.html } } }
+        setDrafts(drafted.current)
+        // Look at it from the first moment, unless the person is busy elsewhere.
+        const r = bounds(items)
+        const v = cam.view()
+        const seen = r && r.x >= v.x && r.y >= v.y && r.x + r.w <= v.x + v.w && r.y + r.h <= v.y + v.h
+        const l = live.current
+        if (r && l.follow && !l.inside && l.step === null && (!seen || items.some((i) => i.type === 'html' && !known.has(i.id))) && Date.now() - touched.current > 2500) requestAnimationFrame(() => cam.fly(r, 56, 1.25))
+        return
+      }
+      if ('chat' in p) {
+        // Done: step back and show all of it, unless the person has gone to look at something.
+        const was = live.current.state?.chats.find((c) => c.id === p.chat.id)?.busy
+        if (was && !p.chat.busy && made.current.size) {
+          const ids = [...made.current]
+          made.current.clear()
+          const l = live.current
+          if (l.follow && !l.inside && l.step === null && Date.now() - touched.current > 2500) setTimeout(() => fit(ids), 800)
+        }
+      }
       if ('chat' in p) return setState((s) => s && { ...s, chats: s.chats.some((c) => c.id === p.chat.id) ? s.chats.map((c) => (c.id === p.chat.id ? p.chat : c)) : [p.chat, ...s.chats] })
       const { state: old, follow, inside, step } = live.current
       const d = p.state.doc
@@ -180,10 +209,20 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       setMoveArrow({})
       setSel((s) => (s.every((id) => all.has(id)) ? s : s.filter((id) => all.has(id))))
       if (p.by !== 'agent') return
+      for (const id of p.touched) made.current.add(id)
       const had = new Set([...(old?.doc.items ?? []), ...(old?.doc.arrows ?? [])].map((i) => i.id))
       const finished = (old?.doc.items ?? []).filter((i) => i.type === 'mark' && !all.has(i.id))
       if (finished.length) setTicked(finished), setTimeout(() => setTicked([]), 1500)
-      setBorn(p.touched.filter((id) => !had.has(id)))
+      const shown = new Set(Object.values(drafted.current).flatMap((d) => d.items.filter((i) => i.type !== 'html').map((i) => i.id)))
+      setBorn(p.touched.filter((id) => !had.has(id) && !shown.has(id)))
+      // The real thing takes over. A frame needs a moment to load behind its sketch.
+      const done = new Set(p.touched)
+      const drop = (frames: boolean) => {
+        drafted.current = Object.fromEntries(Object.entries(drafted.current).map(([k, d]) => [k, { ...d, arrows: [], items: d.items.filter((i) => !done.has(i.id) || (!frames && i.type === 'html')) }]))
+        setDrafts(drafted.current)
+      }
+      drop(false)
+      setTimeout(() => drop(true), 700)
       setFlash(p.touched.filter((id) => had.has(id)))
       const seen = p.touched.filter((id) => d.items.some((i) => i.id === id && i.type !== 'mark'))
       // Go to new things. Small edits only move the view when they are out of sight.
@@ -1351,7 +1390,8 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const chosen = all.filter((i) => sel.includes(i.id)).map((i) => ({ ...i, ...move[i.id] }))
   const lines = (doc?.arrows ?? []).filter((a) => sel.includes(a.id))
   const items = all.map((i) => (move[i.id] ? { ...i, ...move[i.id] } : i))
-  const byId = new Map(items.map((i) => [i.id, i]))
+  const sketches = Object.values(drafts)
+  const byId = new Map([...sketches.flatMap((d) => d.items), ...items].map((i) => [i.id, i]))
   const get = (id: string) => byId.get(id)
   const around = bounds(chosen)
   const arrowMid = !around && lines.length === 1 ? route(lines[0], get)?.mid : undefined
@@ -1433,6 +1473,13 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
           {items.filter((i) => i.type === 'section').map(view)}
           <svg className="lines">{doc.arrows.filter((a) => typeof a.from === 'string' && typeof a.to === 'string').map(drawArrow)}</svg>
           {items.filter((i) => i.type !== 'section').map(view)}
+          {!SHOT && step === null && sketches.map((d) => (
+            <div key={d.chat} className="sketches">
+              {d.items.filter((i) => i.type === 'section').map(view)}
+              <svg className="lines">{d.arrows.map((a) => { const r = route(a, get); return r && <ArrowView key={a.id} a={a} r={r} on={false} flash={false} editing={false} onLabel={() => {}} /> })}</svg>
+              {d.items.filter((i) => i.type !== 'section').map((i) => (i.type === 'html' ? <Sketch key={i.id} item={i} html={d.html[i.id] ?? ''} code={!!d.code?.includes(i.id)} project={where.project} /> : !items.some((o) => o.id === i.id) && view(i)))}
+            </div>
+          ))}
           <svg className="lines">
             {doc.arrows.filter((a) => typeof a.from !== 'string' || typeof a.to !== 'string').map(drawArrow)}
             {wired && <ArrowView a={{ ...only(brush('arrow'), 'arrow'), ...(wire!.id && doc.arrows.find((a) => a.id === wire!.id)), ...wire!, id: 'draft' }} r={wired} />}
@@ -1460,7 +1507,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
           </div>
         </div>
 
-        {!all.length && !SHOT && step === null && !box && !wire && !stroke && tool === 'select' && <Welcome />}
+        {!all.length && !sketches.some((d) => d.items.length) && !SHOT && step === null && !box && !wire && !stroke && tool === 'select' && <Welcome />}
 
         {!quiet && (
           <>
@@ -1498,7 +1545,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
             </div>
             <Navigator parts={parts} items={all} here={here} trail={trail.current.list} at={trail.current.at} canBack={trail.current.at > 0 || cameFrom()} canForward={trail.current.at < trail.current.list.length - 1} onBack={() => jump(-1)} onForward={() => jump(1)} onStop={(n) => jump(n - trail.current.at)}
               saved={saved} onView={(v) => cam.to(v)} onSave={saveView} open={seeking} setOpen={setSeeking} hunt={hunt} setHunt={setHunt} onGo={visit} onAll={() => fit()} mapOn={mapOn} setMap={setMapOn} elsewhere={elsewhere} cam={cam} keyName={keys} />
-            {lost && <button className="ui lost" onClick={() => (setLost(false), trail.current.at > 0 ? jump(-1) : fit())}><ArrowLeft />Nothing here. Back to your work</button>}
+            {lost && !sketches.length && <button className="ui lost" onClick={() => (setLost(false), trail.current.at > 0 ? jump(-1) : fit())}><ArrowLeft />Nothing here. Back to your work</button>}
             {mapOn && <MapPanel list={parts} items={all} saved={saved} at={{ area: here.area ?? undefined, section: here.section }} onGo={visit} onView={(v) => cam.to(v)} onSave={saveView} onForget={(n) => keep(saved.filter((_, i) => i !== n))} onClose={() => setMapOn(false)} />}
             {(pop === 'rename' || pop === 'canvas') && (
               <div className="ui popover name-pop">
@@ -1547,7 +1594,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       </div>
       <input ref={fileInput} type="file" multiple hidden onChange={(e) => (addFiles([...e.target.files!]), (e.target.value = ''))} />
       {!quiet && (
-        <ChatPanel where={where} chats={state.chats} ready={info.chat} docked={chatOn} setDocked={(v) => (setChatOn(v), localStorage.setItem('skitter-dock', v ? '1' : '0'))} width={dockW} setWidth={(w) => (setDockW(Math.round(w)), localStorage.setItem('skitter-dock-w', String(Math.round(w))))} goName={goName} onConnect={() => setDialog('connect')} marks={marks.map((m) => m.id)} blank={!all.length} about={chosen.map((i) => ({ id: i.id, title: i.title || i.text?.slice(0, 30) || i.id }))} pick={pick} open={chat} setOpen={setChat}
+        <ChatPanel where={where} chats={state.chats} ready={info.chat} docked={chatOn} setDocked={(v) => (setChatOn(v), localStorage.setItem('skitter-dock', v ? '1' : '0'))} width={dockW} setWidth={(w) => (setDockW(Math.round(w)), localStorage.setItem('skitter-dock-w', String(Math.round(w))))} goName={goName} onConnect={() => setDialog('connect')} marks={marks.map((m) => m.id)} blank={!all.length && !sketches.some((d) => d.items.length)} about={chosen.map((i) => ({ id: i.id, title: i.title || i.text?.slice(0, 30) || i.id }))} pick={pick} open={chat} setOpen={setChat}
           onDrop={(id) => (leave(), setSel(id ? sel.filter((s) => s !== id) : []))} onClearPick={() => setPick(null)} onGo={(id) => { const a = parts.find((x) => x.id === id) ?? find(id); if (a) visit(a) }} />
       )}
       {menu && <Menu {...menu} onClose={() => setMenu(null)} />}

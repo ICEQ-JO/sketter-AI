@@ -10,7 +10,7 @@ import { arrange } from './diagram.ts'
 import { inside, route } from './geometry.ts'
 import { clean, empty, tellValues, type Lives } from './live.ts'
 import { loose } from './types.ts'
-import type { Arrow, ArrowStyle, By, Chat, Doc, End, Entry, Item, Op, Push, State, Tree } from './types.ts'
+import type { Arrow, ArrowStyle, By, Chat, Doc, Draft, End, Entry, Item, Op, Push, State, Tree } from './types.ts'
 
 /** A problem worth telling the user or agent about. */
 export class Oops extends Error {}
@@ -398,6 +398,17 @@ export class Board {
     return [...new Set(log.map((l) => l.id))]
   }
 
+  /** The place and size a new item would get, without making it. */
+  guess(item: Partial<Item> & Pick<Item, 'id' | 'type'>, near: string | undefined, before: Item[], html = ''): Item {
+    const full = { title: '', x: 0, y: 0, ...DEFAULT[item.type], ...item } as Item
+    const doc = { ...this.snap.doc, items: [...this.snap.doc.items, ...before] }
+    return item.x === undefined ? { ...full, ...this.spot(doc, full, doc.items.some((o) => o.id === near) ? near : undefined, before, LIVE.test(html) ? WIRED : GAP) } : full
+  }
+  /** Shown while it is being written. Nothing is saved. */
+  pushDraft(draft: Draft) {
+    for (const l of this.listeners) l({ draft })
+  }
+
   /** Open space for a block of things, beside something or under everything. */
   place(size: { w: number; h: number }, near?: string) {
     return this.spot(this.snap.doc, { ...size, type: 'section' } as Item, near, [])
@@ -606,6 +617,11 @@ export class Board {
     ].join('\n')
   }
 
+  /** Things that lie on top of each other, which nobody wants and a picture costs far more to show. */
+  clashes(ids: string[]) {
+    const items = this.snap.doc.items.filter((i) => i.type !== 'section' && !loose(i))
+    return items.flatMap((a, n) => items.slice(n + 1).filter((b) => (ids.includes(a.id) || ids.includes(b.id)) && hits(a, b, -6)).map((b) => `${a.id} and ${b.id}`))
+  }
   report(ids?: string[]) {
     const p = [...this.problems].filter(([id]) => (!ids || ids.includes(id)) && this.snap.html[id] !== undefined)
     return p.length ? `Problems seen in the browser:\n${p.map(([id, t]) => `  ${id}: ${t}`).join('\n')}` : ''

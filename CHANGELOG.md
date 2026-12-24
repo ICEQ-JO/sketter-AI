@@ -9,6 +9,9 @@ What people will notice in each version. The newest is first.
 - Presenting shows your slides, also when there are diagrams beside them. Press down to look closer at what stands next to a slide, and G for a list. Sliders work while you present, and frames that share values are shown together.
 - The map, the number keys and the names from far away know your slides.
 - Fixed: diagrams lost their words when presented from far out, and a slide that was too full was cut off without the agent being told.
+- You see what Claude is drawing while it writes it, not only when a piece is finished. When it is done, the view steps back to show all of it.
+- Looking at its own work takes an agent about a third of the time, and replies say if something overlaps or does not fit.
+- A note that is made wider or higher keeps fitting its text.
 - A new logo.
 
 ## 0.5.0, 24 December 2026

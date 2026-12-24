@@ -25,6 +25,24 @@ function Frame({ item, where, v }: { item: Item; where: Where; v: string }) {
   ))
 }
 
+/** A frame while an agent writes it. The page inside swaps in what there is so far. */
+export function Sketch({ item, html, code, project }: { item: Item; html: string; code: boolean; project: string }) {
+  const ref = useRef<HTMLIFrameElement>(null)
+  const [on, setOn] = useState(false)
+  useEffect(() => {
+    const hear = (e: MessageEvent) => e.source === ref.current?.contentWindow && e.data?.sk === 'draft' && setOn(true)
+    addEventListener('message', hear)
+    return () => removeEventListener('message', hear)
+  }, [])
+  useEffect(() => void (on && ref.current?.contentWindow?.postMessage({ draft: html }, '*')), [on, html])
+  return (
+    <div className={`item is-html sketch ${html ? '' : 'blank'} ${code ? 'code' : ''}`} style={{ left: item.x, top: item.y, width: item.w, height: item.h }}>
+      <div className="tag">{item.title || item.id}{code && ', making it work'}</div>
+      <div className="body"><iframe ref={ref} src={`/draft/${project}`} title={item.title || 'Being drawn'} sandbox="allow-scripts" tabIndex={-1} /></div>
+    </div>
+  )
+}
+
 function Docx({ url, title }: { url: string; title: string }) {
   const ref = useRef<HTMLIFrameElement>(null)
   useEffect(() => {
