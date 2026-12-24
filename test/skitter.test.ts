@@ -6,11 +6,11 @@ import test from 'node:test'
 import { outside } from '../web/cull.ts'
 import { diagram, edit, read, write, linkOp } from '../src/agent.ts'
 import { areas } from '../src/areas.ts'
-import { deck } from '../src/deck.ts'
+import { deck, walk, type Stop } from '../src/deck.ts'
 import { draft, partial } from '../src/draft.ts'
 import { parseDiagram } from '../src/diagram.ts'
 import { inside, route } from '../src/geometry.ts'
-import type { Item } from '../src/types.ts'
+import type { Item, Op } from '../src/types.ts'
 import { article, fetchPublic, recognise } from '../src/links.ts'
 import { arriving, carried, clean, fill, targets, tellValues } from '../src/live.ts'
 import { agentOf, arrowName, Oops, replaceText, Store } from '../src/store.ts'
@@ -478,6 +478,70 @@ test('without slides, what belongs together is presented together', async () => 
   assert.deepEqual(stops.map((s) => s.id), ['head', 'why-title', 'one', 'two'])
   assert.deepEqual(stops[0].more.map((s) => s.id), ['knobs', 'chart'])
   assert.deepEqual(stops[1].ids.toSorted(), ['a', 'b', 'c', 'why-title'])
+})
+
+test('a talk goes topic by topic, and says which topic it is in', () => {
+  const b = board()
+  const topic = (name: string, x: number): Op[] => [
+    { op: 'add', item: { type: 'text', id: name, text: name, size: 52, x, y: 0, w: 300, h: 68 } },
+    ...[140, 580].flatMap((y, n): Op[] => [
+      { op: 'add', item: { type: 'section', id: `${name}-${n}`, title: `Part ${n}`, x, y, w: 700, h: 360 } },
+      { op: 'add', item: { type: 'shape', shape: 'rect', text: 'Hi', x: x + 40, y: y + 60, w: 280, h: 120 } },
+    ]),
+  ]
+  b.apply([...topic('tea', 1100), ...topic('coffee', 0)], 'user')
+  const stops = () => deck(b.snap.doc.items, b.snap.doc.arrows)
+  assert.deepEqual(stops().map((s) => [s.id, s.topic]), [['coffee', ''], ['coffee-1', 'coffee'], ['tea', ''], ['tea-1', 'tea']])
+  // People change the order. Something new goes behind what it follows on the canvas.
+  b.apply(['tea', 'tea-1', 'coffee', 'coffee-1'].map((id, n) => ({ op: 'set', id, props: { turn: n + 1 } })), 'user')
+  b.apply([{ op: 'add', item: { type: 'section', id: 'new', title: 'New', x: 0, y: 1020, w: 700, h: 360 } }, { op: 'set', id: 'tea-1', props: { skip: true } }], 'user')
+  assert.deepEqual(stops().map((s) => s.id), ['tea', 'tea-1', 'coffee', 'coffee-1', 'new'])
+  assert.deepEqual(stops().filter((s) => s.out).map((s) => s.id), ['tea-1'])
+})
+
+test('with slides, everything else is listed as left out and can be put in', async () => {
+  const b = board()
+  await write(b, [0, 900].map((y, n) => ({ id: `s${n}`, html: '<h1>Hi</h1>', size: 'slide', x: 0, y })), undefined, false)
+  b.apply([{ op: 'add', item: { type: 'note', id: 'far', text: 'Far away', x: 0, y: 5000 } }], 'user')
+  const stops = () => deck(b.snap.doc.items, b.snap.doc.arrows).map((s) => [s.id, !!s.out])
+  assert.deepEqual(stops(), [['s0', false], ['s1', false], ['far', true]])
+  b.apply([{ op: 'set', id: 'far', props: { skip: false } }], 'user')
+  assert.deepEqual(stops().at(-1), ['far', false])
+})
+
+test('what is too small to read gets closer looks on the way, and none are left out', async () => {
+  const b = board()
+  await diagram(b, `direction right\n${Array.from({ length: 14 }, (_, i) => `n${i}: Step number ${i}`).join('\n')}\n${Array.from({ length: 13 }, (_, i) => `n${i} > n${i + 1}`).join('\n')}`, {})
+  const at = (w: number, h: number) => deck(b.snap.doc.items, b.snap.doc.arrows, { w, h })
+  const [s] = at(1600, 900)
+  assert.ok(s.steps && s.more.length > 1)
+  for (const i of b.snap.doc.items) assert.ok(s.more.some((m) => inside(m.r, i)), i.id)
+  for (const m of s.more) assert.ok((22 * (1600 - 112)) / m.r.w >= 15)
+  assert.ok(at(390, 844)[0].more.length > s.more.length) // a phone needs more of them
+  await diagram(b, 'a > b', { title: 'Short' })
+  assert.equal(at(1600, 900).find((x) => x.id === 'short-title')!.steps, undefined)
+})
+
+test('one key goes through the whole talk and back the same way', () => {
+  const stop = (id: string, more: number, steps?: boolean) => ({ id, steps, more: Array(more).fill({ id }) }) as unknown as Stop
+  const talk = [stop('a', 2, true), stop('b', 1), stop('c', 0)]
+  const go = (key: string, n: number, m: number) => {
+    const path: string[] = []
+    for (let to = walk(talk, { id: '', n, m }, key); Array.isArray(to); to = walk(talk, { id: '', n: to[0], m: to[1] }, key)) path.push(to.join())
+    return path.join(' ')
+  }
+  assert.equal(go('PageDown', 0, -1), '0,0 0,1 1,-1 2,-1') // what stands beside b is only for those who look down
+  assert.equal(go('ArrowLeft', 2, -1), '1,-1 0,1 0,0 0,-1')
+  assert.equal(go('ArrowDown', 0, -1), '0,0 0,1 1,-1 1,0 2,-1')
+  assert.equal(walk(talk, { id: 'c', n: 2, m: -1 }, 'ArrowRight'), 'end')
+})
+
+test('old slides keep their size, whatever is measured', () => {
+  const b = board()
+  const frame = (id: string, y: number, h: number): Op => ({ op: 'add', item: { type: 'html', id, x: 0, y, w: 1280, h, auto: true }, html: '<h1>Hi</h1>' })
+  b.apply([frame('one', 0, 720), frame('two', 800, 720), frame('page', 1600, 768)], 'user')
+  b.measureAll(['one', 'two', 'page'].map((id) => ({ id, h: 900 })))
+  assert.deepEqual(b.snap.doc.items.map((i) => [i.y, i.h]), [[0, 720], [800, 720], [1600, 900]])
 })
 
 test('what an agent is writing shows before it is finished, where it will stand', async () => {

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Waypoints, ArrowUpRight, ArrowLeft, ArrowRight, ChevronDown, Circle, Code, Copy, Diamond, Ellipsis, Eraser, Eye, Frame, Group, Hand, House, Keyboard, LayoutGrid, MapPin, MessageSquare, Minus, MousePointer2, Palette as PaletteIcon, Pencil, Play, Plus, Redo2, Slash, Shapes, SquareRoundCorner, StickyNote, Trash2, Type, Undo2, Ungroup, X, BookOpen, RotateCw, ExternalLink } from 'lucide-react'
+import { flushSync } from 'react-dom'
 import { areas, nameOf, spotOf } from '../src/areas.ts'
-import { deck as stopsOf } from '../src/deck.ts'
+import { deck as stopsOf, walk, type At, type Stop as Shown } from '../src/deck.ts'
 import { inside as holds, route, SIDES, sidePoint, type P } from '../src/geometry.ts'
 import { findItem, linkName, linksIn, resolve, type Ref } from '../src/wiki.ts'
 import { goSpot } from './docs.tsx'
@@ -12,7 +13,7 @@ import type { Arrow, Draft as Drawing, End, Item, Op, Push, ShapeKind, Side, Sta
 import type { Info } from './App.tsx'
 import { brainNow } from './brain.tsx'
 import { measure, ops as sendOps, post, upload, type Where } from './api.ts'
-import { bounds, Camera, type Rect } from './camera.ts'
+import { crossfade, bounds, Camera, type Rect } from './camera.ts'
 import { ChatPanel } from './chat.tsx'
 import { Cull } from './cull.ts'
 import { Connect } from './connect.tsx'
@@ -24,7 +25,7 @@ import { Minimap } from './minimap.tsx'
 import { DRAWN, ItemView, plays, Sketch, sleeps, APP, isPage, opens, webview } from './items.tsx'
 import { Update } from './update.tsx'
 import { CodePanel, NotesPanel, Help, InsertMenu, lookOf, LookPanel, Menu, Palette, SHAPE_ICONS, StyleBar, type Action, type Look } from './panels.tsx'
-import { Presenting, walk, type At } from './present.tsx'
+import { headed, Presenting, TalkPanel, type Veil } from './present.tsx'
 import { MapPanel, placeAt, Signs, type Saved } from './places.tsx'
 import { ArrowLabel, ArrowView, inkPath } from './shapes.tsx'
 import { Edges, Navigator, step as stepHunt, type Hunt, type Stop } from './nav.tsx'
@@ -36,7 +37,7 @@ type Pick = { id: string; el: string; text: string }
 type Wire = { from: End; to: End; id?: string; fromSide?: Side; toSide?: Side; line?: Arrow['line']; end?: Arrow['end'] }
 type Drag = { move?: (p: P, e: PointerEvent) => void; up?: (p: P, e: PointerEvent, moved: boolean) => void }
 type Clip = { where: Where; items: Item[]; arrows: Arrow[]; html: Record<string, string>; text: string }
-type Pop = 'insert' | 'notes' | 'shapes' | 'look' | 'rename' | 'canvas' | { code: string } | null
+type Pop = 'insert' | 'talk' | 'notes' | 'shapes' | 'look' | 'rename' | 'canvas' | { code: string } | null
 
 /** Which style settings each kind of thing understands. */
 const KNOWS: Record<string, (keyof Look)[]> = {
@@ -120,6 +121,10 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const step = at?.n ?? null
   const [stops, setStops] = useState(false) // the list of slides
   const stir = useRef(() => {})
+  const [veil, setVeil] = useState<Veil>(null) // a dark screen, or the end of the talk
+  const [typed, setTyped] = useState('') // the number of a slide, before Enter
+  const [screen, setScreen] = useState({ w: innerWidth, h: innerHeight })
+  const [grounds, setGrounds] = useState<Record<string, string>>({}) // the color behind each frame's own page
   const [busy, setBusy] = useState('')
   const [, redraw] = useState(0)
   const [draft, setDraft] = useState<Draft | null>(null) // the mark being written
@@ -286,6 +291,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
         s.fit = d.wide > 6 ? `content is ${d.wide}px wider than the frame` : d.over > 6 && (!item.auto || Math.abs(d.h - item.h) <= 3) ? `content is ${d.over}px taller than the ${item.w}x${item.h} frame, so the bottom is cut off` : undefined
         seen.current.set(id, s)
         report(id)
+        if (/^(rgba?|oklch|oklab|color|lab|lch)\([\w\d., /%-]+\)$/.test(d.bg)) setGrounds((g) => (g[id] === d.bg ? g : { ...g, [id]: d.bg }))
       } else if (d.sk === 'error') {
         seen.current.set(id, { ...seen.current.get(id), error: `script error: ${d.message}` })
         report(id)
@@ -295,8 +301,8 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       else if (d.sk === 'pick') setPick(d.el ? { id, el: d.el, text: d.text ?? '' } : null)
       else if (d.sk === 'link' && typeof d.to === 'string') void links.current(d.to.slice(0, 200))
       else if (d.sk === 'open' && /^https?:/.test(d.url)) say(`Open ${new URL(d.url).hostname}?`, { name: 'Open', run: () => openWeb(d.url) })
-      else if (d.sk === 'escape') live.current.step !== null ? go(null) : leave()
-      else if (d.sk === 'key') stepRef.current(String(d.key))
+      else if (d.sk === 'escape') live.current.step !== null ? talk.current.escape() : leave()
+      else if (d.sk === 'key') talk.current.stepKey(String(d.key))
       else if (d.sk === 'stir') stir.current()
     }
     addEventListener('message', on)
@@ -1169,68 +1175,107 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
 
   // ---------- presenting ----------
 
-  const deck = useMemo(() => stopsOf(all, doc?.arrows ?? []), [all, doc?.arrows])
+  const whole = useMemo(() => stopsOf(all, doc?.arrows ?? [], screen), [all, doc?.arrows, screen])
+  const deck = useMemo(() => whole.filter((s) => !s.out), [whole])
   const stopAt = (a: At | null) => (a ? (a.m < 0 ? deck[a.n] : (deck[a.n]?.more[a.m] ?? deck[a.n])) : undefined)
-  const go = (n: number | null, m = -1) => {
-    setInside(null)
-    if (n === null) {
-      const last = stopAt(live.current.at)
-      if (document.fullscreenElement) document.exitFullscreen()
-      setAt(null)
-      setStops(false)
-      // Back to work where you stopped, not at the far overview.
-      return requestAnimationFrame(() => (last ? cam.fly(last.r, 72, 1.25) : fit()))
-    }
+  // Where the talk is heading. Keys can come faster than the page draws.
+  const goal = useRef<At | null>(null)
+  const land = (s: Shown, now: boolean) => {
+    cam.measure()
+    cam.inset = { l: 0, t: headed(s) ? 64 : 0, r: 0, b: 0 }
+    cam.fly(s.r, Math.min(s.pad, innerWidth * 0.05), s.max, now)
+  }
+  const go = (n: number, m = -1) => {
     if (!deck.length) return
     n = Math.max(0, Math.min(deck.length - 1, n))
     const next = { id: deck[n].id, n, m }
-    setAt(next)
-    setSel([])
+    const near = goal.current?.n === n
+    goal.current = next
     const s = stopAt(next)!
-    requestAnimationFrame(() => cam.fly(s.r, s.pad, s.pad ? 2.5 : 8))
+    const show = () => (setInside(null), setSel([]), setVeil(null), setAt(next))
+    // Closer looks travel, so people see where they are. Another stop takes over from this one at once, with no empty canvas in between.
+    if (near) return show(), void requestAnimationFrame(() => goal.current === next && land(s, false))
+    crossfade(() => {
+      if (goal.current !== next) return
+      flushSync(show)
+      land(s, true)
+    })
   }
-  const typed = useRef('')
+  const quit = async () => {
+    const last = stopAt(live.current.at)
+    goal.current = null
+    setInside(null)
+    setAt(null)
+    setStops(false)
+    setVeil(null)
+    if (document.fullscreenElement) await document.exitFullscreen().catch(() => {})
+    // Back to work where you stopped, not at the far overview.
+    requestAnimationFrame(() => (cam.measure(), last ? cam.fly(last.r, 72, 1.25) : fit()))
+  }
   const stepKey = (key: string) => {
-    const a = live.current.at
+    const a = goal.current
     if (!a) return
-    if (/^\d$/.test(key)) return void (typed.current = (typed.current + key).slice(-3))
-    const to: [number, number] | null = key === 'Enter' && typed.current ? [+typed.current - 1, -1] : walk(deck, a, key)
-    typed.current = ''
-    if (key.toLowerCase() === 'g') setStops((on) => !on)
+    if (/^\d$/.test(key)) return setTyped((t) => (t + key).slice(-3))
+    setTyped('')
+    if (/^[b.]$/i.test(key)) return setVeil((v) => (v ? null : 'black'))
+    if (key.toLowerCase() === 'g') return setStops((on) => !on)
+    if (key === 'Enter' && typed) return go(+typed - 1)
+    if (key === 'Enter' && stops) return setStops(false)
+    const to = walk(deck, a, key)
+    // The first key after a dark screen brings the slide back.
+    if (veil && (veil === 'black' || to !== 'end')) return setVeil(null)
+    if (to === 'end') setVeil('end'), setStops(false)
     else if (to) go(...to)
   }
-  const present = () => {
+  const present = async (from = sel[0]) => {
     if (!deck.length) return
     leave()
     setPop(null)
-    document.documentElement.requestFullscreen?.().catch(() => {})
-    const on = (s: { ids: string[] }) => s.ids.includes(sel[0])
-    const n = deck.findIndex((d) => on(d) || d.more.some(on))
-    go(Math.max(0, n), n < 0 || on(deck[n]) ? -1 : deck[n].more.findIndex(on))
+    await document.documentElement.requestFullscreen?.().catch(() => {})
+    setScreen({ w: innerWidth, h: innerHeight })
+    requestAnimationFrame(() => startRef.current(from))
   }
-  const goRef = useRef(go)
-  goRef.current = go
-  const stepRef = useRef(stepKey)
-  stepRef.current = stepKey
+  const startRef = useRef((_?: string) => {})
+  startRef.current = (from) => {
+    const on = (s: { ids: string[] }) => !!from && s.ids.includes(from)
+    const n = Math.max(0, deck.findIndex((d) => d.id === from || on(d) || d.more.some(on)))
+    go(n, !deck[n] || on(deck[n]) ? -1 : deck[n].more.findIndex(on))
+  }
+  const talk = useRef({ stepKey, escape: () => {}, refit: () => {}, full: () => {} })
+  talk.current = {
+    stepKey,
+    escape: () => (stops ? setStops(false) : veil === 'black' ? setVeil(null) : void quit()),
+    refit: () => (setScreen({ w: innerWidth, h: innerHeight }), requestAnimationFrame(() => { const s = stopAt(live.current.at); if (s) land(s, true) })),
+    // Esc closes the list first. The browser has left full screen by then, but the talk goes on.
+    full: () => !document.fullscreenElement && (stops ? setStops(false) : void quit()),
+  }
   useEffect(() => {
     if (step === null) return
-    const refit = () => goRef.current(live.current.at?.n ?? null, live.current.at?.m)
-    const full = () => !document.fullscreenElement && goRef.current(null)
+    const [refit, full] = [() => talk.current.refit(), () => talk.current.full()]
     addEventListener('resize', refit)
     document.addEventListener('fullscreenchange', full)
-    return () => (removeEventListener('resize', refit), document.removeEventListener('fullscreenchange', full))
-  }, [step])
+    // The screen does not go to sleep in the middle of a talk.
+    let lock: { release: () => void } | undefined
+    const wake = () => void navigator.wakeLock?.request('screen').then((l) => (lock = l), () => {})
+    const back = () => document.hidden || wake()
+    wake()
+    document.addEventListener('visibilitychange', back)
+    return () => (lock?.release(), removeEventListener('resize', refit), document.removeEventListener('fullscreenchange', full), document.removeEventListener('visibilitychange', back))
+  }, [step === null])
   // An agent may add, move or remove slides during the talk. Stay on the one being shown.
   const framed = JSON.stringify(stopAt(at)?.r)
   const was = useRef(framed)
   useEffect(() => {
     if (!at) return
     const n = deck.findIndex((s) => s.id === at.id)
-    if (!deck.length) go(null)
-    else if (n !== at.n) go(n < 0 ? at.n : n, n < 0 ? -1 : at.m)
+    if (!deck.length) void quit()
+    else if (n !== at.n || at.m >= deck[n].more.length) go(n < 0 ? at.n : n, n < 0 ? -1 : Math.min(at.m, deck[n].more.length - 1))
     else if (was.current !== framed) go(at.n, at.m)
   }, [deck])
   was.current = framed
+  const none = null as unknown as undefined
+  const placed = all.filter((i) => i.turn !== undefined)
+  const pictures = useMemo(() => ({ project: where.project, canvas: where.canvas, doc: { items: all, arrows: doc?.arrows ?? [] }, bg: state?.design.match(/--bg:\s*([^;]+);/)?.[1] ?? '' }), [where, all, doc?.arrows, state?.design])
 
   // ---------- every action, for keys, menus and search ----------
 
@@ -1290,7 +1335,8 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     wheelAction,
     { name: 'Zoom to selection', keys: 'Shift 2', off: !sel.length, run: () => fit(sel) },
     { name: 'Actual size', keys: 'Shift 0', run: () => cam.zoom(1 / cam.k) },
-    { name: 'Present', keys: 'Shift P', off: !deck.length, run: present },
+    { name: 'Present', keys: 'Shift P', off: !deck.length, run: () => void present() },
+    { name: 'Arrange the talk', off: !whole.length, run: () => setPop('talk') },
   ]
   const tools: [Tool, string, string, ReactNode, ShapeKind?][] = [
     ['select', 'Select', 'V', <MousePointer2 />], ['hand', 'Pan', 'H', <Hand />],
@@ -1348,8 +1394,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       return void next(from, e.shiftKey ? 'bottom' : 'right')
     }
     if (e.key === 'Escape') {
-      if (stops) setStops(false)
-      else if (step !== null) go(null)
+      if (step !== null) talk.current.escape()
       else if (inside) leave()
       else if (draft) setDraft(null)
       else if (part) setPart(null)
@@ -1455,7 +1500,11 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const toolKind = ({ shape: 'shape', arrow: 'arrow', line: 'arrow', pen: 'ink', text: 'text', note: 'note', section: 'section' } as Partial<Record<Tool, string>>)[tool]
   const chosenKinds = new Set([...chosen.map((i) => i.type as string), ...lines.map(() => 'arrow')].filter((k) => KNOWS[k]))
   const kinds = sel.length ? chosenKinds : new Set(toolKind ? [toolKind] : [])
-  const showing = step !== null ? new Set(stopAt(at)?.ids) : null
+  const shown = stopAt(at)
+  const showing = shown ? new Set(shown.ids) : null
+  const onStage = (p: P) => !!shown && p.x > shown.r.x - shown.pad && p.x < shown.r.x + shown.r.w + shown.pad && p.y > shown.r.y - shown.pad && p.y < shown.r.y + shown.r.h + shown.pad
+  // The edges of the screen take the slide's own color.
+  const ground = shown && !shown.pad ? (grounds[shown.id] ?? (/^(video|youtube)$/.test(find(shown.id)?.type ?? '') ? '#000' : undefined)) : undefined
   // The next and the last one load before they are asked for.
   const soon = new Set(step === null ? [] : [deck[step - 1], deck[step], deck[step + 1]].flatMap((s) => (s ? [...s.ids, ...s.more.flatMap((x) => x.ids)] : [])))
   const working = state.chats.some((c) => c.busy)
@@ -1475,7 +1524,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const drawn = !!one && DRAWN.has(one.type)
 
   const drawArrow = (a: Arrow): [ReactNode, ReactNode] => {
-    if (wire?.id === a.id || (showing && ![a.from, a.to].every((e) => typeof e === 'string' && showing.has(e)))) return [null, null]
+    if (wire?.id === a.id || (showing && ![a.from, a.to].every((e) => (typeof e === 'string' ? showing.has(e) : onStage(e))))) return [null, null]
     const live = moveArrow[a.id] ? { ...a, ...moveArrow[a.id] } : a
     const r = route(live, get)
     if (!r) return [null, null]
@@ -1497,9 +1546,10 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   )
 
   return (
-    <main style={{ '--dock': `${dockW}px` } as React.CSSProperties} className={`board tool-${tool} ${chatOn && !quiet ? 'docked' : ''} ${mapOn && !quiet ? 'mapped' : ''} ${step !== null ? 'presenting' : ''}`}>
+    <main style={{ '--dock': `${dockW}px` } as React.CSSProperties} className={`board tool-${tool} ${chatOn && !quiet ? 'docked' : ''} ${mapOn && !quiet ? 'mapped' : ''} ${step !== null ? 'presenting' : ''} ${shown && !shown.pad ? 'filled' : ''} ${shown && !shown.named ? 'signed' : ''}`}>
       <div
-        className="stage" ref={stage} tabIndex={-1} onPointerDown={down} onDoubleClick={double} onContextMenu={context}
+        className="stage" ref={stage} tabIndex={-1} style={{ backgroundColor: ground }} onPointerDown={down}
+        onClick={(e) => step !== null && !(e.target as Element).closest('.ui, .item.inside, .curtain, a, button') && stepKey('ArrowRight')} onDoubleClick={double} onContextMenu={context}
         onPointerMove={(e) => {
           if (e.buttons) return
           const t = e.target as Element
@@ -1621,7 +1671,8 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
             <div className="ui top right">
               <Update short />
               <button aria-pressed={pop === 'look'} onClick={() => setPop(pop === 'look' ? null : 'look')}><PaletteIcon /><span>Look</span></button>
-              <button onClick={present} disabled={!deck.length}><Play /><span>Present</span></button>
+              <button onClick={() => void present()} disabled={!deck.length}><Play /><span>Present</span></button>
+              <button className="icon" data-tip="Arrange the talk" aria-label="Arrange the talk" aria-expanded={pop === 'talk'} disabled={!whole.length} onClick={() => setPop(pop === 'talk' ? null : 'talk')}><ChevronDown /></button>
             </div>
 
             <div className="ui tools" role="toolbar" aria-label="Tools">
@@ -1644,14 +1695,16 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
 
             {!small && <Minimap items={all} cam={cam} refresh={map} />}
 
-            {linksOn && !(pop === 'notes' || pop === 'look' || (pop && typeof pop === 'object')) && <LinksPanel where={where} id={one?.id} rev={state.rev} arrows={one ? tiesOf(one.id, true) : []} onGo={openRef} onFollow={(t) => void follow_(t)} onAll={() => setSel([])} onMap={() => setDialog('linkmap')} onClose={() => setLinksOn(false)} />}
+            {linksOn && !(pop === 'notes' || pop === 'talk' || pop === 'look' || (pop && typeof pop === 'object')) && <LinksPanel where={where} id={one?.id} rev={state.rev} arrows={one ? tiesOf(one.id, true) : []} onGo={openRef} onFollow={(t) => void follow_(t)} onAll={() => setSel([])} onMap={() => setDialog('linkmap')} onClose={() => setLinksOn(false)} />}
             {pop === 'notes' && <NotesPanel key={state.notes} notes={state.notes} onSave={(text) => post('notes', { ...where, text })} onClose={() => setPop(null)} />}
+            {pop === 'talk' && <TalkPanel stops={whole} from={pictures} moved={!!placed.length} onClose={() => setPop(null)} onStart={(id) => void present(id)} onShow={(s) => cam.fly(s.r, 72, 1.25)}
+              onOrder={(ids) => run(...ids.map((id, n): Op => ({ op: 'set', id, props: { turn: n + 1 } })))} onKeep={(id, on) => run({ op: 'set', id, props: { skip: !on } })} onReset={() => run(...placed.map((i): Op => ({ op: 'set', id: i.id, props: { turn: none } })))} />}
             {pop === 'look' && <LookPanel key={state.design} css={state.design} presets={info.presets} onSave={(css) => run({ op: 'design', css })} onClose={() => setPop(null)} />}
             {pop && typeof pop === 'object' && <CodePanel key={pop.code} id={pop.code} where={where} onSave={(html) => run({ op: 'html', id: pop.code, html })} onClose={() => setPop(null)} />}
           </>
         )}
         {step !== null && (
-          <Presenting deck={deck} at={at!} onKey={stepKey} onGo={go} onStop={() => go(null)} list={stops} setList={setStops} stir={stir} />
+          <Presenting deck={deck} at={at!} from={pictures} typed={typed} veil={veil} onKey={stepKey} onGo={go} onStop={() => void quit()} list={stops} setList={setStops} stir={stir} />
         )}
         {(busy || gone) && !SHOT && <div className="toast" role="status">{gone ? 'Lost the connection to Skitter. Is it still running?' : busy}</div>}
       </div>

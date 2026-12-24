@@ -1,5 +1,5 @@
 import { inside, type Rect } from './geometry.ts'
-import { loose, type Item } from './types.ts'
+import { loose, type Item, type Mini } from './types.ts'
 
 /** A named part of a canvas: a big heading and everything gathered under it, or a slide and what stands beside it. */
 export type Area = { id: string; name: string; x: number; y: number; w: number; h: number; sections: Item[]; rest: Item[]; slide?: Item }
@@ -12,6 +12,9 @@ const row = (a: Item, b: Item) => (Math.abs(a.y - b.y) < 120 ? a.x - b.x : a.y -
 const split = (list: Item[]) => ({ sections: list.filter((i) => i.type === 'section').sort(row), rest: list.filter((i) => i.type !== 'section').sort(row) })
 export const heading = (i: Item) => i.type === 'text' && (i.size ?? 52) >= 36 && !!i.text?.trim()
 export const nameOf = (i: Item) => (i.title || i.text?.split('\n')[0] || i.id).trim()
+
+/** Enough of an item to draw it small. */
+export const mini = (i: Item): Mini => ({ t: i.type, x: i.x, y: i.y, w: i.w, h: i.h, ...(i.color && { c: i.color }), ...(i.fill && { f: i.fill }), ...(i.type === 'html' && { id: i.id }), ...(i.type === 'youtube' && i.src && { v: i.src.match(/embed\/([\w-]{6,20})/)?.[1] }), ...((i.type === 'image' || i.type === 'video') && i.src && { src: i.src }), ...(i.type === 'web' && i.meta?.image && /^https:/.test(i.meta.image) && { p: i.meta.image }), ...(i.type !== 'ink' && i.type !== 'html' && { s: nameOf(i).slice(0, 60) }) })
 
 /** Where to go for a part: the slide itself, not the long row beside it. */
 export const spotOf = (a: Area): Rect => a.slide ?? a
@@ -79,5 +82,5 @@ export function areas(all: Item[]): Area[] {
     return [{ id: h?.id ?? '', name: h ? h.text!.split('\n')[0].trim() : '', ...around(box), ...split(mine) }]
   })
   const shown = deck.map((s): Area => ({ id: s.id, name: nameOf(s), ...around([s, ...kept.get(s)!]), ...split(kept.get(s)!), slide: s }))
-  return shown.concat(list.sort((a, b) => (a.id ? 0 : 1) - (b.id ? 0 : 1) || a.y - b.y || a.x - b.x))
+  return shown.concat(reading(list.filter((a) => a.id)), list.filter((a) => !a.id))
 }

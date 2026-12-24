@@ -2,6 +2,16 @@
 
 What people will notice in each version. The newest is first.
 
+## Next
+
+- Presenting goes topic by topic, and says which topic and section you are in.
+- Long and wide diagrams can be read: after the whole, the talk goes along them up close.
+- Arrange the talk next to Present: drag to change the order, leave things out, put things in, or start anywhere. It also lists what is on the canvas but not in the talk.
+- One slide turns into the next at once, with no empty screen in between, and the edges of the screen take the slide's color.
+- `G` shows all slides as pictures. A click goes on, `B` makes the screen dark, and the talk has an end.
+- Fixed: a frame as high as its window kept growing, and older slides were pushed out of their deck by it.
+- Fixed: `Esc` with the list open ended the talk, and keys pressed quickly were lost.
+
 ## 0.6.0, 24 December 2026
 
 Websites you can use on the canvas, frames that work together, links that keep up, and much faster full canvases.

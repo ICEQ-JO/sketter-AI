@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import { areas, nameOf } from './areas.ts'
+import { areas, mini, nameOf, slides } from './areas.ts'
 import { cachedText } from './files.ts'
 import { movedLink, relinked, renamedLink, renames, Web, type Links, type Relink, type Renamed } from './backlinks.ts'
 import { eachText } from './html.ts'
@@ -521,7 +521,8 @@ export class Board {
       Object.assign(me, { w: Math.ceil(w), h: Math.ceil(h) })
       return 'grown'
     }
-    if (!me.auto || !Number.isFinite(h)) return
+    // Older slides were saved as if their height could follow the content. They stay slides.
+    if (!me.auto || !Number.isFinite(h) || slides(doc.items).includes(me)) return
     h = Math.max(me.type === 'html' ? 80 : 20, Math.min(12000, Math.round(h)))
     if (Math.abs(me.h - h) < 3) return
     const clear = doc.items.filter((o) => o !== me && !hits(me, o)).map((o) => o.id)
@@ -700,7 +701,7 @@ export class Store {
           const last = b.side.chats[0]?.msgs.findLast((m) => m.role === 'user')?.text ?? ''
           return {
             name, at, count: items.length, parts: parts.slice(0, 12).map(({ id, name, x, y, w, h }) => ({ id, name, x, y, w, h })), lines, last: last.slice(0, 140), busy: b.side.chats.some((c) => c.busy), marks: b.snap.doc.items.length - items.length,
-            mini: items.slice(0, 500).map((i) => ({ t: i.type, x: i.x, y: i.y, w: i.w, h: i.h, ...(i.color && { c: i.color }), ...(i.fill && { f: i.fill }), ...(i.type === 'html' && { id: i.id }), ...(i.type === 'youtube' && i.src && { v: i.src.match(/embed\/([\w-]{6,20})/)?.[1] }), ...((i.type === 'image' || i.type === 'video') && i.src && { src: i.src }), ...(i.type === 'web' && i.meta?.image && /^https:/.test(i.meta.image) && { p: i.meta.image }), ...(i.type !== 'ink' && i.type !== 'html' && { s: nameOf(i).slice(0, 60) }) })),
+            mini: items.slice(0, 500).map(mini),
           }
         }),
       }

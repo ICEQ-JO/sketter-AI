@@ -39,7 +39,7 @@ const around = (r: Rect, by: number, ratio: number): Rect => {
 }
 
 /** What to show of a canvas: all of it, or on a big one the part you were in, or else the part that says the most. */
-function frameOf(c: Card, ratio: number): Rect {
+function frameOf(c: Pick<Card, 'project' | 'name' | 'mini' | 'count' | 'parts'>, ratio: number): Rect {
   const b = bounds(c.mini) ?? { x: 0, y: 0, w: 1600, h: 1000 }
   const pad = (r: Rect, by: number) => around(r, by, ratio)
   if (Math.max(b.w, b.h * ratio) < 3600 || (c.count <= 6 && Math.max(b.w, b.h * ratio) < 7000)) return pad(b, Math.max(40, b.w * 0.04))
@@ -64,10 +64,10 @@ function frameOf(c: Card, ratio: number): Rect {
 
 const SIGN: Partial<Record<Mini['t'], typeof Globe>> = { x: AtSign, linkedin: AtSign, web: Globe, pdf: FileText, docx: FileText, file: FileText, audio: Music, embed: Link2 }
 
-/** A canvas printed in dots, with whatever you would recognise it by on top: slides, pictures, pages, names. */
-function Thumb({ c }: { c: Card }) {
+/** A canvas, or the part of it at `spot`, printed in dots, with whatever you would recognise it by on top: slides, pictures, pages, names. */
+export function Thumb({ c, spot }: { c: Omit<Card, 'at' | 'last' | 'busy' | 'marks'>; spot?: Rect }) {
   const [w, h] = [240, 150]
-  const r = useMemo(() => frameOf(c, w / h), [c.mini])
+  const r = useMemo(() => (spot ? around(spot, 0, w / h) : frameOf(c, w / h)), [c.mini, spot])
   const at = (m: Mini) => ({ left: `${((m.x - r.x) / r.w) * 100}%`, top: `${((m.y - r.y) / r.h) * 100}%`, width: `${(m.w / r.w) * 100}%`, height: `${(m.h / r.h) * 100}%` })
   const box = useRef<HTMLSpanElement>(null)
   const [px, setPx] = useState(0)

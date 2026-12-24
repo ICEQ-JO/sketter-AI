@@ -129,10 +129,12 @@ Press `?` in the app for all of them. The ones worth learning first:
 
 Press `Shift+P`, or select something first to start there.
 
-- Two or more slides on the canvas are the talk, in reading order. Without slides, each stop is a section, a diagram, a frame, or a set of frames that share values.
-- `→` and `←` go from slide to slide. `↓` looks closer at what stands beside the slide: an article, a post, a diagram. `↑` comes back.
-- `G` lists all slides. A number and `Enter` goes to one. On a phone, swipe.
-- Sliders and buttons work while you present, and an agent can keep working on the canvas.
+- Two or more slides on the canvas are the talk, in reading order. Without slides, each stop is a section, a diagram, a frame, or a set of frames that share values. It goes topic by topic: everything under one big heading, then the next.
+- `→`, `Space`, a click or a clicker goes on, `←` goes back. When something is too small to read, the talk first shows all of it and then goes along it up close.
+- `↓` looks closer at what stands beside a slide: an article, a post, a diagram. `↑` comes back.
+- `G` shows all slides. A number and `Enter` goes to one. `B` makes the screen dark. `Esc` leaves. On a phone, swipe.
+- The arrow next to Present opens the talk: drag to change the order, and leave things out or put them in. What is on the canvas but not in the talk is listed there too.
+- Sliders and buttons work while you present, and an agent can keep working on the canvas. A slide that listens for clicks keeps them.
 
 ### Finding your way
 

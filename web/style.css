@@ -497,22 +497,49 @@ dialog::backdrop { color: light-dark(#1a202466, #000b); background: var(--half) 
 .presenting .item { opacity: 0; transition: opacity 0.3s; }
 .presenting .item.showing { opacity: 1; }
 .presenting .item::after, .presenting .tag, .shot .tag { display: none; }
-.shot .is-section .tag { display: block; }
+.shot .is-section .tag, .signed .is-section.showing .tag { display: block; }
 .presenting .is-section .body { border: 0; background: none; }
+.signed .is-section.showing .body { border: 1.5px solid color-mix(in oklab, var(--c) 40%, var(--canvas)); }
 .presenting .stage { background-image: none; }
-.deck { bottom: 16px; left: 50%; translate: -50% 0; transition: opacity 0.3s, visibility 0.3s; }
+.filled .item.showing > .body { border-radius: 0; box-shadow: none; background: none; }
+.presenting .item.inside::after { display: none; }
+::view-transition-group(root) { animation-duration: 0.26s; }
+.caption { position: absolute; z-index: 5; top: 0; left: 0; right: 0; display: flex; align-items: baseline; gap: 14px; padding: 26px clamp(20px, 5vw, 56px); pointer-events: none; animation: arrive 0.3s; }
+.caption b { font: 400 clamp(22px, 3.2vh, 34px)/1.1 var(--pixel); }
+.caption small { color: var(--soft); font-size: clamp(14px, 2.2vh, 24px); }
+@keyframes arrive { from { opacity: 0; } }
+.curtain { position: absolute; inset: 0; z-index: 7; display: grid; place-content: center; justify-items: center; gap: 10px; background: #000; color: #fff; }
+.curtain b { font: 400 clamp(36px, 7vh, 72px)/1 var(--pixel); }
+.curtain p { color: #ffffff9c; }
+.deck { z-index: 9; bottom: 16px; left: 50%; translate: -50% 0; transition: opacity 0.3s, visibility 0.3s; }
 .deck.idle:not(:hover, :has(:focus-visible)) { opacity: 0; visibility: hidden; }
 .presenting:has(.deck.idle) { cursor: none; }
-.presenting .item.inside::after { display: none; }
 .deck .count, .deck .deeper { min-height: 36px; padding: 0 10px; gap: 7px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .deck .count svg, .deck .deeper svg { width: 16px; color: var(--soft); }
 .deck .deeper { border-left: 1px solid var(--line); border-radius: 0; }
-.stops { --from: -50%; position: absolute; bottom: calc(100% + 8px); left: 50%; translate: -50% 0; width: min(420px, calc(100vw - 24px)); max-height: min(460px, 60vh); margin: 0; padding: 6px; overflow: auto; list-style: none; }
-.stops button { width: 100%; min-height: 34px; justify-content: flex-start; gap: 10px; padding: 0 10px; text-align: left; }
-.stops small { min-width: 20px; color: var(--soft); font-variant-numeric: tabular-nums; }
-.stops span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.stops .in { min-height: 30px; padding-left: 40px; color: var(--soft); }
-.stops .now { background: var(--raise); color: var(--ink); font-weight: 580; }
+.overview { position: absolute; inset: 0; z-index: 8; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 42vw), 1fr)); align-content: start; align-items: end; gap: 26px 22px; margin: 0; padding: clamp(20px, 5vw, 56px); padding-bottom: 90px; overflow: auto; list-style: none; background: var(--canvas); animation: arrive 0.18s; }
+.overview .topic { display: block; padding: 0 0 8px 2px; color: var(--soft); }
+.overview button { flex-direction: column; align-items: stretch; gap: 8px; width: 100%; padding: 6px; text-align: left; }
+.overview .now { background: var(--raise); box-shadow: 0 0 0 2px var(--hot); }
+.overview button > span:last-child { display: flex; align-items: baseline; gap: 8px; padding: 0 4px 2px; }
+.overview b, .talk li b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.overview button small { color: var(--soft); font-variant-numeric: tabular-nums; }
+.side-panel.talk { width: min(380px, calc(100% - 24px)); }
+.talk ol { margin: 0; padding: 0; list-style: none; }
+.talk h3 { margin: 6px 0 -4px; font-size: 13px; font-weight: 550; color: var(--soft); }
+.talk li { position: relative; display: flex; align-items: center; border-radius: 4px; }
+.talk li:hover { background: var(--raise); }
+.talk li .icon { flex: none; color: var(--soft); }
+.talk li .mover { width: 24px; padding: 0; cursor: grab; touch-action: none; }
+.talk li.held { opacity: 0.45; }
+.talk li:is(.before, .after)::before { content: ''; position: absolute; left: 0; right: 0; top: -1px; height: 2px; background: var(--hot); }
+.talk li.after::before { top: auto; bottom: -1px; }
+.talk .show { flex: 1; min-width: 0; padding: 6px 4px; gap: 10px; text-align: left; background: none; }
+.talk .show .thumb { flex: none; width: 84px; }
+.talk .show > span:last-child { display: grid; min-width: 0; }
+.talk .show small { color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.talk .out .show { opacity: 0.6; padding-left: 28px; }
+.talk footer { position: sticky; bottom: -14px; display: flex; align-items: center; gap: 14px; margin: 0 -14px -14px; padding: 10px 14px; background: var(--panel); }
 
 /* ---------- chat ---------- */
 .chat { display: flex; flex-direction: column; z-index: 6; }
