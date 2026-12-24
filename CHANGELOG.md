@@ -19,6 +19,10 @@ What people will notice in each version. The newest is first.
 - Websites work on the canvas. Click one to scroll it, follow its links and fill in its forms. In the desktop app this includes sites that refuse to be shown inside another page.
 - Point at a video, post, page or document to see that you can click it. When it is small, a second click goes closer.
 - `Esc` leaves a website in the desktop app, also while you are typing in it.
+- Rename anything and every `[[link]]` to it follows, on every canvas. Undo takes them back.
+- A Links panel (`B`) shows what links to an item, in which sentence, and where its name is mentioned but not linked yet. One click links it.
+- A link map (`Shift+B`) shows how your canvases connect.
+- A mouse wheel moves and zooms smoothly instead of in jumps, and a drag with the hand glides when you let go. The canvas menu can make the wheel zoom.
 
 ## 0.5.0, 24 December 2026
 

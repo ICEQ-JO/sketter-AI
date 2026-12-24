@@ -4,7 +4,9 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { areas, nameOf } from './areas.ts'
 import { cachedText } from './files.ts'
-import { finder, linkName, linksIn, resolve, type Ref } from './wiki.ts'
+import { movedLink, relinked, renamedLink, renames, Web, type Links, type Relink, type Renamed } from './backlinks.ts'
+import { eachText } from './html.ts'
+import { linkName, type Place, type Ref } from './wiki.ts'
 import { PRESETS } from './design.ts'
 import { arrange } from './diagram.ts'
 import { inside, route } from './geometry.ts'
@@ -108,27 +110,15 @@ const writeSafe = (file: string, data: string) => {
   fs.renameSync(file + '.tmp', file)
 }
 
-const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', mdash: '—', ndash: '–', hellip: '…', rarr: '→', larr: '←', middot: '·', bull: '•', times: '×', copy: '©', rsquo: '’', lsquo: '‘', rdquo: '”', ldquo: '“' }
-const decode = (s: string) => s.replace(/&(#x?)?([\da-z]+);/gi, (m, n, v) => (n ? String.fromCodePoint(parseInt(v, n === '#' ? 10 : 16)) : (NAMED[v] ?? m)))
-const encode = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-
 /** Change the nth piece of visible text, never markup or code. */
 export function replaceText(html: string, find: string, replace: string, nth = 0): string | null {
   let seen = 0
   let done = false
-  const swap = (seg: string) => {
-    if (done || !seg.trim()) return seg
-    const plain = decode(seg).replace(/\r\n/g, '\n')
-    if (!plain.includes(find) || seen++ !== nth) return seg
+  const out = eachText(html, (plain) => {
+    if (done || !plain.includes(find) || seen++ !== nth) return null
     done = true
-    return encode(plain.replace(find, () => replace))
-  }
-  const out = html
-    .split(/(<(script|style|sk-flow|sk-chart|title)\b[\s\S]*?<\/\2\s*>|<!--[\s\S]*?-->|<[^>]*>)/i)
-    // split() also yields the inner group (the tag name); drop it.
-    .filter((_, i) => i % 3 !== 2)
-    .map((s, i) => (i % 2 ? s : swap(s ?? '')))
-    .join('')
+    return plain.replace(find, () => replace)
+  })
   return done ? out : null
 }
 
@@ -389,7 +379,7 @@ export class Board {
     this.past.push(before)
     if (this.past.length > 100) this.past.shift()
     this.future = []
-    this.snap = { doc, html }
+    this.become({ doc, html }, by, log)
     // A new frame that takes an old name starts with nothing in it.
     const stale = reborn.filter((id) => this.lives[id])
     if (stale.length) this.hearLive(Object.fromEntries(stale.map((id) => [id, { set: {}, kept: {}, out: {} }])), '')
@@ -407,6 +397,40 @@ export class Board {
   /** Shown while it is being written. Nothing is saved. */
   pushDraft(draft: Draft) {
     for (const l of this.listeners) l({ draft })
+  }
+
+  /** Take on a new state. Links to anything it renames follow, here and on other canvases. */
+  private become(next: Snap, by: By, log: Omit<Entry, 'rev' | 'by' | 'at'>[] = []) {
+    const news = renames(this, this.snap.doc, next.doc)
+    const old = news.length ? this.store.links() : null
+    this.snap = next
+    this.followed = 0
+    if (!old) return
+    this.quiet = log
+    try {
+      this.followed = this.store.follow(news, old, by, this)
+    } finally {
+      this.quiet = null
+    }
+  }
+  /** How many places the last change renamed a link in. */
+  followed = 0
+  private quiet: Omit<Entry, 'rev' | 'by' | 'at'>[] | null = null
+
+  /** Give links new words. Not a step to undo here: earlier steps get the new words too, so undo never breaks a link. */
+  relink(map: Relink, by: By, only?: Set<string>) {
+    const before = this.snap
+    const [next, ids] = relinked(before, map, only)
+    if (!ids.length) return 0
+    this.snap = next
+    const lines = ids.map((id) => ({ id, text: `~ ${id}: links follow a new name, ${[...map.values()].slice(0, 3).map((n) => `[[${n.to}]]`).join(', ')}` }))
+    if (this.quiet) this.quiet.push(...lines)
+    else {
+      this.past = this.past.map((s) => relinked(s, map)[0])
+      this.future = this.future.map((s) => relinked(s, map)[0])
+      this.commit(before, by, lines)
+    }
+    return ids.length
   }
 
   /** Open space for a block of things, beside something or under everything. */
@@ -519,7 +543,7 @@ export class Board {
     const before = this.snap
     this.past.push(before)
     this.future = []
-    this.snap = to
+    this.become(to, 'user')
     this.commit(before, 'user', [{ id: 'canvas', text: 'The user took back everything you did in your last turn', content: true }])
   }
 
@@ -531,9 +555,9 @@ export class Board {
     if (!last) return
     const before = this.snap
     to.push(before)
-    this.snap = last
+    this.become(last, 'user')
     const all = (s: Snap) => new Map([...s.doc.items, ...s.doc.arrows].map((i) => [i.id, JSON.stringify(i) + (s.html[i.id] ?? '')]))
-    const [a, b] = [all(before), all(last)]
+    const [a, b] = [all(before), all(this.snap)]
     const changed = [...new Set([...a.keys(), ...b.keys()])].filter((k) => a.get(k) !== b.get(k))
     this.commit(before, 'user', changed.length ? changed.map((id) => ({ id, text: `${word}: ${!b.has(id) ? '-' : !a.has(id) ? '+' : '~'} ${id}`, content: true })) : [{ id: 'canvas', text: word }])
   }
@@ -683,29 +707,45 @@ export class Store {
     })
   }
 
-  /** Find words anywhere: in every canvas, box, note, frame and thread title. */
-  private canvases = () => this.names().flatMap(({ project, canvases }) => canvases.map((canvas) => ({ project, canvas, items: () => this.get(project, canvas).snap.doc.items })))
+  private web = new Web()
+  /** Every link in every canvas. Only canvases that changed since last time are read again. */
+  links = () => this.web.read(this.all())
+  all = () => this.names().flatMap(({ project, canvases }) => canvases.map((canvas) => this.get(project, canvas)))
 
   /** Where [[target]] leads, seen from one canvas. */
   resolve(project: string, canvas: string, target: string): Ref | null {
-    return resolve(target, { project, canvas }, this.canvases())
+    return this.links().go(target, { project, canvas })
   }
 
-  /** For each item on a canvas, everything anywhere that links to it with [[ ]]. */
-  backlinks(project: string, canvas: string) {
-    const out: Record<string, Ref[]> = {}
-    const all = this.canvases().map((c) => ({ ...c, find: finder(c.items()) }))
-    for (const c of all) {
-      const { doc, html } = this.get(c.project, c.canvas).snap
-      for (const i of doc.items)
-        for (const target of linksIn(i, html[i.id])) {
-          const to = resolve(target, c, all)
-          if (!to?.id || to.project !== project || to.canvas !== canvas || (c.project === project && c.canvas === canvas && to.id === i.id)) continue
-          const list = (out[to.id] ??= [])
-          if (!list.some((r) => r.id === i.id && r.canvas === c.canvas && r.project === c.project)) list.push({ project: c.project, canvas: c.canvas, id: i.id, name: linkName(i) })
+  /** For each item on a canvas, everything anywhere that links to it with [[ ]]. Links to the canvas itself are under ''. */
+  backlinks(project: string, canvas: string): Record<string, Ref[]> {
+    return Object.fromEntries([...(this.links().back.get(`${project}/${canvas}`) ?? [])].map(([id, list]) => [id, list.filter((l, n) => list.findIndex((o) => o.id === l.id && o.project === l.project && o.canvas === l.canvas) === n).map(({ project, canvas, id, name }) => ({ project, canvas, id, name }))]))
+  }
+
+  /** Things got new names: every link that used an old one says the new one. Returns how many places changed. */
+  follow(news: Renamed[], old: Links, by: By, home?: Board): number {
+    let count = 0
+    // A changed link can sit in the first line of a note, which renames that note too.
+    for (let round = 0; news.length && round < 4; round++) {
+      const go = this.links().go
+      const edits = new Map<Board, { map: Relink; ids: Set<string> }>()
+      for (const { board, id, was } of news)
+        for (const l of old.back.get(board.name)?.get(id) ?? []) {
+          const from = this.get(l.project, l.canvas)
+          const next = renamedLink(l.target, was, linkName(board.need(board.snap.doc, id)), { project: board.project, canvas: board.canvas, id }, l, go)
+          if (!next) continue
+          const e = edits.get(from) ?? edits.set(from, { map: new Map(), ids: new Set() }).get(from)!
+          e.map.set(l.target, next)
+          e.ids.add(l.id)
         }
+      news = []
+      for (const [board, e] of edits) {
+        const before = board.snap
+        count += board.relink(e.map, by, board === home ? e.ids : undefined)
+        news.push(...renames(board, before.doc, board.snap.doc))
+      }
     }
-    return out
+    return count
   }
 
   /** Read the files nothing has read yet, so search can see inside them. */
@@ -714,6 +754,7 @@ export class Store {
       for (const canvas of canvases) for (const i of this.get(project, canvas).snap.doc.items) if (i.src && !/^https?:/.test(i.src)) await cachedText(this.assets(project), i.src)
   }
 
+  /** Find words anywhere: in every canvas, box, note, frame and thread title. */
   search(q: string) {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean)
     if (!words.length) return []
@@ -750,8 +791,21 @@ export class Store {
     for (const [k, b] of this.boards) if (canvas ? k === `${project}/${canvas}` : k.startsWith(`${project}/`)) {
       if (b.side.chats.some((c) => c.busy)) throw new Oops('The agent is working there. Wait for it to finish first.')
     }
+    const old = this.links()
     fs.renameSync(from, target)
     for (const k of [...this.boards.keys()]) if (canvas ? k === `${project}/${canvas}` : k.startsWith(`${project}/`)) this.boards.delete(k)
+    // Links that named the old place name the new one.
+    const now = <T extends Place>(p: T): T => (p.project !== project || (canvas && p.canvas !== canvas) ? p : canvas ? { ...p, canvas: to } : { ...p, project: to })
+    const go = this.links().go
+    const edits = new Map<Board, Relink>()
+    for (const l of old.all) {
+      const next = l.to && movedLink(l.target, now(l.to), now(l), go)
+      if (!next) continue
+      const p = now(l)
+      const b = this.get(p.project, p.canvas)
+      edits.set(b, (edits.get(b) ?? new Map()).set(l.target, next))
+    }
+    for (const [b, map] of edits) b.relink(map, 'user')
   }
 
   assets(project: string) {

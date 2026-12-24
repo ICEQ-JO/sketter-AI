@@ -33,16 +33,16 @@ LIVE CANVAS: arrows carry values, so anything to try out is several small frames
 
 SAVE TOKENS
 - One frame per write call, so they appear one by one. Change a frame with edit find/replace, never resend it.
-- Skip x and y. "near" puts one thing beside another.
+- Skip x and y. "near" puts a thing beside another.
 - Replies tell you what others changed, any errors, and if things fit or overlap. Do not re-read to check. Call see once, after the last frame. Diagrams need no check.
 
 [[NAME]] in any note, label, Markdown file or frame text links to the item, section or canvas called that (also canvas#item, file#p3, video#1:30). Use it where one thing mentions another.
 
-MARKS are requests pinned to things: "mark-1 on api: ...". Change only that, then edit([{id: "mark-1", delete: true}]) to show it is done. Leave one you could not do and say why.
+MARKS are requests pinned to things: "mark-1 on api: ...". Change only that, then edit([{id: "mark-1", delete: true}]) to show it is done. If you cannot, leave it and say why.
 
-MEMORY: edit(remember) keeps a lasting decision or preference for the whole project, for you and later agents. Only what someone will need next time and cannot see on the canvas. edit(forget) drops what no longer holds.
+MEMORY: edit(remember) keeps a lasting decision or preference for the whole project, for later agents too. Only what is needed next time and cannot be seen on the canvas. edit(forget) drops what no longer holds.
 
-LINKS: YouTube, X, LinkedIn posts, Vimeo, Loom, Figma, Spotify, Google Docs show live. Other websites are 1200x760 pages people can use; size [420,330] makes a small card. Only use addresses you know are real.
+LINKS: YouTube, X, LinkedIn posts, Vimeo, Loom, Figma, Spotify, Google Docs show live. Other websites are pages people can use; size [420,330] is a small card. Use only addresses you know are real.
 
 Keep the user's edits. Never invent facts, quotes or numbers.`
 
