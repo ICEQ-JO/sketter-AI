@@ -202,15 +202,30 @@ export function LookPanel({ css, presets, onSave, onClose }: { css: string; pres
   )
 }
 
+/** The server keeps this much of the notes and drops the rest. */
+const MEMORY = 8000
+
 /** What agents carry from one conversation to the next. In plain sight, and yours to change. */
-export function NotesPanel({ notes, onSave, onClose }: { notes: string; onSave: (text: string) => void; onClose: () => void }) {
-  const [draft, setDraft] = useState(notes)
+export function NotesPanel({ project, notes, onSave, onClose }: { project: string; notes: string; onSave: (text: string) => Promise<boolean>; onClose: () => void }) {
+  // What is not saved yet outlives the panel and the page. `from` is what it was written over.
+  const key = `skitter-notes:${project}`
+  const [draft, setDraft] = useState<{ text: string; from: string } | null>(() => JSON.parse(localStorage.getItem(key) ?? 'null'))
+  const keep = (d: typeof draft) => (setDraft(d), d ? localStorage.setItem(key, JSON.stringify(d)) : localStorage.removeItem(key))
+  const changed = !!draft && draft.text.trim() !== notes
+  const over = (draft?.text ?? notes).trim().length - MEMORY
+  const save = async () => {
+    const sent = draft!.text
+    if (await onSave(sent)) localStorage.removeItem(key), setDraft((d) => (d?.text === sent ? null : d && { ...d, from: sent.trim() }))
+  }
   return (
     <div className="ui popover side-panel">
       <header><h2>Agent memory</h2><button className="icon" aria-label="Close" onClick={onClose}><X /></button></header>
       <p>Every agent reads this first. They add lasting decisions here, and you can write your own. It is the file notes.md in this project.</p>
-      <textarea aria-label="Agent memory" value={draft} placeholder="- Slides are for first-year students&#10;- Use green for storage" onChange={(e) => setDraft(e.target.value)} />
-      {draft !== notes && <button className="solid" onClick={() => onSave(draft)}>Save</button>}
+      <textarea aria-label="Agent memory" value={draft?.text ?? notes} placeholder="- Slides are for first-year students&#10;- Use green for storage" onChange={(e) => keep(e.target.value === notes ? null : { text: e.target.value, from: draft?.from ?? notes })} />
+      {changed && over > 0 && <p className="bad">Too long to save. Take out {over} {over === 1 ? 'character' : 'characters'}.</p>}
+      {changed && draft.from !== notes && <p className="bad">This changed while you typed. Saving puts your words in its place.</p>}
+      {changed && <button className="solid" disabled={over > 0} onClick={save}>Save</button>}
+      {changed && <button className="link" onClick={() => keep(null)}>Discard my changes</button>}
     </div>
   )
 }

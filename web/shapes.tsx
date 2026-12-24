@@ -4,6 +4,7 @@ import rough from 'roughjs'
 import { ditherPath } from './dither.tsx'
 import { route, type Route } from '../src/geometry.ts'
 import type { Arrow, Item, ShapeKind, Tip } from '../src/types.ts'
+import { useTyping } from './typing.ts'
 
 const gen = rough.generator()
 const seedOf = (s: string) => [...s].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261) >>> 1
@@ -88,7 +89,7 @@ function tip(kind: Tip, p: { x: number; y: number }, angle: number, clean: boole
   return clean ? <path className="tip" d={`M${p.x} ${p.y}L${at(0.42, size)}L${at(-0.42, size)}Z`} /> : <path className="barb" d={`M${at(0.5, size * 1.1)}L${p.x} ${p.y}L${at(-0.46, size * 1.14)}`} />
 }
 
-type ArrowProps = { a: Arrow; r: Route; on?: boolean; flash?: boolean; editing?: boolean; fade?: boolean; born?: number; carries?: string; flowing?: boolean; onLabel?: (text: string) => void }
+type ArrowProps = { a: Arrow; r: Route; on?: boolean; flash?: boolean; editing?: boolean; fade?: boolean; born?: number; carries?: string; flowing?: boolean; onLabel?: (typed: string | null, was: string) => void }
 export const ArrowView = memo(function ArrowView({ a, r, on, flash, fade, born = -1, carries, flowing }: ArrowProps) {
   const sw = WEIGHT[a.weight ?? 1]
   const size = 11 + sw * 2.4
@@ -116,27 +117,21 @@ export const ArrowLabel = memo(function ArrowLabel({ a, r, editing, fade, born =
   const wide = Math.max(90, ((a.label?.length ?? 0) + (carries?.length ?? 0)) * 11 + 40)
   return (
     <div className={`arrow ${fade ? 'rubbed' : ''} ${born >= 0 ? 'born' : ''}`} data-id={a.id} style={{ left: r.mid.x - wide / 2, top: r.mid.y - 18, width: wide, '--n': Math.max(0, born) } as React.CSSProperties}>
-      <Label key={`${a.label}${editing}`} text={a.label ?? ''} editing={!!editing} className={a.clean ? 'clean' : 'hand'} carries={carries} onDone={onLabel} />
+      <Label text={a.label ?? ''} editing={!!editing} className={a.clean ? 'clean' : 'hand'} carries={carries} onDone={onLabel} />
     </div>
   )
 }, (a, b) => a.r.mid.x === b.r.mid.x && a.r.mid.y === b.r.mid.y && a.editing === b.editing && a.fade === b.fade && a.born === b.born && a.carries === b.carries && a.a.label === b.a.label && a.a.clean === b.a.clean)
 
-function Label({ text, editing, className, carries, onDone }: { text: string; editing: boolean; className: string; carries?: string; onDone?: (t: string) => void }) {
-  const ref = useRef<HTMLSpanElement>(null)
-  useLayoutEffect(() => {
-    if (!editing) return
-    ref.current!.focus()
-    getSelection()?.selectAllChildren(ref.current!)
-  }, [editing])
+function Label({ text, editing, className, carries, onDone }: { text: string; editing: boolean; className: string; carries?: string; onDone?: (typed: string | null, was: string) => void }) {
+  const { ref, text: held, key } = useTyping<HTMLSpanElement>(text, editing, (t, was) => onDone?.(t, was))
   return (
     <div className="arrow-label">
-      {(text || editing) && <span ref={ref} className={className} contentEditable={editing ? 'plaintext-only' : undefined} suppressContentEditableWarning role={editing ? 'textbox' : undefined} aria-label={editing ? 'Arrow label' : undefined}
-        onBlur={() => editing && onDone?.(ref.current!.innerText.trim())}
+      {(held || editing) && <span key={key} ref={ref} className={className} contentEditable={editing ? 'plaintext-only' : undefined} suppressContentEditableWarning role={editing ? 'textbox' : undefined} aria-label={editing ? 'Arrow label' : undefined}
         onKeyDown={(e) => {
           e.stopPropagation()
           if (e.key === 'Enter' || e.key === 'Escape') e.preventDefault(), e.currentTarget.blur()
         }}
-      >{text}</span>}
+      >{held}</span>}
       {carries && !editing && <span className="carries">{carries}</span>}
     </div>
   )
