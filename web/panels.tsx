@@ -202,7 +202,7 @@ export function LookPanel({ css, presets, onSave, onClose }: { css: string; pres
   )
 }
 
-/** The server keeps this much of the notes and drops the rest. */
+/** Agents read this much of the notes. See memory() in src/agent.ts. */
 const MEMORY = 8000
 
 /** What agents carry from one conversation to the next. In plain sight, and yours to change. */
@@ -222,9 +222,9 @@ export function NotesPanel({ project, notes, onSave, onClose }: { project: strin
       <header><h2>Agent memory</h2><button className="icon" aria-label="Close" onClick={onClose}><X /></button></header>
       <p>Every agent reads this first. They add lasting decisions here, and you can write your own. It is the file notes.md in this project.</p>
       <textarea aria-label="Agent memory" value={draft?.text ?? notes} placeholder="- Slides are for first-year students&#10;- Use green for storage" onChange={(e) => keep(e.target.value === notes ? null : { text: e.target.value, from: draft?.from ?? notes })} />
-      {changed && over > 0 && <p className="bad">Too long to save. Take out {over} {over === 1 ? 'character' : 'characters'}.</p>}
+      {over > 0 && <p className="bad">Agents read the first {MEMORY.toLocaleString()} characters. The last {over.toLocaleString()} {over === 1 ? 'is' : 'are'} kept, but not read.</p>}
       {changed && draft.from !== notes && <p className="bad">This changed while you typed. Saving puts your words in its place.</p>}
-      {changed && <button className="solid" disabled={over > 0} onClick={save}>Save</button>}
+      {changed && <button className="solid" onClick={save}>Save</button>}
       {changed && <button className="link" onClick={() => keep(null)}>Discard my changes</button>}
     </div>
   )

@@ -84,6 +84,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const fileInput = useRef<HTMLInputElement>(null)
   const [state, setState] = useState<State | null>(null)
   const [gone, setGone] = useState(false)
+  const [silent, setSilent] = useState(false)
   const [tool, setTool] = useState<Tool>('select')
   const [kind, setKind] = useState<ShapeKind>('round')
   const [sel, setSel] = useState<string[]>([])
@@ -183,6 +184,8 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   // ---------- live updates ----------
 
   useEffect(() => {
+    let quiet: ReturnType<typeof setTimeout> | undefined
+    const calm = () => (clearTimeout(quiet), (quiet = undefined), setSilent(false))
     const hear = (m: MessageEvent) => {
       const p: Push = JSON.parse(m.data)
       if ('lives' in p) return wires.current.adopt(p.lives, p.from)
@@ -246,10 +249,17 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       const fresh = seen.some((id) => !had.has(id))
       if (follow && !inside && step === null && r && (fresh || !visible) && Date.now() - touched.current > 2500) requestAnimationFrame(() => fit(fresh ? seen : undefined))
     }
-    return listen(`/api/events?${new URLSearchParams(where)}`, (es) => {
+    const stop = listen(`/api/events?${new URLSearchParams(where)}`, (es) => {
       es.onmessage = hear
-      es.onerror = () => setGone(es.readyState === EventSource.CLOSED)
-    }, () => setDrafts((drafted.current = {}))) // what was being drawn is old news by the time we are back
+      es.onopen = calm
+      // Closed means Skitter answered that there is no such canvas. Otherwise nobody answered, and the browser keeps trying.
+      es.onerror = () => {
+        setGone(es.readyState === EventSource.CLOSED)
+        if (es.readyState === EventSource.CLOSED) calm()
+        else quiet ??= setTimeout(() => setSilent(true), 4000)
+      }
+    }, () => (calm(), setDrafts((drafted.current = {})))) // what was being drawn is old news by the time we are back
+    return () => (calm(), stop())
   }, [where, fit])
 
   useEffect(() => {
@@ -1494,6 +1504,9 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   barAt.current = around ?? (arrowMid ? { ...arrowMid, w: 0, h: 0 } : null)
   useLayoutEffect(() => placeBar())
 
+  const broken = info.tree.find((t) => t.project === where.project)?.canvases.find((c) => c.name === where.canvas)?.broken
+  if (gone && !state && broken)
+    return <main className="nothing"><h1>This canvas needs repair</h1><p>{broken}</p><a className="solid" href="#">All projects</a></main>
   if (gone && !state)
     return <main className="nothing"><h1>No canvas called “{pretty(where.canvas)}”</h1><p>It may have been renamed or moved to the trash.</p><a className="solid" href="#">All projects</a></main>
   if (!state || !doc) return <main className="nothing" />
@@ -1702,7 +1715,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
         {step !== null && (
           <Presenting deck={deck} at={at!} onKey={stepKey} onGo={go} onStop={() => go(null)} list={stops} setList={setStops} stir={stir} />
         )}
-        {(busy || gone) && !SHOT && <div className="toast" role="status">{gone ? 'Lost the connection to Skitter. Is it still running?' : busy}</div>}
+        {(busy || gone || silent) && !SHOT && <div className="toast" role="status">{gone ? 'This canvas was renamed or moved to the trash. Changes here are not saved.' : silent ? 'Lost the connection to Skitter. Is it still running?' : busy}</div>}
       </div>
       <input ref={fileInput} type="file" multiple hidden onChange={(e) => (addFiles([...e.target.files!]), (e.target.value = ''))} />
       {!quiet && (

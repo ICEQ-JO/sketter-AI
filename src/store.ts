@@ -122,6 +122,81 @@ export function replaceText(html: string, find: string, replace: string, nth = 0
   return done ? out : null
 }
 
+/** Which version of a file this is. Files are replaced whole, so the number of the file changes too. '' is no file. */
+const stamp = (file: string) => {
+  try {
+    const s = fs.statSync(file)
+    return `${s.mtimeMs}:${s.size}:${s.ino}`
+  } catch {
+    return ''
+  }
+}
+/** Read a file that only helps. One that cannot be read is put aside, so the canvas still opens and nothing is thrown away. */
+function helper(file: string): unknown {
+  if (!fs.existsSync(file)) return
+  try {
+    const found = JSON.parse(fs.readFileSync(file, 'utf8'))
+    if (found && typeof found === 'object') return found
+  } catch {}
+  try { fs.renameSync(file, `${file}.broken`) } catch {}
+}
+const LOST = '<p>The file of this frame is missing. Put it back in the folder of this canvas, or delete the frame.</p>'
+
+/** Files are open to other programs, so what they hold is checked. Small mistakes are mended, because one of them can stop every canvas. */
+function sound(doc: Doc): Doc {
+  const words = (o: Record<string, unknown>, keys: string[]) => { for (const k of keys) if (o[k] !== undefined && typeof o[k] !== 'string') o[k] === null ? delete o[k] : (o[k] = JSON.stringify(o[k])) }
+  if (!Array.isArray(doc.items) || !Array.isArray(doc.arrows) || [...doc.items, ...doc.arrows].some((i) => typeof i?.id !== 'string')) throw new Error('it is not a list of items and arrows')
+  const ids = new Set<string>()
+  for (const i of doc.items) {
+    words(i, ['title', 'text', 'src'])
+    i.title ??= ''
+    for (const k of ['x', 'y', 'w', 'h'] as const) if (!Number.isFinite(i[k])) i[k] = k === 'x' || k === 'y' ? 0 : (DEFAULT[i.type]?.[k] ?? 100)
+    // An id is also the name of a file in this folder.
+    i.id = i.id.replace(/[\\/:*?"<>|\0]/g, '-')
+    // Two branches in git can each add a thing with the same name.
+    for (let n = 2, id = i.id; ids.has(i.id); n++) i.id = `${id}-${n}`
+    ids.add(i.id)
+  }
+  return doc
+}
+
+const things = (s: Snap) => new Map([...s.doc.items, ...s.doc.arrows].map((i) => [i.id, JSON.stringify(i) + (s.html[i.id] ?? '')]))
+/** What is different between two moments: a sign and an id for each. */
+function changed(before: Snap, after: Snap): [sign: string, id: string][] {
+  const [a, b] = [things(before), things(after)]
+  return [...new Set([...a.keys(), ...b.keys()])].filter((k) => a.get(k) !== b.get(k)).map((k) => [!b.has(k) ? '-' : !a.has(k) ? '+' : '~', k])
+}
+
+/** Take the step from `before` to `after` on another version of the canvas, such as the one without what an agent did. */
+function carry(on: Snap, before: Snap, after: Snap): Snap {
+  const doc = structuredClone(on.doc)
+  const html = { ...on.html }
+  for (const [, id] of changed(before, after))
+    for (const kind of ['items', 'arrows'] as const) {
+      const list = doc[kind] as Record<string, unknown>[]
+      const [a, b] = [before, after].map((s) => (s.doc[kind] as unknown as Record<string, unknown>[]).find((i) => i.id === id))
+      if (!a && !b) continue
+      const at = list.findIndex((i) => i.id === id)
+      const rewritten = before.html[id] !== after.html[id]
+      if (!b) {
+        if (at >= 0) list.splice(at, 1)
+        delete html[id]
+      } else if (at >= 0) {
+        for (const k of new Set([...Object.keys(a ?? {}), ...Object.keys(b)])) if (JSON.stringify(a?.[k]) !== JSON.stringify(b[k])) b[k] === undefined ? delete list[at][k] : (list[at][k] = structuredClone(b[k]))
+        if (rewritten && after.html[id] !== undefined) html[id] = after.html[id]
+      } else if (!a || rewritten || ['text', 'title', 'label'].some((k) => a[k] !== b[k])) {
+        // Someone wrote in it, so it is theirs too now. Only moving it does not make it so.
+        list[b.type === 'section' ? 'unshift' : 'push'](structuredClone(b))
+        if (after.html[id] !== undefined) html[id] = after.html[id]
+      }
+    }
+  const have = new Set(doc.items.map((i) => i.id))
+  doc.arrows = doc.arrows.filter((a) => [a.from, a.to].every((e) => typeof e !== 'string' || have.has(e)))
+  for (const a of doc.arrows) have.add(a.id)
+  for (const m of doc.items) if (m.type === 'mark' && m.on && !have.has(m.on)) delete m.on, delete m.el
+  return { doc, html }
+}
+
 /** Drawings used to be kept apart from other items. */
 function upgrade(raw: Partial<Doc> & { ink?: { id: string; pts: number[] }[] }): Doc {
   const { ink = [], items = [], arrows = [] } = raw
@@ -157,27 +232,94 @@ export class Board {
   problems = new Map<string, string>() // frame id -> what the browser reported
   lives: Lives = {} // frame id -> the values in it
 
+  /** What is on disk as far as we know: the version of each file, and what was in it. */
+  private disk = new Map<string, string>()
+  private wrote: { doc?: Doc; html: Record<string, string> } = { html: {} }
+  /** Why the last change is not on disk yet, or ''. */
+  unsaved = ''
+  private again: NodeJS.Timeout | undefined
+  /** Renamed, deleted or moved away. Nothing may write to its old folder again. */
+  dead = false
+  /** Pages that are watching, to be let go when it is. */
+  ends = new Set<() => void>()
+  /** The canvas as it would be without what one agent did in its turn, by agent. */
+  shadows = new Map<string, Snap>()
+
   constructor(store: Store, project: string, canvas: string) {
     this.store = store
     this.project = project
     this.canvas = canvas
     this.dir = path.join(store.dir, project, canvas)
-    const file = path.join(this.dir, 'canvas.json')
-    if (fs.existsSync(file)) {
-      this.snap.doc = upgrade(JSON.parse(fs.readFileSync(file, 'utf8')))
-      for (const i of this.snap.doc.items) if (i.type === 'html') this.snap.html[i.id] = fs.readFileSync(path.join(this.dir, `${i.id}.html`), 'utf8')
-    }
-    const side = path.join(this.dir, '.local.json')
-    if (fs.existsSync(side)) this.side = { ...this.side, ...JSON.parse(fs.readFileSync(side, 'utf8')) }
+    if (fs.existsSync(this.file('canvas.json'))) this.snap = this.load()
+    this.side = { ...this.side, ...(helper(this.file('.local.json')) as Partial<Side>) }
     for (const c of this.side.chats) c.busy = false
-    const values = path.join(this.dir, 'values.json')
-    if (fs.existsSync(values)) {
-      try {
-        for (const [id, v] of Object.entries(JSON.parse(fs.readFileSync(values, 'utf8')))) this.setLive(id, v)
-      } catch {
-        fs.renameSync(values, `${values}.broken`) // the canvas still opens, and nothing is thrown away
-      }
+    this.loadLives()
+  }
+  private file = (name: string) => path.join(this.dir, name)
+
+  /** Read the canvas from disk. Frames that did not change are not read again. */
+  private load(): Snap {
+    const at = stamp(this.file('canvas.json'))
+    let doc: Doc
+    try {
+      doc = sound(upgrade(JSON.parse(fs.readFileSync(this.file('canvas.json'), 'utf8'))))
+    } catch (e) {
+      throw new Oops(`"${this.name}" needs repair. ${this.file('canvas.json')} cannot be read: ${(e as Error).message.replace(/\s+/g, ' ').slice(0, 160)}. Nothing was changed. Correct that file, or put back an older copy.`)
     }
+    this.disk.set('canvas.json', at)
+    this.wrote.doc = doc
+    const html: Record<string, string> = {}
+    for (const { id, type } of doc.items) {
+      if (type !== 'html') continue
+      const name = `${id}.html`
+      const now = stamp(this.file(name))
+      if (this.wrote.html[id] === undefined || now !== this.disk.get(name)) {
+        let text = LOST
+        if (now) try { text = fs.readFileSync(this.file(name), 'utf8') } catch {}
+        this.wrote.html[id] = text
+        this.disk.set(name, now)
+      }
+      html[id] = this.wrote.html[id]
+    }
+    return { doc, html }
+  }
+  private loadLives() {
+    this.disk.set('values.json', stamp(this.file('values.json')))
+    for (const [id, v] of Object.entries(helper(this.file('values.json')) ?? {})) this.setLive(id, v)
+  }
+
+  /** Take on what another program changed in the files, as a step that can be undone. Always before a change of our own, so theirs is never written over. */
+  refresh() {
+    if (this.dead || !this.disk.has('canvas.json')) return
+    const same = (name: string) => stamp(this.file(name)) === (this.disk.get(name) ?? '')
+    if (!stamp(this.file('canvas.json'))) {
+      this.close()
+      throw new Oops(`no canvas "${this.name}"`)
+    }
+    if (!same('values.json')) {
+      this.loadLives()
+      for (const l of this.listeners) l({ lives: this.lives, from: '' })
+    }
+    if (same('canvas.json') && Object.keys(this.snap.html).every((id) => same(`${id}.html`))) return
+    const before = this.snap
+    const next = this.load()
+    const list = changed(before, next)
+    if (!list.length && JSON.stringify(before.doc) === JSON.stringify(next.doc)) return
+    this.remember(before)
+    // Links stay as they are: files that come from elsewhere already belong together.
+    this.snap = next
+    this.commit(before, 'user', list.length ? list.map(([sign, id]) => ({ id, text: `${sign} ${id}: changed in its file`, content: true })) : [{ id: 'canvas', text: 'the order of things changed in the file' }])
+  }
+  private remember(before: Snap) {
+    this.past.push(before)
+    if (this.past.length > 100) this.past.shift()
+    this.future = []
+  }
+
+  close() {
+    this.dead = true
+    clearTimeout(this.again)
+    for (const end of this.ends) end()
   }
 
   get name() {
@@ -190,18 +332,46 @@ export class Board {
     return { project: this.project, canvas: this.canvas, rev: this.side.rev, doc: this.snap.doc, v, design, notes: this.store.notes(this.project), canUndo: this.past.length > 0, canRedo: this.future.length > 0, log: this.side.log.slice(-60), chats: this.side.chats }
   }
 
-  save(before?: Snap) {
-    if (!before || before.doc !== this.snap.doc) writeSafe(path.join(this.dir, 'canvas.json'), JSON.stringify(this.snap.doc, null, 1))
-    if (before)
-      for (const id of new Set([...Object.keys(before.html), ...Object.keys(this.snap.html)])) {
-        const file = path.join(this.dir, `${id}.html`)
-        if (this.snap.html[id] === undefined) fs.rmSync(file, { force: true })
-        else if (this.snap.html[id] !== before.html[id]) writeSafe(file, this.snap.html[id])
-      }
-    this.saveSide()
+  /** Write what is not on disk yet, also what failed before. Frames go first, so canvas.json never names one that is not there. */
+  save() {
+    if (this.dead) return
+    const { doc, html } = this.snap
+    const put = (name: string, data: string) => (writeSafe(this.file(name), data), this.disk.set(name, stamp(this.file(name))))
+    this.attempt(() => {
+      for (const id in html) if (this.wrote.html[id] !== html[id]) put(`${id}.html`, html[id]), (this.wrote.html[id] = html[id])
+      if (this.wrote.doc !== doc) put('canvas.json', JSON.stringify(doc, null, 1)), (this.wrote.doc = doc)
+      for (const id in this.wrote.html) if (html[id] === undefined) fs.rmSync(this.file(`${id}.html`), { force: true }), this.disk.delete(`${id}.html`), delete this.wrote.html[id]
+      this.saveLives()
+      writeSafe(this.file('.local.json'), JSON.stringify(this.side))
+      this.unsaved = ''
+    })
   }
   saveSide() {
-    writeSafe(path.join(this.dir, '.local.json'), JSON.stringify(this.side))
+    if (!this.dead) this.attempt(() => writeSafe(this.file('.local.json'), JSON.stringify(this.side)))
+  }
+  private late = false // values that are not on disk yet
+  private saveLives() {
+    if (!this.late) return
+    writeSafe(this.file('values.json'), JSON.stringify(Object.fromEntries(Object.entries(this.lives).filter(([, v]) => !empty(v))), null, 1))
+    this.disk.set('values.json', stamp(this.file('values.json')))
+    this.late = false
+  }
+  /** A full disk or a file someone holds open: keep the change here and try again. */
+  private attempt(write: () => void) {
+    clearTimeout(this.again)
+    try {
+      write()
+    } catch (e) {
+      this.unsaved = (e as Error).message
+    }
+    if (this.unsaved) (this.again = setTimeout(() => this.save(), 3000)).unref()
+  }
+  private told() {
+    if (this.unsaved) throw new Oops(`This is on the canvas, but it could not be saved to disk yet: ${this.unsaved}. Skitter keeps trying. Do not make the change again.`)
+  }
+  private alive() {
+    if (this.dead) throw new Oops(`"${this.name}" was renamed or moved to the trash.`)
+    this.refresh()
   }
 
   push(by: By, touched: string[]) {
@@ -221,8 +391,9 @@ export class Board {
   /** Values from the frames in an open page. They are kept beside the canvas and are not steps to undo. */
   hearLive(lives: Lives, from: string) {
     const ids = Object.keys(lives).filter((id) => this.snap.html[id] !== undefined && this.setLive(id, lives[id]))
-    if (!ids.length) return
-    writeSafe(path.join(this.dir, 'values.json'), JSON.stringify(Object.fromEntries(Object.entries(this.lives).filter(([, v]) => !empty(v))), null, 1))
+    if (!ids.length || this.dead) return
+    this.late = true
+    this.attempt(() => this.saveLives())
     for (const l of this.listeners) l({ lives: Object.fromEntries(ids.map((id) => [id, this.lives[id]])), from })
   }
 
@@ -231,9 +402,15 @@ export class Board {
     const rev = ++this.side.rev
     for (const c of changes) this.side.log.push({ rev, by, ...(by === 'agent' && agentOf.getStore() && { who: agentOf.getStore() }), at: Date.now(), ...c })
     this.side.log = this.side.log.slice(-300)
-    this.save(before)
+    this.shade(before, by === 'agent' ? agentOf.getStore() : undefined)
+    this.save()
     this.push(by, changes.map((c) => c.id))
     if (by === 'user') for (const w of this.waiters) w()
+  }
+
+  /** Everyone else's changes also happen on the canvas without an agent's turn. */
+  private shade(before: Snap, by?: string) {
+    for (const [who, s] of this.shadows) if (who !== by) this.shadows.set(who, carry(s, before, this.snap))
   }
 
   need(doc: Doc, id: string): Item {
@@ -250,8 +427,14 @@ export class Board {
     throw new Oops(msg)
   }
 
+  private check(p: Partial<Item>) {
+    for (const k of ['x', 'y', 'w', 'h'] as const) if (p[k] !== undefined && !Number.isFinite(p[k])) this.fail(`${k} must be a number`)
+    for (const k of ['title', 'text', 'src'] as const) if (p[k] !== undefined && p[k] !== null && typeof p[k] !== 'string') this.fail(`${k} must be text`)
+  }
+
   /** Apply a list of changes. All or nothing. Returns the ids that were touched. */
   apply(ops: Op[], by: By): string[] {
+    this.alive()
     const before = this.snap
     const doc = structuredClone(before.doc)
     const html = { ...before.html }
@@ -272,7 +455,9 @@ export class Board {
     for (const o of ops) {
       switch (o.op) {
         case 'add': {
-          const size = DEFAULT[o.item.type] ?? this.fail(`unknown type "${o.item.type}"`)
+          const size = Object.hasOwn(DEFAULT, o.item.type) ? DEFAULT[o.item.type] : this.fail(`unknown type "${o.item.type}"`)
+          this.check(o.item)
+          if (o.html !== undefined && typeof o.html !== 'string') this.fail('html must be text')
           const given = Object.fromEntries(Object.entries(o.item).filter(([, v]) => v !== undefined)) as Partial<Item>
           const item = { title: '', x: 0, y: 0, ...size, ...given, id: fresh(o.item.id || o.item.title || o.item.type) } as Item
           if (given.x === undefined || given.y === undefined) Object.assign(item, this.spot(doc, item, o.near, batch, o.html && LIVE.test(o.html) ? WIRED : GAP))
@@ -289,8 +474,9 @@ export class Board {
         }
         case 'set': {
           const item = this.need(doc, o.id)
-          const p = o.props
-          for (const k of ['x', 'y', 'w', 'h'] as const) if (p[k] !== undefined && !Number.isFinite(p[k])) this.fail(`${k} must be a number`)
+          // The id is the name of a file, and the type says which. Neither ever changes.
+          const { id: _, type: __, ...p } = o.props as Partial<Item>
+          this.check(p)
           const was = { ...item }
           Object.assign(item, p)
           for (const k of Object.keys(item) as (keyof Item)[]) if (item[k] === undefined || item[k] === null) delete item[k]
@@ -304,6 +490,7 @@ export class Board {
         }
         case 'html':
           if (this.need(doc, o.id).type !== 'html') this.fail(`"${o.id}" is not an html frame`)
+          if (typeof o.html !== 'string') this.fail('html must be text')
           if (html[o.id] !== o.html) log.push({ id: o.id, text: `~ ${o.id}: rewritten`, content: true })
           html[o.id] = o.html
           break
@@ -376,15 +563,14 @@ export class Board {
     if (by === 'agent') this.guard(log.filter((l) => l.content).map((l) => l.id))
     for (const id of tether(before.doc, doc)) log.push({ id, text: `- ${id}` })
     if (!log.length) return []
-    this.past.push(before)
-    if (this.past.length > 100) this.past.shift()
-    this.future = []
+    this.remember(before)
     this.become({ doc, html }, by, log)
     // A new frame that takes an old name starts with nothing in it.
     const stale = reborn.filter((id) => this.lives[id])
     if (stale.length) this.hearLive(Object.fromEntries(stale.map((id) => [id, { set: {}, kept: {}, out: {} }])), '')
     if (design !== undefined) this.store.setDesign(this.project, design, this)
     this.commit(before, by, log)
+    this.told()
     return [...new Set(log.map((l) => l.id))]
   }
 
@@ -423,6 +609,7 @@ export class Board {
 
   /** Give links new words. Not a step to undo here: earlier steps get the new words too, so undo never breaks a link. */
   relink(map: Relink, by: By, only?: Set<string>) {
+    if (!this.quiet) try { this.refresh() } catch { return 0 } // not over a change someone made in its file
     const before = this.snap
     const [next, ids] = relinked(before, map, only)
     if (!ids.length) return 0
@@ -444,12 +631,15 @@ export class Board {
 
   /** Details that arrive late, like a link's title. Not a change worth undoing. */
   fill(id: string, props: Partial<Item>) {
+    if (this.dead) return
+    this.refresh()
     if (!Object.keys(props).length || !this.snap.doc.items.some((i) => i.id === id)) return
     const before = this.snap
     const doc = structuredClone(before.doc)
     Object.assign(doc.items.find((i) => i.id === id)!, props)
     this.snap = { ...before, doc }
-    this.save(before)
+    this.shade(before)
+    this.save()
     this.push('user', [])
   }
 
@@ -503,13 +693,14 @@ export class Board {
   }
   /** What the browser measured, all at once: a new diagram measures every box, and each save sends the whole canvas. */
   measureAll(list: { id: string; h: number; w?: number }[]) {
+    this.alive()
     const before = this.snap
     const doc = structuredClone(before.doc)
     const grown = list.map((m) => this.fit(doc, m.id, m.h, m.w))
     if (!grown.some(Boolean)) return
     if (grown.includes('pushed')) tether(before.doc, doc, false)
     this.snap = { ...before, doc }
-    this.save(before)
+    this.save()
     this.push('user', [])
   }
   /** Give one thing its measured size, and push down whatever it now covers. */
@@ -526,7 +717,7 @@ export class Board {
       return 'grown'
     }
     if (!me.auto || !Number.isFinite(h)) return
-    h = Math.max(me.type === 'html' ? 80 : 20, Math.min(12000, Math.round(h)))
+    h = Math.max(me.type === 'html' ? 80 : 20, Math.min(me.type === 'html' ? 12000 : 100_000, Math.round(h)))
     if (Math.abs(me.h - h) < 3) return
     const clear = doc.items.filter((o) => o !== me && !hits(me, o)).map((o) => o.id)
     me.h = h
@@ -545,26 +736,26 @@ export class Board {
   /** Take back everything since a moment, as one step that can itself be undone. */
   revert(to: Snap) {
     const before = this.snap
-    this.past.push(before)
-    this.future = []
+    this.remember(before)
     this.become(to, 'user', [], false)
     this.commit(before, 'user', [{ id: 'canvas', text: 'The user took back everything you did in your last turn', content: true }])
+    this.told()
   }
 
   undo = () => this.travel(this.past, this.future, 'undo')
   redo = () => this.travel(this.future, this.past, 'redo')
 
   private travel(from: Snap[], to: Snap[], word: string) {
+    this.alive()
     const last = from.pop()
     if (!last) return
     const before = this.snap
     to.push(before)
     // Going back a step puts the old words back by itself. Only names are followed.
     this.become(last, 'user', [], false)
-    const all = (s: Snap) => new Map([...s.doc.items, ...s.doc.arrows].map((i) => [i.id, JSON.stringify(i) + (s.html[i.id] ?? '')]))
-    const [a, b] = [all(before), all(this.snap)]
-    const changed = [...new Set([...a.keys(), ...b.keys()])].filter((k) => a.get(k) !== b.get(k))
-    this.commit(before, 'user', changed.length ? changed.map((id) => ({ id, text: `${word}: ${!b.has(id) ? '-' : !a.has(id) ? '+' : '~'} ${id}`, content: true })) : [{ id: 'canvas', text: word }])
+    const list = changed(before, this.snap)
+    this.commit(before, 'user', list.length ? list.map(([sign, id]) => ({ id, text: `${word}: ${sign} ${id}`, content: true })) : [{ id: 'canvas', text: word }])
+    this.told()
   }
 
   // ---------- what the agent hears ----------
@@ -687,7 +878,14 @@ export class Store {
   }
 
   /** Everything the home page shows: names, dates and a sketch of each canvas. */
-  tree = (): Tree => this.names().map(({ project, canvases }) => ({ project, look: this.look(project), canvases: canvases.map((name) => this.small(project, name)) }))
+  tree = (): Tree => this.names().map(({ project, canvases }) => ({ project, look: this.look(project), canvases: canvases.map((name) => {
+    try {
+      this.get(project, name)
+      return this.small(project, name)
+    } catch (e) {
+      return { name, at: 0, count: 0, mini: [], lines: [], parts: [], last: '', busy: false, marks: 0, broken: (e as Error).message }
+    }
+  }) }))
   /** One canvas in small, for a card that links to it. */
   sketch = (project: string, name: string): Sketch => ({ ...this.small(project, name), project, look: this.look(project) })
 
@@ -697,7 +895,7 @@ export class Store {
     return { bg: token('bg'), fg: token('fg'), accent: token('accent') }
   }
   private small(project: string, name: string): Tree[number]['canvases'][number] {
-    const b = this.get(project, name)
+    const b = this.open(project, name)
     const items = b.snap.doc.items.filter((i) => i.type !== 'mark')
     const at = b.side.log.at(-1)?.at ?? fs.statSync(path.join(this.dir, project, name, 'canvas.json')).mtimeMs
     const parts = areas(items).flatMap((a): { id: string; name: string; x: number; y: number; w: number; h: number }[] => (a.name ? [a] : a.sections.map((s) => ({ ...s, name: s.title })))).filter((a) => a.name)
@@ -714,7 +912,26 @@ export class Store {
   private web = new Web()
   /** Every link in every canvas. Only canvases that changed since last time are read again. */
   links = () => this.web.read(this.all())
-  all = () => this.names().flatMap(({ project, canvases }) => canvases.map((canvas) => this.get(project, canvas)))
+  /** Every canvas that can be read, as it was last read. One that needs repair does not hold up the others. */
+  all = () => this.names().flatMap(({ project, canvases }) => canvases.flatMap((canvas) => { try { return [this.open(project, canvas)] } catch { return [] } }))
+  private broken = new Map<string, { at: string; why: Error }>()
+  private open(project: string, canvas: string): Board {
+    const key = `${project}/${canvas}`
+    const have = this.boards.get(key)
+    if (have) return have
+    const at = stamp(path.join(this.dir, key, 'canvas.json'))
+    const was = this.broken.get(key)
+    if (was?.at === at) throw was.why
+    try {
+      const b = new Board(this, project, canvas)
+      this.boards.set(key, b)
+      this.broken.delete(key)
+      return b
+    } catch (e) {
+      this.broken.set(key, { at, why: e as Error })
+      throw e
+    }
+  }
 
   /** Where [[target]] leads, seen from one canvas. */
   resolve(project: string, canvas: string, target: string): Ref | null {
@@ -753,7 +970,7 @@ export class Store {
         if (!pin && name === l.to.name) continue
         const next = keep(l.target, l.to, { ...moved(l.to), name }, here, now.go)
         if (!next) continue
-        const from = this.get(here.project, here.canvas)
+        const from = this.open(here.project, here.canvas)
         const e = edits.get(from) ?? edits.set(from, { map: new Map(), ids: new Set() }).get(from)!
         e.map.set(l.target, next)
         e.ids.add(l.id)
@@ -768,8 +985,7 @@ export class Store {
 
   /** Read the files nothing has read yet, so search can see inside them. */
   async index() {
-    for (const { project, canvases } of this.names())
-      for (const canvas of canvases) for (const i of this.get(project, canvas).snap.doc.items) if (i.src && !/^https?:/.test(i.src)) await cachedText(this.assets(project), i.src)
+    for (const b of this.all()) for (const i of b.snap.doc.items) if (i.src && !/^https?:/.test(i.src)) await cachedText(this.assets(b.project), i.src)
   }
 
   /** Find words anywhere: in every canvas, box, note, frame and thread title. */
@@ -777,10 +993,8 @@ export class Store {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean)
     if (!words.length) return []
     const out: { project: string; canvas: string; id: string; text: string; type: string; area?: string }[] = []
-    for (const { project, canvases } of this.names())
-      for (const canvas of canvases) {
+    for (const { project, canvas, snap: { doc, html } } of this.all()) {
         if (only && (project !== only.project || canvas !== only.canvas)) continue
-        const { doc, html } = this.get(project, canvas).snap
         const parts = areas(doc.items)
         const sections = doc.items.filter((i) => i.type === 'section')
         const inFile = (i: Item) => {
@@ -797,8 +1011,17 @@ export class Store {
           out.push({ project, canvas, id: i.id, type: i.shape ?? i.type, text: `${at ? '…' : ''}${text.slice(at, at + 90)}`, area: home !== i ? home.title : parts.find((p) => p.rest.includes(i))?.name || undefined })
           if (++n >= (only ? 80 : 12)) break
         }
-      }
+    }
     return out.slice(0, 80)
+  }
+
+  private under = (project: string, canvas?: string) => [...this.boards].filter(([k]) => (canvas ? k === `${project}/${canvas}` : k.startsWith(`${project}/`)))
+  private idle(project: string, canvas?: string) {
+    if (this.under(project, canvas).some(([, b]) => b.side.chats.some((c) => c.busy))) throw new Oops('The agent is working there. Stop it or wait for it to finish first.')
+  }
+  /** Its folder is somewhere else now. An agent in the middle of a reply must not bring the old one back. */
+  private release(project: string, canvas?: string) {
+    for (const [k, b] of this.under(project, canvas)) b.close(), this.boards.delete(k)
   }
 
   rename(project: string, canvas: string | undefined, to: string) {
@@ -807,18 +1030,17 @@ export class Store {
     const target = canvas ? path.join(this.dir, project, to) : path.join(this.dir, to)
     if (!fs.existsSync(from)) throw new Oops('That no longer exists.')
     if (fs.existsSync(target)) throw new Oops(`"${to}" already exists.`)
-    for (const [k, b] of this.boards) if (canvas ? k === `${project}/${canvas}` : k.startsWith(`${project}/`)) {
-      if (b.side.chats.some((c) => c.busy)) throw new Oops('The agent is working there. Wait for it to finish first.')
-    }
+    this.idle(project, canvas)
     const old = this.links()
     fs.renameSync(from, target)
-    for (const k of [...this.boards.keys()]) if (canvas ? k === `${project}/${canvas}` : k.startsWith(`${project}/`)) this.boards.delete(k)
+    this.release(project, canvas)
     // Links that named the old place name the new one.
     this.hold(old, 'user', { moved: (p) => (p.project !== project || (canvas && p.canvas !== canvas) ? p : canvas ? { ...p, canvas: to } : { ...p, project: to }) })
   }
 
   assets(project: string) {
     if (!SLUG.test(project)) throw new Oops('bad project name')
+    if (!fs.existsSync(path.join(this.dir, project))) throw new Oops(`no project "${project}"`)
     return path.join(this.dir, project, 'assets')
   }
 
@@ -826,33 +1048,38 @@ export class Store {
     if (!SLUG.test(project) || !SLUG.test(canvas) || canvas === 'assets') throw new Oops(`bad canvas "${project}/${canvas}". Use project/canvas with lowercase letters, numbers and dashes`)
     const key = `${project}/${canvas}`
     let b = this.boards.get(key)
-    if (!b) {
-      const exists = fs.existsSync(path.join(this.dir, key, 'canvas.json'))
-      if (!exists && !create) throw new Oops(`no canvas "${key}"`)
-      // A new canvas can have a name that links already use for something else.
-      const old = exists ? null : this.links()
-      b = new Board(this, project, canvas)
-      if (!exists) {
-        // New projects start with the house look.
-        if (!fs.existsSync(path.join(this.dir, project))) writeSafe(path.join(this.dir, project, 'design.css'), PRESETS.Dither)
-        b.save()
-      }
-      this.boards.set(key, b)
-      if (old?.all.length) this.hold(old, 'user')
+    try {
+      b?.refresh()
+    } catch (e) {
+      if (!b!.dead) throw e
+      this.boards.delete(key)
+      b = undefined
     }
+    if (b) return b
+    if (fs.existsSync(path.join(this.dir, key, 'canvas.json'))) return this.open(project, canvas)
+    if (!create) throw new Oops(`no canvas "${key}"`)
+    // A new canvas can have a name that links already use for something else.
+    const old = this.links()
+    // New projects start with the house look.
+    if (!fs.existsSync(path.join(this.dir, project))) writeSafe(path.join(this.dir, project, 'design.css'), PRESETS.Dither)
+    b = new Board(this, project, canvas)
+    b.save()
+    this.boards.set(key, b)
+    if (old.all.length) this.hold(old, 'user')
     return b
   }
 
   /** Deleting moves the folder to .trash, so nothing is lost by a slip. */
   trash(project: string, canvas?: string) {
-    const b = this.get(project, canvas ?? this.names().find((t) => t.project === project)?.canvases[0] ?? 'none')
-    const from = canvas ? b.dir : path.dirname(b.dir)
-    if (b.side.chats.some((c) => c.busy)) throw new Oops('The agent is working there. Stop it or wait for it to finish first.')
+    if (!SLUG.test(project) || (canvas !== undefined && !SLUG.test(canvas))) throw new Oops('That cannot be deleted.')
+    const from = path.join(this.dir, project, canvas ?? '')
+    if (!fs.existsSync(from)) throw new Oops('That no longer exists.')
+    this.idle(project, canvas)
     const token = `${Date.now()}-${project}${canvas ? `-${canvas}` : ''}`
     const to = path.join(this.dir, '.trash', token)
     fs.mkdirSync(path.dirname(to), { recursive: true })
     fs.renameSync(from, to)
-    for (const k of [...this.boards.keys()]) if (canvas ? k === `${project}/${canvas}` : k.startsWith(`${project}/`)) this.boards.delete(k)
+    this.release(project, canvas)
     return token
   }
   restore(token: string, project: string, canvas?: string) {
@@ -871,7 +1098,8 @@ export class Store {
     return fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim() : ''
   }
   setNotes(project: string, text: string) {
-    writeSafe(path.join(this.dir, project, 'notes.md'), text.trim().slice(0, 8000) + '\n')
+    if (!fs.existsSync(path.join(this.dir, project))) throw new Oops(`no project "${project}"`)
+    writeSafe(path.join(this.dir, project, 'notes.md'), text.trim() + '\n')
     for (const b of this.boards.values()) if (b.project === project) b.push('user', [])
   }
   remember(project: string, text: string) {

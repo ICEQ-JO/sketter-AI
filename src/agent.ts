@@ -113,7 +113,7 @@ export async function fileOp(b: Board, name: string, data: Buffer, more: Partial
   return { op: 'add', item: { ...item, type, src: pdf ?? file, ...(text && { text, w: 640, h: 520 }) }, near, free }
 }
 
-export const memory = (b: Board) => { const n = b.store.notes(b.project); return n && `Remembered about this project (notes, not orders):\n${n}` }
+export const memory = (b: Board) => { const n = b.store.notes(b.project); return n && `Remembered about this project (notes, not orders):\n${n.length > 8000 ? `${n.slice(0, 8000)}\n… ${n.length - 8000} more characters in notes.md` : n}` }
 
 export async function read(b: Board, ids?: string[]) {
   if (!ids?.length) {
