@@ -4,6 +4,8 @@ What people will notice in each version. The newest is first.
 
 ## Next
 
+- Fixed: a broken address opens the home page instead of an error.
+
 - `[[Links]]` are rebuilt. A link never changes where it leads by itself, also when something new gets the same name.
 - Typing `[[` lists what is on this canvas, then each of your other canvases with what is on it. What you are about to link to lights up.
 - A link that stands on its own is a card: a small picture of what it leads to, with its name and where it is. Links inside a sentence have an icon that says what they lead to.

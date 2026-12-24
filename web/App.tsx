@@ -4,17 +4,20 @@ import { post, setOnError, type Where } from './api.ts'
 import { setBrains, type BrainInfo } from './brain.tsx'
 import { Board } from './board.tsx'
 import { Home } from './home.tsx'
+import { parseHash } from './hash.ts'
 import { moved, SHOT, type Say } from './util.ts'
 
 export type Info = { tree: Tree; chat: boolean; brains: BrainInfo[]; presets: Record<string, string>; mcp: string[]; mcpEnv: Record<string, string>; dir: string }
 
 const readHash = (): Where | null => {
-  const [project, canvas, item] = decodeURIComponent(location.hash.slice(1)).split('/')
-  if (project && canvas && item) {
+  const route = parseHash(location.hash)
+  if (!route) return null
+  const { project, canvas, item } = route
+  if (item) {
     sessionStorage.setItem('skitter-goto', item)
     history.replaceState(null, '', `#${project}/${canvas}`)
   }
-  return project && canvas ? { project, canvas } : null
+  return { project, canvas }
 }
 
 export function App() {
