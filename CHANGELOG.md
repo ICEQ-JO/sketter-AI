@@ -12,6 +12,7 @@ What people will notice in each version. The newest is first.
 - You see what Claude is drawing while it writes it, not only when a piece is finished. When it is done, the view steps back to show all of it.
 - Looking at its own work takes an agent about a third of the time, and replies say if something overlaps or does not fit.
 - A note that is made wider or higher keeps fitting its text.
+- Fixed: on a phone the chat box covered half of the tools, and long messages were squeezed into a narrow column.
 - A new logo.
 
 ## 0.5.0, 24 December 2026
