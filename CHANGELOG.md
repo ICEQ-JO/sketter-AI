@@ -9,6 +9,7 @@ What people will notice in each version. The newest is first.
 - A chart as wide as a slide is no longer taken for one.
 - Long and wide diagrams can be read: after the whole, the talk goes along them up close.
 - In that plan, drag to change the order, leave things out and put them back.
+- Agents know about presenting, and can choose what is in the talk and in which order. They are also told the right version of Skitter.
 - Websites are live while you present, and a click in a video, post or document no longer stops the arrow keys and clicker.
 - One slide turns into the next at once, with no empty screen in between, and the edges of the screen take the slide's color.
 - `G` shows all slides as pictures. A click goes on, `B` makes the screen dark, and the talk has an end.

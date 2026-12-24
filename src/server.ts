@@ -137,7 +137,7 @@ const server = http.createServer(async (req, res) => {
       if (b === 'read') return json({ text: await agent.read(board, d.ids) })
       if (b === 'write') return json({ text: await agent.write(board, d.items ?? [], d.arrows, d.localFiles === true) })
       if (b === 'diagram') return json({ text: await agent.diagram(board, String(d.text ?? ''), d) })
-      if (b === 'edit') return json({ text: await agent.edit(board, d.changes, d.arrows, d.arrange, d.design, { remember: d.remember, forget: d.forget }) })
+      if (b === 'edit') return json({ text: await agent.edit(board, d.changes, d.arrows, d.arrange, d.design, { remember: d.remember, forget: d.forget, talk: d.talk }) })
       if (b === 'see') return json(await agent.see(board, d.ids, BASE))
       if (b === 'changes') {
         const gone = new AbortController()

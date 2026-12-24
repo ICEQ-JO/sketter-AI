@@ -535,6 +535,23 @@ test('before a talk you choose: the slides, everything, or what is selected', ()
   assert.deepEqual(cast(whole, { what: 'all' }, (id) => id === 'a').map((s) => s.id), ['b', 's1', 's2']) // left out by hand stays out
 })
 
+test('an agent sets what is in the talk, and in which order', async () => {
+  const b = board()
+  b.apply(['a', 'b', 'c'].map((id, n) => ({ op: 'add', item: { type: 'html', id, x: 0, y: n * 900, w: 1280, h: 720 }, html: '' })), 'user')
+  b.apply([{ op: 'add', item: { type: 'section', id: 'plan', title: 'Plan', x: 5000, y: 0, w: 600, h: 400 } }, { op: 'add', item: { type: 'note', id: 'inside', text: 'Hi', x: 5100, y: 100 } }], 'user')
+  const talk = (...ids: string[]) => edit(b, undefined, undefined, undefined, undefined, { talk: ids })
+  const now = () => deck(b.snap.doc.items, b.snap.doc.arrows).filter((s) => !s.out).map((s) => s.id)
+  assert.match(await talk('c', 'inside', 'a'), /The talk: 1 c, 2 plan, 3 a/)
+  assert.deepEqual(now(), ['c', 'plan', 'a'])
+  b.apply([{ op: 'add', item: { type: 'youtube', id: 'film', src: 'https://www.youtube.com/embed/x', x: 1400, y: 0, w: 960, h: 540 } }], 'user')
+  assert.match(await talk('film'), /The talk: 1 a\nfilm is beside a/)
+  await talk('c', 'inside', 'a')
+  await assert.rejects(talk('nothing'))
+  assert.deepEqual(now(), ['c', 'plan', 'a'])
+  await talk()
+  assert.deepEqual(now(), ['a', 'b', 'c'])
+})
+
 test('reading goes down a column that stands beside something tall, and across a grid', () => {
   const r = (id: string, x: number, y: number, w = 100, h = 100) => ({ id, x, y, w, h })
   const order = (...l: ReturnType<typeof r>[]) => reading(l).map((i) => i.id).join('')

@@ -5,6 +5,7 @@ import path from 'node:path'
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { z } from 'zod'
+import about from '../package.json' with { type: 'json' } // built in: the desktop app copies this file out alone
 import { guide } from './guide.ts'
 import { ARRANGE, COLORS, FILLS, SHAPES } from './types.ts'
 
@@ -46,7 +47,7 @@ async function call(name: string, data: object = {}) {
   }
 }
 
-const server = new McpServer({ name: 'skitter', version: '0.4.1' }, { instructions: guide(BASE) })
+const server = new McpServer({ name: 'skitter', version: about.version }, { instructions: guide(BASE) })
 const canvas = z.string().describe('"project/canvas"')
 const ids = z.array(z.string()).optional()
 const look = { readOnlyHint: true }
@@ -106,6 +107,7 @@ server.registerTool(
         .optional(),
       arrows,
       arrange: z.object({ ids: z.array(z.string()), as: z.enum(ARRANGE) }).optional(),
+      talk: z.array(z.string()).optional().describe('ids to present, in order. The rest is left out. [] goes back to the usual order'),
       remember: z.string().optional().describe('one lasting decision or preference for this project'),
       forget: z.string().optional().describe('words from a remembered line that no longer holds'),
       design: z.string().optional().describe('new design.css for the whole project, or a preset name'),

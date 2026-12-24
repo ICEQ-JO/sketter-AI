@@ -136,6 +136,7 @@ Press `Shift+P` or Present. The canvas itself becomes the plan: every stop has a
 - In the plan, click a stop to start there, drag it in the strip to move it, and use its × to leave it out. What is left out is faded: click it to put it in. With keys: `←` and `→` choose where to start, with `Shift` they move the stop, `Delete` leaves it out.
 - Everything works while you present: videos play, posts can be clicked, PDFs, documents and websites scroll, sliders move. In a browser, some websites do not allow themselves to be shown inside another page. Those are a picture that scrolls; the desktop app shows them for real.
 - Click into a website and it gets your keys, so you can type. Move the pointer off it and the arrow keys and clicker turn slides again.
+- An agent can set up the talk for you: ask it what to show and in which order.
 - An agent can keep working on the canvas meanwhile. A slide that listens for clicks keeps them.
 
 ### Finding your way
