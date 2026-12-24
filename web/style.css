@@ -194,6 +194,8 @@ button.update { background: var(--hot); color: #200803; font-weight: 600; } butt
 .body { position: relative; isolation: isolate; width: 100%; height: 100%; overflow: hidden; background: var(--panel); }
 :is(.is-shape, .is-ink, .is-section, .is-text, .is-note) .body { background: none; overflow: visible; }
 .body iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: transparent; }
+/* Posts are light pages. Told so, the browser leaves their corners clear instead of white. */
+.body iframe[src*='platform.twitter.com'] { color-scheme: light; }
 .is-html .body { border-radius: 4px; box-shadow: 0 0 0 1px light-dark(#0f171c14, #ffffff14); }
 :is(.is-youtube, .is-embed, .is-web, .is-pdf, .is-docx, .is-file, .is-image, .is-video) .body { border-radius: 10px; }
 :is(.is-web, .is-pdf, .is-docx, .is-file) .body { box-shadow: 0 0 0 1px var(--line); }
