@@ -36,3 +36,4 @@ Say what you checked, and what you could not. Windows and Mac run on GitHub when
 - **HTML inside an SVG gets its own layer in Chrome.** A few hundred make moving around slow, so words on arrows stand beside the lines.
 - **Every save sends the whole canvas.** Things that happen to many items at once have to go in one request.
 - **A frame's size can change after it loads.** `Board.measure` moves what is below it.
+- **Text moved from the guide to a tool can change what agents do.** Without the diagram example in `src/guide.ts`, Claude Sonnet moved finished diagrams around by hand in 6 of 8 runs instead of 2 of 8, for twice the tokens. Two runs did not show it. Compare old and new with real runs, eight or more each.
