@@ -24,13 +24,16 @@ export function ditherPath(w: number, h: number) {
   return d
 }
 
+const REST = 12_000
+
 /** Slow dunes in one-bit dots. The pointer lights them up. Draws only while visible. */
 export function Dunes({ className, sun = false, up = true }: { className: string; sun?: boolean; up?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null)
   // The sun waits on the horizon and climbs when there is something to do.
-  const climb = useRef({ to: 1, now: up ? 1 : 0, paint: () => {} })
+  const climb = useRef({ to: 1, now: up ? 1 : 0, paint: () => {}, wake: () => {} })
   useEffect(() => {
     climb.current.to = up ? 1 : 0
+    climb.current.wake()
     if (calm()) climb.current.paint()
   }, [up])
   useEffect(() => {
@@ -92,13 +95,21 @@ export function Dunes({ className, sun = false, up = true }: { className: string
       }
       g.putImageData(image, 0, 0)
     }
+    // The wind lies down after a while, and picks up when someone moves.
+    let until = performance.now() + REST
     const loop = (ms: number) => {
-      frame = seen ? requestAnimationFrame(loop) : 0
+      frame = seen && ms < until ? requestAnimationFrame(loop) : 0
       if (ms - last < 40) return
       last = ms
       paint(ms)
     }
+    const wake = () => {
+      until = performance.now() + REST
+      if (seen && !frame) frame = requestAnimationFrame(loop)
+    }
+    climb.current.wake = wake
     const move = (e: PointerEvent) => {
+      wake()
       const b = el.getBoundingClientRect()
       if (e.clientY > b.bottom + 40) return
       Object.assign(mouse, { x: (e.clientX - b.left) / CELL, y: (e.clientY - b.top) / CELL, on: 1 })

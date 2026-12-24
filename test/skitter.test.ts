@@ -8,6 +8,7 @@ import { outside } from '../web/cull.ts'
 import { parseHash } from '../web/hash.ts'
 import { diagram, edit, read, write, linkOp } from '../src/agent.ts'
 import { areas, heading, reading } from '../src/areas.ts'
+import { paces } from '../web/pace.ts'
 import { cast, choices, deck, walk, type Stop } from '../src/deck.ts'
 import { draft, partial } from '../src/draft.ts'
 import { parseDiagram, sizeFor } from '../src/diagram.ts'
@@ -714,6 +715,16 @@ test('an agent sets what is in the talk, and in which order', async () => {
   assert.deepEqual(now(), ['c', 'plan', 'a'])
   await talk()
   assert.deepEqual(now(), ['a', 'b', 'c'])
+})
+
+test('frames draw as often as they can be seen', () => {
+  const view = { x: 0, y: 0, w: 1600, h: 900, k: 1 }
+  const box = (x: number, w: number) => ({ x, y: 0, w, h: w / 2 })
+  const rate = (list: ReturnType<typeof box>[], views = [view], use: (n: number) => 'full' | 'some' | null = () => null) => paces(list, views, use)
+  assert.deepEqual(rate([box(0, 800), box(0, 300), box(0, 100), box(0, 20), box(5000, 800)]), [null, 12, 6, 0, 0])
+  assert.deepEqual(rate([900, 800, 700, 600, 500].map((w) => box(0, w))), [null, null, null, null, 12]) // only the biggest at full speed
+  assert.deepEqual(rate([box(5000, 800)], [view, { ...view, x: 4800 }]), [null]) // awake before the camera arrives
+  assert.deepEqual(rate([box(0, 20), box(0, 20)], [view], (n) => (n ? 'some' : 'full')), [null, 6]) // in use, and used before
 })
 
 test('reading goes down a column that stands beside something tall, and across a grid', () => {

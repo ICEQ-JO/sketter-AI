@@ -641,6 +641,59 @@ describe('a person', { concurrency: 4 }, () => {
     await see('.board.tool-select')
   })
 
+  // ---------- frames that rest ----------
+
+  const ticking = '<p id=n>0</p><p id=t></p><script>requestAnimationFrame(function f() { n.textContent = +n.textContent + 1; t.textContent = performance.now(); requestAnimationFrame(f) })</script>'
+
+  use('draws a small frame less often, a tiny one not at all, and goes on where it stopped', 'pace', [frame('clock', 0, ticking, [600, 400])], async ({ page, inside }) => {
+    const f = await inside('clock')
+    const read = (id: string) => f.$eval(id, (e) => +e.textContent!)
+    const drawn = async () => { const a = await read('#n'); await new Promise((r) => setTimeout(r, 1000)); return (await read('#n')) - a }
+    const wide = () => page.$eval('[data-id=clock]', (e) => e.getBoundingClientRect().width)
+    const zoomTo = async (px: number) => { while ((await wide()) > px) await page.keyboard.press('-'), await new Promise((r) => setTimeout(r, 60)) }
+    await page.mouse.move(5, 500)
+    await zoomTo(150)
+    await soon(async () => { const n = await drawn(); assert.ok(n > 0 && n <= 8, `${n} times a second`) })
+    await zoomTo(30)
+    await soon(async () => assert.equal(await drawn(), 0))
+    const stopped = await read('#t')
+    await new Promise((r) => setTimeout(r, 1500))
+    await page.keyboard.press('0')
+    await soon(async () => assert.ok((await read('#t')) > stopped))
+    assert.ok((await read('#t')) - stopped < 1400, 'its clock stood still too')
+  })
+
+  // The desktop app takes the picture. Here a stand-in does.
+  const camera = () => {
+    if (self !== top) return
+    const w = window as any
+    const now = Date.now
+    Date.now = () => now() + (w.later ?? 0)
+    w.skitterApp = { onNews: () => () => {}, news: async () => null, dark: () => {}, snap: async () => ((w.shots = (w.shots ?? 0) + 1), new ArrayBuffer(8)) }
+    localStorage.setItem('skitter-view:web/away', JSON.stringify({ x: 300, y: 200, k: 0.4 }))
+  }
+  const rows: Op[] = [...Array(8)].map((_, i) => ({ op: 'add', item: { id: `f${i}`, type: 'html', title: `f${i}`, x: i < 1 ? 0 : 12_000, y: i * 500, w: 600, h: 400 }, html: ticking }))
+  use('takes a frame nobody saw for a while out of memory, and back when you return or it changes', 'away', rows, async ({ page, see, gone, inside }) => {
+    const page0 = '[data-id=f0] iframe'
+    const far = async (x: number) => { await page.mouse.move(900, 600); await page.mouse.wheel({ deltaX: x }) }
+    const leave = async () => {
+      await far(5000)
+      await new Promise((r) => setTimeout(r, 500))
+      await page.evaluate(() => void ((window as any).later = ((window as any).later ?? 0) + 40_000))
+      await see('[data-id=f0] .stand-in')
+      await gone(page0)
+    }
+    await inside('f0')
+    await page.waitForFunction(() => (window as any).shots > 0)
+    await leave()
+    await far(-5000)
+    await inside('f0')
+    await gone('[data-id=f0] .stand-in')
+    await leave()
+    await post('ops', { project: 'web', canvas: 'away', ops: [{ op: 'html', id: 'f0', html: '<p>New</p>' }] })
+    await see(page0)
+  }, { first: camera })
+
   // ---------- getting there ----------
 
   use('gets home from an address that makes no sense', '', [], async ({ page, see }) => {

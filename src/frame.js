@@ -3,6 +3,54 @@
 (() => {
   const send = (sk, data = {}) => parent !== window && parent.postMessage({ sk, ...data }, '*')
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+
+  // ---------- pace ----------
+  // The canvas says how often this may draw, so a hundred small frames do not each redraw sixty times a second.
+  // While it stands still its clock stands still too, and it goes on where it was.
+  const [tick, real] = [requestAnimationFrame.bind(window), performance.now.bind(performance)]
+  let fps = null, queue = new Map(), batch = queue, turn = 0, round = 0, due = 0, lost = 0, since = 0, held = []
+  const plan = () => {
+    if (due || fps === 0 || !queue.size) return
+    // One beat for every frame on the canvas, by the clock of the computer. Each on its own would keep the whole screen busy.
+    const me = (due = ++round)
+    const go = () => tick((t) => me === due && draw(t))
+    fps ? setTimeout(go, 1000 / fps - (Date.now() % (1000 / fps))) : go()
+  }
+  const draw = (t) => {
+    due = 0
+    if (fps === 0) return
+    batch = queue
+    queue = new Map()
+    for (const [id, fn] of batch) if (batch.has(id)) try { fn(t - lost) } catch (e) { reportError(e) }
+    plan()
+  }
+  window.requestAnimationFrame = (fn) => (queue.set(++turn, fn), plan(), turn)
+  window.cancelAnimationFrame = (id) => (queue.delete(id), batch.delete(id), undefined)
+  performance.now = () => (fps === 0 ? since : real()) - lost
+  const pace = (n) => {
+    if (n === fps) return
+    if (n === 0) {
+      since = real()
+      held = document.getAnimations().filter((a) => a.playState === 'running')
+      for (const a of held) a.pause()
+      for (const s of document.querySelectorAll('svg')) s.pauseAnimations?.()
+    } else if (fps === 0) {
+      lost += real() - since
+      for (const a of held) a.play()
+      for (const s of document.querySelectorAll('svg')) s.unpauseAnimations?.()
+    }
+    fps = n
+    due = 0
+    plan()
+  }
+  addEventListener('message', (e) => e.source === parent && e.data?.sk === 'pace' && pace(e.data.fps))
+  // What someone plays with, or can hear, is left alone.
+  let beat = 0
+  for (const type of ['pointerdown', 'keydown', 'input', 'wheel']) addEventListener(type, (e) => e.isTrusted && Date.now() - beat > 5000 && ((beat = Date.now()), send('used')), { capture: true, passive: true })
+  const sound = () => send('loud', { on: [...document.querySelectorAll('video, audio')].some((m) => !m.paused && !m.muted) })
+  for (const type of ['play', 'pause', 'ended', 'volumechange']) addEventListener(type, sound, true)
+  for (const k of ['AudioContext', 'webkitAudioContext']) if (window[k]) window[k] = class extends window[k] { constructor(...a) { super(...a), send('loud', { on: true }) } }
+
   addEventListener('error', (e) => send('error', { message: e.message || `could not load ${e.target?.src || e.target?.href}` }), true)
   addEventListener('unhandledrejection', (e) => send('error', { message: String(e.reason) }))
 

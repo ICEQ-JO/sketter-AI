@@ -2,6 +2,11 @@
 
 What people will notice in each version. The newest is first.
 
+## Next
+
+- Canvases full of moving frames take much less power. Small ones draw less often, tiny ones rest, and what you look at or use runs at full speed. In the desktop app, frames nobody has looked at for a while leave memory and come back as you return. Ctrl K, then "Let every frame run at full speed", turns it off.
+- An empty canvas uses no power when nobody is moving: the dunes lie down after 12 seconds.
+
 ## 0.7.0, 25 December 2026
 
 - Presenting goes topic by topic, and says which topic and section you are in.

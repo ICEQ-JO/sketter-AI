@@ -18,6 +18,7 @@ import { crossfade, bounds, Camera, type Rect } from './camera.ts'
 import { ChatPanel } from './chat.tsx'
 import { brush, brushes, KNOWS, only } from './brush.ts'
 import { Cull } from './cull.ts'
+import { Pace } from './pace.ts'
 import { Connect } from './connect.tsx'
 import { Dunes } from './dither.tsx'
 import { NewName } from './home.tsx'
@@ -206,6 +207,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       const shown = !!f.closest('.showing') // on the slide being presented
       const real = navigator.userActivation?.isActive ?? true
       const clicked = (mode === 'use' || shown) && document.activeElement === f && real
+      if (d.sk === 'hello' || d.sk === 'used' || d.sk === 'loud') pace.hear(id, d)
       if (d.sk === 'size') {
         if (item.auto && Math.abs(d.h - item.h) > 3) measure(where, { id, h: d.h })
         const s = seen.current.get(id) ?? {}
@@ -323,6 +325,8 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const trail = useRef<{ list: Stop[]; at: number }>({ list: [], at: -1 })
   const edges = useRef(() => {})
   const cull = useMemo(() => new Cull(cam), [cam])
+  const pace = useMemo(() => new Pace(cam, () => redraw((x) => x + 1)), [cam])
+  useEffect(() => (SHOT ? undefined : pace.start()), [pace])
   const resting = useRef(0)
   const settled = useRef(() => {})
   const barAt = useRef<Rect | null>(null)
@@ -356,6 +360,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       signs.current()
       edges.current()
       cull.check()
+      if (!SHOT) pace.check()
       clearTimeout(resting.current)
       resting.current = window.setTimeout(() => settled.current(), 450)
     }
@@ -405,6 +410,8 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     cull.set(all, doc.arrows, inside ? [...sel, inside.id] : sel)
   }, [cull, all, doc?.arrows, sel, inside, ready])
   useEffect(() => cull.stop, [cull])
+  const frames = useMemo(() => all.filter((i) => i.type === 'html'), [all])
+  const tiedTo = useMemo(() => new Set((doc?.arrows ?? []).flatMap((a) => [a.from, a.to]).filter((e) => typeof e === 'string')), [doc?.arrows])
   const marks = useMemo(() => (doc?.items ?? []).filter((i) => i.type === 'mark'), [doc?.items])
   const find = (id: string) => latest.current?.doc.items.find((i) => i.id === id)
   const itemAt = (p: P, pad = 0) => all.findLast((i) => i.type !== 'section' && i.type !== 'ink' && hit(i, p, pad / cam.k)) ?? all.findLast((i) => i.type === 'section' && hit(i, p))
@@ -1293,6 +1300,11 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const broken = info.tree.find((t) => t.project === where.project)?.canvases.find((c) => c.name === where.canvas)?.broken
   if (gone && !state && broken)
     return <main className="nothing"><h1>This canvas needs repair</h1><p>{broken}</p><a className="solid" href="#">All projects</a></main>
+  useEffect(() => {
+    if (SHOT || !state) return
+    pace.set({ items: frames, inside: inside?.id, hover, shown: step === null ? null : new Set(stopAt(at)?.ids), tied: tiedTo, v: state.v })
+  }, [pace, frames, inside, hover, at, deck, tiedTo, state?.v])
+
   if (gone && !state)
     return <main className="nothing"><h1>No canvas called “{pretty(where.canvas)}”</h1><p>It may have been renamed or moved to the trash.</p><a className="solid" href="#">All projects</a></main>
   if (!state || !doc) return <main className="nothing" />
@@ -1345,7 +1357,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     <ItemView key={i.id} item={i} where={where} v={state.v[i.id] ?? ''} held={typingIn === i.id && inside?.id === i.id} onDone={done} n={Math.max(0, born.indexOf(i.id))}
       got={i.type !== 'html' && i.text?.includes('{') ? JSON.stringify(arriving(doc, lives, i.id)) : undefined} holes={tool === 'select' && !moving && !wire && !box ? holes[i.id] : undefined} wired={soon.has(i.id) || !!lives[i.id] || (i.type === 'html' && !!Object.keys(arriving(doc, lives, i.id)).length)}
       cls={`${sel.includes(i.id) && !quiet ? 'on' : ''} ${flash.includes(i.id) ? 'flash' : ''} ${born.includes(i.id) && !SHOT ? 'born' : ''} ${showing?.has(i.id) ? 'showing' : ''} ${cased && !cased.has(i.id) ? 'spare' : ''} ${wire?.to === i.id || wire?.from === i.id ? 'target' : ''} ${rubbed.includes(i.id) ? 'rubbed' : ''} ${glow.length ? (glow.includes(i.id) ? 'glow' : 'dim') : ''}`}
-      inside={(inside?.id === i.id || !!showing?.has(i.id)) && !DRAWN.has(i.type)} editing={inside?.id === i.id && inside.mode === 'edit'} awake={awake.includes(i.id) ? 2 : step !== null && (sleeps(i) || (showing?.has(i.id) && opens(i))) ? 1 : 0} />
+      inside={(inside?.id === i.id || !!showing?.has(i.id)) && !DRAWN.has(i.type)} editing={inside?.id === i.id && inside.mode === 'edit'} away={pace.away[i.id]} awake={awake.includes(i.id) ? 2 : step !== null && (sleeps(i) || (showing?.has(i.id) && opens(i))) ? 1 : 0} />
   )
 
   return (
@@ -1533,7 +1545,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
           { name: 'Insert a link or file', keys: 'I', group: 'Draw', run: () => setPop('insert') },
           ...views.map((a) => ({ ...a, group: 'View' })),
           { name: 'Undo', keys: keys('Ctrl Z'), group: 'Edit', off: !state.canUndo, run: undo }, { name: 'Redo', keys: keys('Ctrl Shift Z'), group: 'Edit', off: !state.canRedo, run: redo },
-          { name: 'Change the project look', group: 'View', run: () => setPop('look') }, { name: 'Light or dark', group: 'View', run: flipTheme },
+          { name: 'Change the project look', group: 'View', run: () => setPop('look') }, { name: 'Light or dark', group: 'View', run: flipTheme }, { name: pace.on ? 'Let every frame run at full speed' : 'Save power on small frames', group: 'View', run: () => pace.toggle() },
           { name: 'Ask the agent', keys: '/', group: 'Chat', run: ask }, { name: 'Connect another agent (MCP)', group: 'Chat', run: () => setDialog('connect') },
           ...parts.filter((a) => a.name).flatMap((a) => [{ name: a.name, group: 'Places', run: () => visit(a) }, ...a.sections.map((s) => ({ name: s.title || 'Section', group: `Places, ${a.name}`, run: () => visit(s) }))]),
           { name: 'New canvas', group: pretty(where.project), run: () => setPop('canvas') }, { name: 'All projects', group: 'Go to', run: () => (location.hash = '') },
