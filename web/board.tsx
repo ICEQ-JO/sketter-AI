@@ -279,6 +279,10 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     s.sent = text
     post('problem', { ...where, id, text }, true)
   }
+  // Whose frame may change its own words: the one being typed in, and for a moment after, while the last of them arrive.
+  const writing = useRef({ id: '', until: 0 })
+  if (inside?.mode === 'edit' && doc?.items.some((i) => i.id === inside.id && i.type === 'html')) writing.current = { id: inside.id, until: Infinity }
+  else if (writing.current.until === Infinity) writing.current.until = Date.now() + 1000
   useEffect(() => {
     const on = (e: MessageEvent) => {
       // X posts say how tall they are.
@@ -294,6 +298,12 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       const item = live.current.state?.doc.items.find((i) => i.id === id)
       if (!f || !id || !item || !f.dataset.current) return
       const d = e.data
+      // A frame's script can send any of these by itself, so each counts only when the person is really there.
+      // It can call click() and take the focus, but it cannot make a real click or key press.
+      const mode = live.current.inside?.id === id ? live.current.inside.mode : null
+      const shown = !!f.closest('.showing') // on the slide being presented
+      const real = navigator.userActivation?.isActive ?? true
+      const clicked = (mode === 'use' || shown) && document.activeElement === f && real
       if (d.sk === 'size') {
         if (item.auto && Math.abs(d.h - item.h) > 3) measure(where, { id, h: d.h })
         const s = seen.current.get(id) ?? {}
@@ -304,13 +314,15 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
         seen.current.set(id, { ...seen.current.get(id), error: `script error: ${d.message}` })
         report(id)
       } else if (d.sk === 'live' || d.sk === 'hello' || d.sk === 'spots') wires.current.hear(id, d)
-      else if (d.sk === 'text') run({ op: 'replace', id, find: d.find, replace: d.replace, nth: d.nth })
-      else if (d.sk === 'at') asked.current.get(d.n)?.(d)
-      else if (d.sk === 'pick') setPick(d.el ? { id, el: d.el, text: d.text ?? '' } : null)
-      else if (d.sk === 'link' && typeof d.to === 'string') void links.current(d.to.slice(0, 200))
-      else if (d.sk === 'open' && /^https?:/.test(d.url)) say(`Open ${new URL(d.url).hostname}?`, { name: 'Open', run: () => openWeb(d.url) })
-      else if (d.sk === 'escape') live.current.step !== null ? go(null) : leave()
-      else if (d.sk === 'key') stepRef.current(String(d.key))
+      else if (d.sk === 'text') {
+        if (writing.current.id === id && Date.now() < writing.current.until && [d.find, d.replace].every((s) => typeof s === 'string' && s.length <= 20_000)) run({ op: 'replace', id, find: d.find, replace: d.replace, nth: d.nth })
+      } else if (d.sk === 'at') asked.current.get(d.n)?.(d)
+      else if (d.sk === 'pick') mode === 'edit' && setPick(d.el ? { id, el: String(d.el).slice(0, 80), text: String(d.text ?? '').slice(0, 80) } : null)
+      else if (d.sk === 'link' && typeof d.to === 'string') clicked && void links.current(d.to.slice(0, 200), undefined, true)
+      else if (d.sk === 'open' && /^https?:/.test(d.url)) clicked && say(`Open ${new URL(d.url).hostname}?`, { name: 'Open', run: () => openWeb(d.url) })
+      else if (d.sk === 'escape') live.current.step !== null ? shown && go(null) : (mode || document.activeElement === f) && leave()
+      // A swipe turns the slide, and the browser does not count one as a click or a key.
+      else if (d.sk === 'key') shown && (real || (navigator.maxTouchPoints > 0 && /^Arrow(Left|Right)$/.test(d.key))) && stepRef.current(String(d.key))
       else if (d.sk === 'stir') stir.current()
     }
     addEventListener('message', on)
@@ -614,15 +626,16 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     if (r.at) sessionStorage.setItem('skitter-at', r.at)
     location.hash = `${r.project}/${r.canvas}`
   }
-  /** `from` is the thing the link is written in, so what does not exist yet is made beside it. */
-  const follow_ = async (target: string, from?: string) => {
+  /** `from` is the thing the link is written in, so what does not exist yet is made beside it. With `ask`, only after a yes. */
+  const follow_ = async (target: string, from?: string, ask?: boolean) => {
     leave()
-    const ask = (to: string) => fetch(`/api/resolve?${new URLSearchParams({ project: where.project, canvas: where.canvas, to })}`).then((x) => x.json(), () => null).then((r): Ref | null => r?.to ?? null)
-    const to = await ask(target)
+    const resolve = (to: string) => fetch(`/api/resolve?${new URLSearchParams({ project: where.project, canvas: where.canvas, to })}`).then((x) => x.json(), () => null).then((r): Ref | null => r?.to ?? null)
+    const to = await resolve(target)
     if (to) return openRef(to)
+    if (ask) return say(`Nothing is called “${target.slice(0, 40)}” yet.`, { name: 'Make it', run: () => void follow_(target, from) })
     // canvas#Name is made on that canvas. Anything else here.
     const cut = target.lastIndexOf('#')
-    const there = cut > 0 ? await ask(target.slice(0, cut)) : null
+    const there = cut > 0 ? await resolve(target.slice(0, cut)) : null
     const [on, name] = there && !there.id ? [{ project: there.project, canvas: there.canvas }, target.slice(cut + 1).trim()] : [where, target]
     const away = on !== where && (on.project !== where.project || on.canvas !== where.canvas)
     const r = await sendOps(on, [{ op: 'add', item: { ...only(brush('note'), 'note'), type: 'note', id: 'note', text: name, auto: true, w: 260, h: 110 }, near: away ? undefined : from }])

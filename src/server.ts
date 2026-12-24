@@ -26,9 +26,11 @@ const FRAME_CSS = fs.readFileSync(path.join(import.meta.dirname, 'frame.css'), '
 const CDN = 'https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://esm.sh'
 
 // Frames run agent-written code, so they get their own empty origin and almost no network.
-const FRAME_CSP = `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' ${CDN}; style-src 'unsafe-inline' https:; font-src https: data:; img-src https: data: blob:; media-src https: data: blob:; connect-src ${CDN}; worker-src blob:`
+const FRAME_CSP = `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' ${CDN}; style-src 'unsafe-inline' https:; font-src https: data:; img-src https: data: blob:; media-src https: data: blob:; connect-src ${CDN}; worker-src blob:; frame-ancestors 'self'`
+// Only this app may put a frame inside a page.
+const FRAME_HEAD = { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': FRAME_CSP, 'x-frame-options': 'SAMEORIGIN', 'cache-control': 'no-store' }
 /** What to type to connect an agent to this copy of Skitter. */
-const MCP = LINK ? [LINK.command, ...LINK.args] : INSTALLED ? ['npx', '-y', 'skitter-canvas', 'mcp'] : ['node', path.join(import.meta.dirname, 'mcp.ts')]
+const MCP = LINK ? [LINK.command, ...LINK.args] : ['node', path.join(import.meta.dirname, INSTALLED ? 'mcp.js' : 'mcp.ts')]
 const MINE = { command: MCP[0], args: MCP.slice(1), env: LINK?.env ?? {} }
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/
 
@@ -64,11 +66,15 @@ const server = http.createServer(async (req, res) => {
     const [root, a, b, c] = url.pathname.split('/').slice(1).map(decodeURIComponent)
     const q = url.searchParams
 
+    // Another site cannot read a reply, but could still load a picture or video from here, or hold a stream open.
+    // Browsers say where a request comes from. Agents and the app's own pages pass.
+    if (req.method === 'GET' && (root === 'api' || root === 'files') && /^(cross|same)-site$/.test(String(req.headers['sec-fetch-site']))) return json({ error: 'forbidden' }, 403)
+
     if (root === 'frame') {
       const board = store.get(a, b)
       const html = board.snap.html[c]
       if (html === undefined) return json({ error: 'not found' }, 404)
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': FRAME_CSP, 'cache-control': 'no-store' })
+      res.writeHead(200, FRAME_HEAD)
       const design = store.design(a).replace(/<\/style/gi, '')
       // design.css goes first so its @import lines are valid.
       // Its values come with it, so it opens as it was left, also in a picture of it.
@@ -78,7 +84,7 @@ const server = http.createServer(async (req, res) => {
     if (root === 'draft') {
       if (!store.names().some((t) => t.project === a)) return json({ error: 'not found' }, 404)
       // A frame that is still being written. The same walls, and its script tags do not run yet.
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': FRAME_CSP, 'cache-control': 'no-store' })
+      res.writeHead(200, FRAME_HEAD)
       return res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${store.design(a).replace(/<\/style/gi, '')}</style><style>@layer base{${FRAME_CSS}}</style><script>${FRAME_JS}</script></head><body><script>addEventListener('message', (e) => { if (e.source === parent && typeof e.data?.draft === 'string') document.body.innerHTML = e.data.draft }); parent.postMessage({ sk: 'draft' }, '*')</script></body></html>`)
     }
     if (root === 'files') return file(path.join(store.assets(a), path.basename(b)), req, res, true)
@@ -183,7 +189,8 @@ const server = http.createServer(async (req, res) => {
       case 'source': return json({ html: board.snap.html[d.id] ?? null })
       case 'measure': board.measureAll(Array.isArray(d.list) ? d.list : [d]); return json({ ok: true })
       case 'problem':
-        if (d.text) board.problems.set(d.id, String(d.text).slice(0, 300))
+        // A frame's script words its own errors, so agents see whose they are, on one line.
+        if (d.text) board.problems.set(d.id, `frame says: ${String(d.text).replace(/[\s\p{Cc}]+/gu, ' ').slice(0, 300)}`)
         else board.problems.delete(d.id)
         return json({ ok: true })
       case 'chat': return json({ chat: chat.ask(board, d, PORT) })
@@ -213,8 +220,12 @@ function file(f: string, req: http.IncomingMessage, res: http.ServerResponse, us
   const ext = path.extname(f).toLowerCase()
   const { size } = fs.statSync(f)
   const head: http.OutgoingHttpHeaders = { 'content-type': MIME[ext] ?? 'application/octet-stream', 'accept-ranges': 'bytes', 'x-content-type-options': 'nosniff' }
+  // No other site may embed the app. It embeds uploaded files and the document viewer itself.
+  const own = users || path.basename(f) === 'viewer.html'
+  head['x-frame-options'] = own ? 'SAMEORIGIN' : 'DENY'
+  head['content-security-policy'] = `frame-ancestors ${own ? "'self'" : "'none'"}`
   // Uploaded SVG or HTML must not run as part of the app.
-  if (users) head['content-security-policy'] = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:"
+  if (users) head['content-security-policy'] += "; sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:"
   else {
     head['access-control-allow-origin'] = '*' // the sandboxed document viewer loads its own script
     head['cache-control'] = f.includes(`${path.sep}assets${path.sep}`) ? 'max-age=31536000, immutable' : 'no-store'

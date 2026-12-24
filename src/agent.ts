@@ -8,7 +8,7 @@ import { tellValues } from './live.ts'
 import { idOf } from './names.ts'
 import { article, download, nameOf, preview, recognise, CARD, PAGE } from './links.ts'
 import { picture, shoot } from './shot.ts'
-import { arrowName, Oops, SIZES, type Board } from './store.ts'
+import { arrowName, Oops, SIZES, type Board, type Store } from './store.ts'
 import { linkName, linksIn } from './wiki.ts'
 import type { Arrange, Item, Op } from './types.ts'
 
@@ -285,10 +285,9 @@ export async function write(b: Board, items: WriteItem[], links: string[] | unde
 export type Change = { id: string; find?: string; replace?: string; delete?: boolean; title?: string; text?: string; color?: string; fill?: Item['fill']; shape?: Item['shape']; x?: number; y?: number; w?: number; h?: number }
 
 export async function edit(b: Board, changes: Change[] = [], links?: string[], arrange?: { ids: string[]; as: Arrange }, design?: string, note: { remember?: string; forget?: string } = {}) {
-  if (note.forget) b.store.forget(b.project, note.forget)
-  if (note.remember) b.store.remember(b.project, note.remember)
+  const memorize = noting(b, note) // refuses now, writes once everything else is in
   const ops: Op[] = []
-  if ((note.forget || note.remember) && !changes.length && !links?.length && !arrange && design === undefined) return join('ok', b.news())
+  if ((note.forget || note.remember) && !changes.length && !links?.length && !arrange && design === undefined) return memorize(), join('ok', b.news())
   if (design !== undefined) {
     const css = PRESETS[Object.keys(PRESETS).find((k) => k.toLowerCase() === design.trim().toLowerCase()) ?? ''] ?? design
     if (!css.includes('{')) throw new Oops(`design is CSS text, or a preset: ${Object.keys(PRESETS).join(', ')}`)
@@ -311,7 +310,19 @@ export async function edit(b: Board, changes: Change[] = [], links?: string[], a
   if (arrange) ops.push({ op: 'arrange', ...arrange })
   const rev = b.side.rev
   const touched = b.apply([...ops, ...arrows(links)], 'agent')
+  memorize()
   return finish(b, touched, rev)
+}
+
+/** Tries the memory change on a copy of the notes, so it can be refused before anything changes. Returns what saves it. */
+function noting(b: Board, note: { remember?: string; forget?: string }) {
+  const write = (s: Store) => {
+    if (note.forget) s.forget(b.project, note.forget)
+    if (note.remember) s.remember(b.project, note.remember)
+  }
+  let text = b.store.notes(b.project)
+  write(Object.assign(Object.create(b.store), { notes: () => text, setNotes: (_: string, to: string) => void (text = to) }))
+  return () => write(b.store)
 }
 
 async function finish(b: Board, touched: string[], rev: number) {

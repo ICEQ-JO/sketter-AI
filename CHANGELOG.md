@@ -20,6 +20,8 @@ What people will notice in each version. The newest is first.
 - One broken file no longer stops every canvas. The canvas it belongs to says what is wrong, and nothing in it is changed.
 - Fixed: what could not be saved, for example on a full disk, was gone after a restart. Skitter now tells you and keeps trying.
 - Names, diagrams and `[[links]]` work in Arabic, Chinese and every other alphabet. Uploaded files keep their names, and text that runs from right to left reads that way.
+- Safer: other websites can no longer put Skitter in their pages or load your files. A link in a frame to something that does not exist yet asks before making it.
+- Fixed: when an agent's edit was refused, its note for the project was kept anyway. A copy installed as a package now connects agents to itself.
 - Fixed: `C`, `C++` and `C#` became the same box in a diagram.
 - Fixed: "Undo all of this" also took back what you did while the agent was working.
 - Fixed: deleting a canvas while an agent was working there could keep you from getting it back.
