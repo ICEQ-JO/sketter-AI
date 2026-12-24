@@ -3,15 +3,13 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { seconds, WIKI } from '../src/wiki.ts'
 import { Markdown } from './md.tsx'
+import { wl } from './wl.tsx'
 
 /** Words with their [[links]] and web addresses made followable. */
 export function rich(text: string): ReactNode[] {
   return text.split(/(\[\[[^[\]\n]+\]\]|https?:\/\/[^\s<>"')\]]*[^\s<>"')\].,;:!?])/).map((p, i) => {
     if (i % 2 === 0) return p
-    if (p.startsWith('[[')) {
-      const [to, label] = p.slice(2, -2).split('|')
-      return <span key={i} className="wl" role="link" data-wl={to.trim()}>{label ?? to}</span>
-    }
+    if (p.startsWith('[[')) return wl(p, i)
     return <span key={i} className="wl" role="link" data-href={p}>{p.replace(/^https?:\/\/(www\.)?/, '')}</span>
   })
 }

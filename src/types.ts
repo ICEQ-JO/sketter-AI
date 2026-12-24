@@ -32,7 +32,7 @@ export type Item = {
   size?: number // text size
   pts?: number[] // pen strokes: x, y, pressure, measured from the item's corner
   group?: string
-  card?: boolean // the first line of text is a name, the rest explains it
+  card?: boolean // a shape: the first line of text is a name, the rest explains it. Text or a note that is one link: a picture of what it leads to
   // Presenting. Only on what names a stop.
   turn?: number // its place, when people changed the order
   skip?: boolean // left out of the talk, or put in when false
@@ -89,4 +89,7 @@ export const ARRANGE = ['row', 'column', 'grid', 'flow-right', 'flow-down'] as c
 export type Arrange = (typeof ARRANGE)[number]
 
 export type Mini = { t: ItemType; x: number; y: number; w: number; h: number; c?: string; f?: Fill; id?: string; v?: string; src?: string; s?: string; p?: string } // s: its name; p: the picture of a page
-export type Tree = { project: string; look: { bg: string; fg: string; accent: string }; canvases: { name: string; at: number; count: number; mini: Mini[]; lines: number[][]; parts: { id: string; name: string; x: number; y: number; w: number; h: number }[]; last: string; busy: boolean; marks: number }[] }[]
+export type Look = { bg: string; fg: string; accent: string }
+/** A canvas in small: what the home page and link cards draw. */
+export type Sketch = Tree[number]['canvases'][number] & { project: string; look: Look }
+export type Tree = { project: string; look: Look; canvases: { name: string; at: number; count: number; mini: Mini[]; lines: number[][]; parts: { id: string; name: string; x: number; y: number; w: number; h: number }[]; last: string; busy: boolean; marks: number; broken?: string }[] }[] // broken: why it cannot be opened

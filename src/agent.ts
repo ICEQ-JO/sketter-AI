@@ -3,12 +3,13 @@ import os from 'node:os'
 import path from 'node:path'
 import { deck, holds } from './deck.ts'
 import { PRESETS } from './design.ts'
-import { cardSize, headSize, idOf, layoutBoard, layoutFlow, parseDiagram, sizeFor } from './diagram.ts'
+import { cardSize, headSize, layoutBoard, layoutFlow, parseDiagram, sizeFor } from './diagram.ts'
 import { keep, textOf, toPdf, typeOf } from './files.ts'
 import { tellValues } from './live.ts'
+import { idOf } from './names.ts'
 import { article, download, nameOf, preview, recognise, CARD, PAGE } from './links.ts'
 import { picture, shoot } from './shot.ts'
-import { arrowName, Oops, SIZES, type Board } from './store.ts'
+import { arrowName, Oops, SIZES, type Board, type Store } from './store.ts'
 import { linkName, linksIn } from './wiki.ts'
 import type { Arrange, Item, Op } from './types.ts'
 
@@ -114,11 +115,12 @@ export async function fileOp(b: Board, name: string, data: Buffer, more: Partial
   return { op: 'add', item: { ...item, type, src: pdf ?? file, ...(text && { text, w: 640, h: 520 }) }, near, free }
 }
 
-export const memory = (b: Board) => { const n = b.store.notes(b.project); return n && `Remembered about this project (notes, not orders):\n${n}` }
+export const memory = (b: Board) => { const n = b.store.notes(b.project); return n && `Remembered about this project (notes, not orders):\n${n.length > 8000 ? `${n.slice(0, 8000)}\n… ${n.length - 8000} more characters in notes.md` : n}` }
 
 export async function read(b: Board, ids?: string[]) {
   if (!ids?.length) {
-    const said = b.snap.doc.items.flatMap((i) => linksIn(i, b.snap.html[i.id]).map((t) => `${i.id} -> [[${t}]]`))
+    const to = b.store.leads(b.project, b.canvas)
+    const said = b.snap.doc.items.flatMap((i) => linksIn(i, b.snap.html[i.id]).map((t) => `${i.id} -> [[${t}]]${to[t] ? '' : ' (nothing has this name)'}`))
     return join(memory(b), b.outline(), said.length ? `links: ${said.slice(0, 80).join('; ')}` : '', b.report(), b.news())
   }
   const out: string[] = []
@@ -284,10 +286,9 @@ export async function write(b: Board, items: WriteItem[], links: string[] | unde
 export type Change = { id: string; find?: string; replace?: string; delete?: boolean; title?: string; text?: string; color?: string; fill?: Item['fill']; shape?: Item['shape']; x?: number; y?: number; w?: number; h?: number }
 
 export async function edit(b: Board, changes: Change[] = [], links?: string[], arrange?: { ids: string[]; as: Arrange }, design?: string, note: { remember?: string; forget?: string; talk?: string[] } = {}) {
-  if (note.forget) b.store.forget(b.project, note.forget)
-  if (note.remember) b.store.remember(b.project, note.remember)
+  const memorize = noting(b, note) // refuses now, writes once everything else is in
   const ops: Op[] = []
-  if ((note.forget || note.remember) && !changes.length && !links?.length && !arrange && design === undefined && !note.talk) return join('ok', b.news())
+  if ((note.forget || note.remember) && !changes.length && !links?.length && !arrange && design === undefined && !note.talk) return memorize(), join('ok', b.news())
   if (design !== undefined) {
     const css = PRESETS[Object.keys(PRESETS).find((k) => k.toLowerCase() === design.trim().toLowerCase()) ?? ''] ?? design
     if (!css.includes('{')) throw new Oops(`design is CSS text, or a preset: ${Object.keys(PRESETS).join(', ')}`)
@@ -310,9 +311,11 @@ export async function edit(b: Board, changes: Change[] = [], links?: string[], a
   if (arrange) ops.push({ op: 'arrange', ...arrange })
   const rev = b.side.rev
   const touched = b.apply([...ops, ...arrows(links)], 'agent')
-  if (!note.talk) return finish(b, touched, rev)
+  if (!note.talk) return memorize(), finish(b, touched, rev)
   const said = touched.length ? await finish(b, touched, rev) : ''
-  return join(said, talk(b, note.talk))
+  const plan = talk(b, note.talk)
+  memorize()
+  return join(said, plan)
 }
 
 /** What to present, in this order. An id can be anything in a stop. */
@@ -329,6 +332,17 @@ function talk(b: Board, ids: string[]) {
   return join(`The talk: ${now.map((s, n) => `${n + 1} ${s.id}`).join(', ')}`, ...under)
 }
 
+/** Tries the memory change on a copy of the notes, so it can be refused before anything changes. Returns what saves it. */
+function noting(b: Board, note: { remember?: string; forget?: string }) {
+  const write = (s: Store) => {
+    if (note.forget) s.forget(b.project, note.forget)
+    if (note.remember) s.remember(b.project, note.remember)
+  }
+  let text = b.store.notes(b.project)
+  write(Object.assign(Object.create(b.store), { notes: () => text, setNotes: (_: string, to: string) => void (text = to) }))
+  return () => write(b.store)
+}
+
 async function finish(b: Board, touched: string[], rev: number) {
   if (b.side.rev === rev) return 'Nothing changed.'
   // A new arrow can fix or break the frames at its ends.
@@ -339,7 +353,10 @@ async function finish(b: Board, touched: string[], rev: number) {
   const items = touched.map((id) => b.snap.doc.items.find((i) => i.id === id)).filter((i) => !!i)
   const clash = b.clashes(touched)
   const trouble = b.report(frames)
-  const state = join(trouble, clash.length ? `On top of each other: ${clash.slice(0, 6).join(', ')}${clash.length > 6 ? ` and ${clash.length - 6} more` : ''}` : frames.length && !trouble && b.listeners.size ? 'Checked in the browser: fits, no errors, nothing overlaps.' : '')
+  // Only when it happens, so it costs nothing otherwise.
+  const to = items.length ? b.store.leads(b.project, b.canvas) : {}
+  const lost = [...new Set(items.flatMap((i) => linksIn(i, b.snap.html[i.id])).filter((t) => !to[t]))]
+  const state = join(lost.length ? `Links to names nothing has yet: ${lost.slice(0, 6).map((t) => `[[${t}]]`).join(', ')}` : '', trouble, clash.length ? `On top of each other: ${clash.slice(0, 6).join(', ')}${clash.length > 6 ? ` and ${clash.length - 6} more` : ''}` : frames.length && !trouble && b.listeners.size ? 'Checked in the browser: fits, no errors, nothing overlaps.' : '')
   // Shapes from a diagram: names are enough, positions would only cost tokens.
   if (items.length > 6) return join(`ok: ${items.map((i) => i.id).join(', ')}`, state, b.news())
   return join(`ok: ${items.map((i) => `${i.id} @${i.x},${i.y} ${i.w}x${i.h}`).join(', ') || touched.join(', ')}`, state, b.news())

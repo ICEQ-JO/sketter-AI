@@ -15,6 +15,31 @@ What people will notice in each version. The newest is first.
 - `G` shows all slides as pictures. A click goes on, `B` makes the screen dark, and the talk has an end.
 - Fixed: a frame as high as its window kept growing, and older slides were pushed out of their deck by it.
 - Fixed: `Esc` with the list open ended the talk, and keys pressed quickly were lost.
+- `[[Links]]` are rebuilt. A link never changes where it leads by itself, also when something new gets the same name.
+- Typing `[[` lists what is on this canvas, then each of your other canvases with what is on it. What you are about to link to lights up.
+- A link that stands on its own is a card: a small picture of what it leads to, with its name and where it is. Links inside a sentence have an icon that says what they lead to.
+- Rest the pointer on a link to see what is there. A link to something that is not made yet is dashed and grey, and a click makes it, beside the note you are in.
+- Select an item to see dotted lines to what it is linked with. The Links panel lists what is not made yet.
+- The link map can show this canvas, this project or everything, and you can drag and zoom it.
+- Links in frames show as links, without their brackets.
+- You are told when you delete something other things link to.
+- If something breaks, you get a message and a way back instead of an empty page.
+- Fixed: `Ctrl F` did not find words inside frames and files on the canvas you are on.
+- Fixed: a new note had a shadow larger than itself, plain buttons in dark frames could not be read, and Undo in a message could take back a later change.
+- Fixed: a text that is only a link could lead to itself, and a heading that got taller kept its old outline.
+- Changes made to a canvas by other programs, such as git, show up by themselves and are never written over. You can undo them.
+- One broken file no longer stops every canvas. The canvas it belongs to says what is wrong, and nothing in it is changed.
+- Fixed: what could not be saved, for example on a full disk, was gone after a restart. Skitter now tells you and keeps trying.
+- Names, diagrams and `[[links]]` work in Arabic, Chinese and every other alphabet. Uploaded files keep their names, and text that runs from right to left reads that way.
+- Safer: other websites can no longer put Skitter in their pages or load your files. A link in a frame to something that does not exist yet asks before making it.
+- Fixed: when an agent's edit was refused, its note for the project was kept anyway. A copy installed as a package now connects agents to itself.
+- Fixed: `C`, `C++` and `C#` became the same box in a diagram.
+- Fixed: "Undo all of this" also took back what you did while the agent was working.
+- Fixed: deleting a canvas while an agent was working there could keep you from getting it back.
+- Fixed: words you were typing were lost when an agent changed the same thing, or when Skitter was not running. They now stay on screen until they are saved.
+- Fixed: long pasted text and long project notes were cut short.
+- Fixed: a seventh canvas in another tab did not open.
+- Fixed: a page whose canvas was renamed or deleted, or that lost Skitter, now says so.
 
 ## 0.6.0, 24 December 2026
 

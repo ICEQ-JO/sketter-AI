@@ -161,9 +161,9 @@ export function Palette({ actions, more, onClose }: { actions: Action[]; more?: 
 
 const KEYS: [string, [string, string][]][] = [
   ['Draw', [['Select', 'V'], ['Pan', 'H or Space'], ['Rounded box', 'R'], ['Decision', 'D'], ['Ellipse', 'O'], ['Arrow', 'A'], ['Line', 'L'], ['Pen', 'P'], ['Text', 'T'], ['Note', 'N'], ['Section', 'S'], ['Eraser', 'E'], ['Mark for the agent', 'C']]],
-  ['Connect', [['Next box, already linked', 'Ctrl + arrow key'], ['Link to anything', 'Drag a side dot'], ['Edit text', 'Enter or double-click'], ['Link by name', 'Type [['], ['Use a page, video or file', 'Click it'], ['Move it while in use', 'Drag its name']]],
+  ['Connect', [['Next box, with an arrow', 'Ctrl + arrow key'], ['Arrow to anything', 'Drag a side dot'], ['Edit text', 'Enter or double-click'], ['Link by name', 'Type [['], ['Use a page, video or file', 'Click it'], ['Move it while in use', 'Drag its name']]],
   ['Edit', [['Undo', 'Ctrl Z'], ['Redo', 'Ctrl Shift Z'], ['Copy, paste', 'Ctrl C, Ctrl V'], ['Duplicate', 'Ctrl D'], ['Group', 'Ctrl G'], ['Ungroup', 'Ctrl Shift G'], ['Move without snapping', 'Hold Alt']]],
-  ['Get around', [['Find or go to a place', 'Ctrl F'], ['Next, previous match', 'F3, Shift F3'], ['Next, previous part', 'PgDn, PgUp'], ['Follow a connection', 'F'], ['What links here', 'B'], ['Link map', 'Shift B'], ['Map at the side', 'M'], ['Find anything, anywhere', 'Ctrl K'], ['Back, forward', 'Alt ←, Alt →'], ['Jump to a part', '1 to 9'], ['Everything', '0'], ['Selection', 'Shift 2'], ['Actual size', 'Shift 0'], ['Present', 'Shift P'], ['Next slide, look closer', '→, ↓'], ['All slides, dark screen', 'G, B'], ['Chat', '/']]],
+  ['Get around', [['Find or go to a place', 'Ctrl F'], ['Next, previous match', 'F3, Shift F3'], ['Next, previous part', 'PgDn, PgUp'], ['Follow a link or arrow', 'F'], ['What links here', 'B'], ['Link map', 'Shift B'], ['Map at the side', 'M'], ['Find anything, anywhere', 'Ctrl K'], ['Back, forward', 'Alt ←, Alt →'], ['Jump to a part', '1 to 9'], ['Everything', '0'], ['Selection', 'Shift 2'], ['Actual size', 'Shift 0'], ['Present', 'Shift P'], ['Next slide, look closer', '→, ↓'], ['All slides, dark screen', 'G, B'], ['Chat', '/']]],
 ]
 export function Help({ onClose }: { onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -202,15 +202,30 @@ export function LookPanel({ css, presets, onSave, onClose }: { css: string; pres
   )
 }
 
+/** Agents read this much of the notes. See memory() in src/agent.ts. */
+const MEMORY = 8000
+
 /** What agents carry from one conversation to the next. In plain sight, and yours to change. */
-export function NotesPanel({ notes, onSave, onClose }: { notes: string; onSave: (text: string) => void; onClose: () => void }) {
-  const [draft, setDraft] = useState(notes)
+export function NotesPanel({ project, notes, onSave, onClose }: { project: string; notes: string; onSave: (text: string) => Promise<boolean>; onClose: () => void }) {
+  // What is not saved yet outlives the panel and the page. `from` is what it was written over.
+  const key = `skitter-notes:${project}`
+  const [draft, setDraft] = useState<{ text: string; from: string } | null>(() => JSON.parse(localStorage.getItem(key) ?? 'null'))
+  const keep = (d: typeof draft) => (setDraft(d), d ? localStorage.setItem(key, JSON.stringify(d)) : localStorage.removeItem(key))
+  const changed = !!draft && draft.text.trim() !== notes
+  const over = (draft?.text ?? notes).trim().length - MEMORY
+  const save = async () => {
+    const sent = draft!.text
+    if (await onSave(sent)) localStorage.removeItem(key), setDraft((d) => (d?.text === sent ? null : d && { ...d, from: sent.trim() }))
+  }
   return (
     <div className="ui popover side-panel">
       <header><h2>Agent memory</h2><button className="icon" aria-label="Close" onClick={onClose}><X /></button></header>
       <p>Every agent reads this first. They add lasting decisions here, and you can write your own. It is the file notes.md in this project.</p>
-      <textarea aria-label="Agent memory" value={draft} placeholder="- Slides are for first-year students&#10;- Use green for storage" onChange={(e) => setDraft(e.target.value)} />
-      {draft !== notes && <button className="solid" onClick={() => onSave(draft)}>Save</button>}
+      <textarea aria-label="Agent memory" value={draft?.text ?? notes} placeholder="- Slides are for first-year students&#10;- Use green for storage" onChange={(e) => keep(e.target.value === notes ? null : { text: e.target.value, from: draft?.from ?? notes })} />
+      {over > 0 && <p className="bad">Agents read the first {MEMORY.toLocaleString()} characters. The last {over.toLocaleString()} {over === 1 ? 'is' : 'are'} kept, but not read.</p>}
+      {changed && draft.from !== notes && <p className="bad">This changed while you typed. Saving puts your words in its place.</p>}
+      {changed && <button className="solid" onClick={save}>Save</button>}
+      {changed && <button className="link" onClick={() => keep(null)}>Discard my changes</button>}
     </div>
   )
 }

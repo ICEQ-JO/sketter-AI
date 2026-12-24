@@ -4,7 +4,7 @@ import { mini } from '../src/areas.ts'
 import type { At, Show, Stop } from '../src/deck.ts'
 import type { Doc } from '../src/types.ts'
 import { calm } from './camera.ts'
-import { Thumb } from './home.tsx'
+import { Thumb } from './thumb.tsx'
 
 /** Names often carry their own number, which would stand beside ours. */
 const plain = (name: string) => name.replace(/^\d+\s*[.·:)/-]?\s+(?=\S)/, '')

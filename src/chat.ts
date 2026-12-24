@@ -4,9 +4,9 @@ import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { LINK } from './desktop.ts'
 import { brains, command, desk, kind, pickBrain, type Heard } from './brains.ts'
-import { nameOf } from './areas.ts'
+import { heading, nameOf } from './areas.ts'
 import { draft } from './draft.ts'
-import { agentOf, Oops, type Board, type Snap } from './store.ts'
+import { agentOf, Oops, type Board } from './store.ts'
 import type { Brain, Chat, Msg } from './types.ts'
 
 export const available = () => brains().some((b) => b.here)
@@ -57,15 +57,17 @@ export function ask(b: Board, a: Ask, port: number) {
 /** The end of a conversation, short enough to pass on. */
 const recap = (c: Chat) => c.msgs.map((m) => `${m.role === 'user' ? 'User' : 'Agent'}: ${m.text.slice(0, 1500)}`).join('\n').slice(-8000)
 
-const turns = new Map<string, { chat: string; before: Snap; rev: number }>()
-/** Take back the agent's last turn in one go. */
+const turns = new Map<string, { chat: string; board: Board; rev: number }>()
+/** Take back the agent's last turn in one go. What you and others did meanwhile stays. */
 export function takeBack(b: Board) {
   const t = turns.get(b.name)
-  if (!t) throw new Oops('That was before Skitter restarted. Use undo for single steps.')
+  const without = t?.board === b ? b.shadows.get(t.chat) : undefined
+  if (!t || !without) throw new Oops('That was before Skitter restarted. Use undo for single steps.')
   if (b.side.log.some((e) => e.rev > t.rev)) throw new Oops('The canvas changed since then. Use undo to step back.')
   turns.delete(b.name)
   for (const c of b.side.chats) for (const m of c.msgs) delete m.undo
-  b.revert(t.before)
+  b.shadows.delete(t.chat)
+  b.revert(without)
 }
 
 const stopped = new Set<string>()
@@ -82,6 +84,7 @@ async function start(b: Board, chat: Chat, brain: Brain, prompt: string, port: n
   const reply: Msg = { role: 'agent', text: '', steps: [], brain, ...(model && { model }) }
   const [t0, rev0, before] = [Date.now(), b.side.rev, b.snap]
   chat.msgs.push(reply)
+  b.shadows.set(chat.id, before)
   chat.busy = true
   chat.status = 'Thinking'
   let last = 0
@@ -183,10 +186,12 @@ async function start(b: Board, chat: Chat, brain: Brain, prompt: string, port: n
     const things = b.snap.doc.items.filter((i) => mine.some((e) => e.id === i.id))
     const fresh = things.filter((i) => !had.has(i.id))
     const pool = fresh.length ? fresh : things
-    const big = [...pool.filter((i) => i.type === 'text' && (i.size ?? 52) >= 36), ...pool.filter((i) => i.type === 'section'), ...pool.filter((i) => !['text', 'section', 'shape', 'ink'].includes(i.type)), ...pool.filter((i) => i.type === 'shape')]
+    const big = [...pool.filter(heading), ...pool.filter((i) => i.type === 'section'), ...pool.filter((i) => !['text', 'section', 'shape', 'ink'].includes(i.type)), ...pool.filter((i) => i.type === 'shape')]
     if (big.length) reply.made = big.slice(0, 5).map((i) => ({ id: i.id, name: nameOf(i).slice(0, 48) }))
     for (const c of b.side.chats) for (const x of c.msgs) delete x.undo
-    if (mine.length) (reply.undo = true), turns.set(b.name, { chat: chat.id, before, rev: b.side.rev })
+    if (mine.length) (reply.undo = true), turns.set(b.name, { chat: chat.id, board: b, rev: b.side.rev })
+    // Only the last turn can be taken back, so the others need no copy.
+    for (const id of b.shadows.keys()) if (!running.has(id) && !(mine.length && id === chat.id)) b.shadows.delete(id)
     b.saveSide()
     b.pushChat(chat)
     b.pushDraft({ chat: chat.id, items: [], arrows: [], html: {} })
