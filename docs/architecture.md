@@ -23,21 +23,35 @@ One small server runs on your computer. The page and every agent talk to it, so 
 
 An agent's edit takes the same road. `src/agent.ts` turns its request into ops first. If the person changed something the agent has not seen, the agent's edit to it is refused and it is told why. That rule keeps an agent from undoing someone's work.
 
+In the chat, Claude Code also sends the words of a request while it is still writing them. `src/draft.ts` reads the unfinished part, and the page shows it as a sketch. A sketch is never saved, sits in the same sandbox as any frame, and its script tags do not run. It goes away when the real thing arrives.
+
+On a canvas with more than 200 things, `web/cull.ts` hides the shapes, notes and arrows that are out of sight. Frames are never hidden, because their scripts go on.
+
 ## What is on disk
 
 | File | Holds |
 |---|---|
 | `project/canvas/canvas.json` | Items and arrows |
 | `project/canvas/<id>.html` | One file for each frame |
+| `project/canvas/values.json` | What people set in frames, and the values frames send |
 | `project/canvas/.local.json` | The log and chats. Private to this computer, and ignored by git |
 | `project/design.css`, `project/notes.md`, `project/assets/` | The look, the memory, added files |
 
 `upgrade` in `src/store.ts` opens canvases made by older versions. Undo history lives in memory only.
 
+## Values along the arrows
+
+1. A person moves a slider in a frame. `src/frame.js` runs the frame's `live()` function and posts its values to the page.
+2. `web/live.ts` checks them with `clean` from `src/live.ts` and follows the arrows to the next frames, in the page, without asking the server.
+3. A moment later it saves them through `/api/live`. Other open pages hear about it, and so does the next agent that reads.
+
+They are kept apart from `canvas.json`, and are not steps to undo.
+
 ## Keeping it safe
 
 - The server listens on `127.0.0.1` and turns away requests from other hosts and other sites' pages.
 - A frame is served with its own content policy and a sandbox without `allow-same-origin`. It cannot reach the app, your files or the network beyond a short list of script hosts.
+- In the desktop app a website on the canvas is a `<webview>`: its own page with its own storage, no preload and no Node. It cannot reach your computer or local network. Only the app's own page can open one, so frames cannot (`websites` in `desktop/main.js`).
 - Previews of web links refuse addresses on your computer or local network (`src/links.ts`).
 - Agents started by the chat get Skitter's tools and web search, and nothing else (`src/brains.ts`).
 

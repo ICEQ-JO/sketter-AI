@@ -19,6 +19,15 @@ const QUICK = [
   ['Go deeper', 'Expand on this with the next level of detail, beside it.'],
   ['Explain', 'Explain this to me in chat, in plain words. Do not change the canvas.'],
 ]
+/** On a phone the tools stand on top of the chat box, so they need to know how high it is right now. */
+const tall = (el: HTMLElement | null) => {
+  if (!el) return
+  const root = document.documentElement.style
+  const seen = new ResizeObserver(() => root.setProperty('--ask', `${el.offsetHeight}px`))
+  seen.observe(el)
+  return () => (seen.disconnect(), void root.removeProperty('--ask'))
+}
+
 const k = (n: number) => (n < 1000 ? String(n) : `${n < 10_000 ? (n / 1000).toFixed(1) : Math.round(n / 1000)}k`)
 
 type Props = {
@@ -128,7 +137,7 @@ export function ChatPanel(p: Props) {
 
   if (!docked)
     return (
-      <section className="ui chat bar-chat" aria-label="Agent chat">
+      <section className="ui chat bar-chat" aria-label="Agent chat" ref={tall}>
         {busy && <button type="button" className="now" onClick={show} title="Open the chat"><span role="status">{chat!.status ?? 'Thinking'}</span>{!!last?.steps?.length && <small>step {last.steps.length + 1}</small>}<ChevronRight /></button>}
         {!busy && last?.role === 'agent' && hushed !== key && (
           <div className={`answer ${last.error ? 'bad' : ''}`} role="status">

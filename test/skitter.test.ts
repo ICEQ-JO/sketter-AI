@@ -3,14 +3,20 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { diagram, edit, read, write } from '../src/agent.ts'
+import { outside } from '../web/cull.ts'
+import { diagram, edit, read, write, linkOp } from '../src/agent.ts'
 import { areas } from '../src/areas.ts'
+import { deck } from '../src/deck.ts'
+import { draft, partial } from '../src/draft.ts'
 import { parseDiagram } from '../src/diagram.ts'
 import { inside, route } from '../src/geometry.ts'
 import type { Item } from '../src/types.ts'
 import { article, fetchPublic, recognise } from '../src/links.ts'
+import { arriving, carried, clean, fill, targets, tellValues } from '../src/live.ts'
 import { agentOf, arrowName, Oops, replaceText, Store } from '../src/store.ts'
 import { linksIn } from '../src/wiki.ts'
+import { linked, linkMap, linkMention } from '../src/backlinks.ts'
+import { teller } from '../web/wheel.ts'
 import { behind, kind } from '../src/brains.ts'
 import { guide } from '../src/guide.ts'
 
@@ -255,9 +261,104 @@ test('[[links]] are found, followed and counted backwards', async () => {
   assert.match(await read(b), /links: budget -> \[\[Road map#p2\]\]/)
 })
 
+test('renaming a thing updates every link to it, and undo takes them back', async () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const a = store.get('demo', 'main', true)
+  const b = store.get('demo', 'other', true)
+  const c = store.get('else', 'far', true)
+  const text = (x: typeof a, id: string) => x.snap.doc.items.find((i) => i.id === id)?.text
+  a.apply([{ op: 'add', item: { id: 'note', type: 'note', title: 'Budget' } }, { op: 'add', item: { id: 'near', type: 'note', title: 'Near', text: 'See [[budget]], [[Budget|the money]] and [[note]]' } }], 'user')
+  b.apply([{ op: 'add', item: { id: 'one', type: 'note', text: 'First [[Budget#p3]]\nthen `code`' } }, { op: 'add', item: { id: 'two', type: 'note', title: 'Two', text: 'Read [[First Budget#p3]]' } }], 'user')
+  await write(c, [{ id: 'page', title: 'Page', html: '<p>In [[main#Budget]]</p><button data-link="demo/main#Budget">go</button><script>x = "[[Budget]]"</script>' }], undefined, false)
+  b.apply([{ op: 'set', id: 'two', props: { color: 'red' } }], 'user')
+
+  a.apply([{ op: 'set', id: 'note', props: { title: 'Costs 2027' } }], 'user')
+  assert.equal(text(a, 'near'), 'See [[Costs 2027]], [[Costs 2027|the money]] and [[note]]')
+  assert.equal(text(b, 'one'), 'First [[Costs 2027#p3]]\nthen `code`')
+  assert.equal(c.snap.html.page, '<p>In [[main#Costs 2027]]</p><button data-link="demo/main#Costs 2027">go</button><script>x = "[[Budget]]"</script>')
+  assert.deepEqual(store.backlinks('demo', 'main').note.map((r) => r.id), ['near', 'one', 'page'])
+  // Undo somewhere else goes back a step of that canvas, and its links still work.
+  b.undo()
+  assert.equal(b.snap.doc.items.find((i) => i.id === 'two')?.color, undefined)
+  assert.equal(text(b, 'one'), 'First [[Costs 2027#p3]]\nthen `code`')
+  a.undo()
+  assert.equal(text(a, 'near'), 'See [[budget]], [[Budget|the money]] and [[note]]')
+  assert.equal(text(b, 'one'), 'First [[Budget#p3]]\nthen `code`')
+  // It is on disk too, not only in memory.
+  assert.equal(new Store(store.dir).backlinks('demo', 'main').note.length, 3)
+})
+
+test('a new name that cannot be a link, or is taken, still leads to the right thing', () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const a = store.get('demo', 'main', true)
+  a.apply([{ op: 'add', item: { id: 'y', type: 'note', title: 'Costs' } }, { op: 'add', item: { id: 'x', type: 'note', title: 'Budget' } }, { op: 'add', item: { id: 'z', type: 'note', title: 'Z', text: '[[Budget]]' } }], 'user')
+  const leads = () => store.resolve('demo', 'main', linksIn(a.snap.doc.items[2])[0])?.id
+  for (const title of ['A [draft]', '', 'Costs', 'C# #1', 'Money']) {
+    a.apply([{ op: 'set', id: 'x', props: { title } }], 'user')
+    assert.equal(leads(), 'x', `${title}: ${a.snap.doc.items[2].text}`)
+    assert.equal(store.backlinks('demo', 'main').x?.length, 1, `${title}: ${a.snap.doc.items[2].text}`)
+  }
+})
+
+test('renaming a canvas or project keeps the links to it', () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  store.get('demo', 'plans', true).apply([{ op: 'add', item: { id: 'a', type: 'note', title: 'Alpha', text: 'Back to [[plans]]' } }], 'user')
+  store.get('demo', 'main', true).apply([{ op: 'add', item: { id: 'b', type: 'note', title: 'Beta', text: '[[plans]] [[demo/plans|here]] [[plans#Alpha]] [[Alpha]]' } }], 'user')
+  store.rename('demo', 'plans', 'ideas')
+  assert.equal(store.get('demo', 'main').snap.doc.items[0].text, '[[ideas]] [[demo/ideas|here]] [[Alpha]] [[Alpha]]')
+  store.rename('demo', undefined, 'work')
+  assert.equal(store.get('work', 'main').snap.doc.items[0].text, '[[ideas]] [[work/ideas|here]] [[Alpha]] [[Alpha]]')
+  assert.equal(store.get('work', 'ideas').snap.doc.items[0].text, 'Back to [[ideas]]')
+  assert.deepEqual(store.backlinks('work', 'ideas')[''].map((r) => r.id), ['b'])
+})
+
+test('links read backwards come with their sentence, and plain mentions can be linked', async () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const a = store.get('demo', 'main', true)
+  const b = store.get('demo', 'other', true)
+  a.apply([{ op: 'add', item: { id: 'note', type: 'note', title: 'Heat shield' } }], 'user')
+  b.apply([
+    { op: 'add', item: { id: 'one', type: 'note', title: 'One', text: 'Skip this. The [[heat shield]] burns away slowly. And this.' } },
+    { op: 'add', item: { id: 'two', type: 'note', title: 'Two', text: 'See https://x.example/heat shields. A heat shield is heavy.' } },
+  ], 'user')
+  await write(b, [{ id: 'page', title: 'Page', html: '<p>Our <b>Heat shield</b> &amp; more</p>' }], undefined, false)
+  const look = () => linked(a, 'note', store.all(), store.links())
+  assert.deepEqual(look().back.map((r) => [r.id, r.said]), [['one', [{ before: 'The ', link: 'heat shield', after: ' burns away slowly.' }]]])
+  assert.deepEqual(look().mentions.map((r) => [r.id, r.said[0].before, r.said[0].link]), [['two', 'A ', 'heat shield'], ['page', 'Our ', 'Heat shield']])
+  for (const id of ['two', 'page']) assert.ok(linkMention(b, id, a, 'note', store.links().go))
+  assert.equal(b.snap.doc.items[1].text, 'See https://x.example/heat shields. A [[heat shield]] is heavy.')
+  assert.equal(b.snap.html.page, '<p>Our <b>[[Heat shield]]</b> &amp; more</p>')
+  assert.equal(look().mentions.length, 0)
+  assert.equal(look().back.length, 3)
+  const map = linkMap(store.all(), store.links())
+  assert.equal(map.lines.length, 3)
+  assert.equal(map.dots.find((d) => d.id === 'note')?.n, 3)
+})
+
+test('a mouse wheel is told from a touchpad', () => {
+  const is = teller()
+  const turn = (t: number, y: number, wheel: number, x = 0) => is({ timeStamp: t, deltaX: x, deltaY: y, deltaMode: 0, wheelDeltaX: x * -1.2, wheelDeltaY: wheel })
+  assert.equal(turn(0, 100, -120), true)
+  assert.equal(turn(50, 200, -240), true)
+  assert.equal(turn(1000, 4, -12), false)
+  assert.equal(turn(1016, 40, -120), false) // a swipe passing through a whole notch
+  assert.equal(turn(3000, 3, -9, 2), false)
+  assert.equal(turn(4000, 7, -120), false) // too short for a notch
+  assert.equal(is({ timeStamp: 9000, deltaX: 0, deltaY: 3, deltaMode: 1 }), true)
+})
+
 test('the reader keeps the words and drops the rest', () => {
   const md = article('<body><nav>Menu</nav><article><h2>Title</h2><p>One <a href="https://a.example/x">link</a> &amp; more.</p><ul><li>item</li></ul><pre><code>a &lt; b\n  c</code></pre><script>bad()</script></article><footer>end</footer></body>')
   assert.equal(md, '## Title\n\nOne [link](https://a.example/x) & more.\n\n- item\n\n```\na < b\n  c\n```')
+})
+
+test('a website shows as itself, or as a card when small', async () => {
+  const add = async (more: object, url = 'https://example.com/post') => ((await linkOp(url, more, false)) as { item: Item }).item
+  const page = await add({})
+  assert.deepEqual([page.w, page.h, page.meta?.page], [1200, 760, true])
+  const card = await add({ w: 420, h: 330 })
+  assert.deepEqual([card.w, card.meta], [420, undefined])
+  assert.equal((await add({}, 'https://www.linkedin.com/in/someone')).meta?.page, undefined)
 })
 
 test('more links show live', () => {
@@ -291,4 +392,145 @@ test('programs npm installs on Windows are found behind their .cmd', () => {
   assert.deepEqual(cmd(js), { command: 'node', before: [path.join(dir, 'node_modules', '@openai', 'codex', 'bin', 'codex.js')] })
   assert.deepEqual(cmd('"%dp0%\\node_modules\\opencode\\bin\\opencode.exe"   %*'), { command: path.join(dir, 'node_modules', 'opencode', 'bin', 'opencode.exe'), before: [] })
   assert.equal(cmd('echo hi'), null)
+})
+
+test('arrows carry values, and only plain small ones', () => {
+  const item = (id: string, type: Item['type'] = 'html') => ({ id, type, title: '', x: 0, y: 0, w: 1, h: 1 })
+  const doc = { items: [item('light'), item('co2'), item('leaf'), item('n', 'note')], arrows: [{ id: '1', from: 'light', to: 'leaf' }, { id: '2', from: 'co2', to: 'leaf', label: 'gas' }, { id: '3', from: 'leaf', to: 'n', end: 'none' as const }] }
+  const lives = { light: clean({ out: { light: 70 }, set: { light: 70 } })!, co2: clean({ out: { co2: 12.3456 } })!, leaf: clean({ out: { rate: 5 } })! }
+  assert.deepEqual(arriving(doc, lives, 'leaf'), { light: 70, co2: 12.3456, gas: 12.3456 })
+  assert.deepEqual(arriving(doc, lives, 'n'), {}) // a plain line carries nothing
+  assert.deepEqual(targets(doc, 'light'), ['leaf'])
+  assert.equal(carried(doc.arrows[0], lives), 'light 70')
+  assert.equal(carried(doc.arrows[0], { light: clean({ out: { a: 1, b: 2 } })! }), '2 values')
+  assert.equal(fill('Rate {rate}, not {other}', { rate: 1.239 }), 'Rate 1.24, not {other}')
+  assert.equal(tellValues(doc, lives), 'values now (* set by the user): light light*=70; co2 co2=12.346; leaf rate=5')
+  assert.deepEqual(clean({ out: { 'a b': 1, __proto__x: 2, ok: true, none: null }, set: [1], kept: 'x' }), { set: {}, kept: {}, out: { ok: true } })
+  assert.equal(clean({ out: { big: 'x'.repeat(30_000) } }), null)
+})
+
+test('values are kept in their own file, and a new frame starts empty', async () => {
+  const b = board()
+  await write(b, [{ id: 'quiz', html: '<input name=q1>' }], undefined, false)
+  const canvas = fs.readFileSync(path.join(b.dir, 'canvas.json'), 'utf8')
+  b.hearLive({ quiz: { set: { q1: 'b' }, kept: { score: 2 }, out: { q1: 'b', score: 2 } }, ghost: { set: {}, kept: {}, out: { x: 1 } } }, 'page')
+  assert.equal(fs.readFileSync(path.join(b.dir, 'canvas.json'), 'utf8'), canvas)
+  const again = new Store(b.store.dir).get('demo', 'main')
+  assert.deepEqual(Object.keys(again.lives), ['quiz'])
+  assert.match(await read(again), /quiz q1\*="b" score\*=2/)
+  await edit(again, [{ id: 'quiz', find: 'q1', replace: 'q2' }])
+  assert.deepEqual(again.lives.quiz.set, { q1: 'b' }) // rewriting a frame never throws an answer away
+  await edit(again, [{ id: 'quiz', delete: true }])
+  assert.doesNotMatch(await read(again), /values now/)
+  again.undo()
+  assert.match(await read(again), /score\*=2/)
+  await edit(again, [{ id: 'quiz', delete: true }])
+  await write(again, [{ id: 'quiz', html: '<input name=q1>' }], undefined, false)
+  assert.doesNotMatch(await read(again), /values now/)
+  fs.writeFileSync(path.join(b.dir, 'values.json'), '{broken')
+  assert.equal(new Store(b.store.dir).get('demo', 'main').snap.doc.items.length, 1)
+})
+
+test('new things leave room for headings, wires and sections', async () => {
+  const b = board()
+  const at = (id: string) => b.snap.doc.items.find((i) => i.id === id)!
+  const right = (id: string) => at(id).x + at(id).w
+  await write(b, [{ id: 'head', text: 'Student budget, one month at a time', big: true }, { id: 'how', text: 'Type your own numbers' }], undefined, false)
+  assert.ok(at('head').w > 800 && at('how').x >= right('head')) // the note is not on top of the words
+  await write(b, [{ id: 'in', html: '<input name=pay value=900>', near: 'head' }], undefined, false)
+  assert.ok(at('in').x === at('head').x && at('in').y > at('head').y + at('head').h) // under its heading
+  await write(b, [{ id: 'left', html: '<output name=pay></output>' }], ['in > left'], false)
+  assert.ok(at('left').y === at('in').y && at('left').x - right('in') >= 150) // beside what feeds it, with room for the value
+  await diagram(b, 'group Steps {\n  One | first\n  Two | second\n}', { title: 'Steps' })
+  await diagram(b, 'a > b', { title: 'After', near: 'two' })
+  const s = b.snap.doc.items.find((i) => i.type === 'section')!
+  for (const id of ['after-title', 'a', 'b']) assert.ok(at(id).x >= s.x + s.w || at(id).y >= s.y + s.h, id) // outside the section
+})
+
+test('frames with no values leave no file behind', async () => {
+  const b = board()
+  await write(b, [{ id: 'slide', html: '<h1>Hi</h1>' }], undefined, false)
+  b.hearLive({ slide: { set: {}, kept: {}, out: {} } }, 'page')
+  assert.equal(fs.existsSync(path.join(b.dir, 'values.json')), false)
+})
+
+test('presenting shows the slides, with what stands beside each one up close', async () => {
+  const b = board()
+  const slide = (id: string, y: number) => ({ id, title: id, html: '<h1>Hi</h1>', size: 'slide', x: 0, y })
+  await write(b, [slide('one', 0), slide('two', 1100), { id: 'post', url: 'https://x.com/jack/status/20', x: 1360, y: 0 }], undefined, false)
+  assert.equal(b.snap.doc.items[0].auto, false) // so a slide that is too full gets reported
+  await diagram(b, 'group Loop {\n  Ask | first\n  Do | second\n}', { title: 'The loop', near: 'post' })
+  const stops = () => deck(b.snap.doc.items, b.snap.doc.arrows)
+  assert.deepEqual(stops().map((s) => s.id), ['one', 'two']) // sections beside a slide do not push the slides out
+  assert.deepEqual(stops()[0].more.map((s) => s.id), ['post', 'the-loop-title'])
+  assert.deepEqual(areas(b.snap.doc.items).map((a) => a.name), ['one', 'two'])
+  await edit(b, [{ id: 'one', delete: true }, { id: 'two', delete: true }])
+  assert.deepEqual(stops().map((s) => s.id), ['post', 'the-loop-title'])
+})
+
+test('without slides, what belongs together is presented together', async () => {
+  const b = board()
+  await write(b, [{ id: 'head', text: 'Interest', big: true }, { id: 'knobs', html: '<input name=rate>', near: 'head' }], undefined, false)
+  await write(b, [{ id: 'chart', html: '<output name=rate></output>' }], ['knobs > chart'], false)
+  await diagram(b, 'a > b > c', { title: 'Why' })
+  await diagram(b, 'group One {\n  x | 1\n}\ngroup Two {\n  y | 2\n}', {})
+  const stops = deck(b.snap.doc.items, b.snap.doc.arrows)
+  assert.deepEqual(stops.map((s) => s.id), ['head', 'why-title', 'one', 'two'])
+  assert.deepEqual(stops[0].more.map((s) => s.id), ['knobs', 'chart'])
+  assert.deepEqual(stops[1].ids.toSorted(), ['a', 'b', 'c', 'why-title'])
+})
+
+test('what an agent is writing shows before it is finished, where it will stand', async () => {
+  const full = JSON.stringify({ canvas: 'demo/main', items: [{ id: 'dial', title: 'A "dial" \\ é', size: [400, 300], html: '<style>p{color:red}</style><p>One</p><p>Two</p><script>live(() => 1)</script>' }], arrows: ['a > b'] })
+  for (let n = 1; n <= full.length; n++) assert.notEqual(partial(full.slice(0, n)), undefined, full.slice(0, n))
+  assert.deepEqual(partial(full), JSON.parse(full))
+  assert.deepEqual(partial('{"a":[1,{"b":"x\\'), { a: [1, { b: 'x' }] })
+  const b = board()
+  await write(b, [{ id: 'a', html: '<p>one</p>', size: 'card' }], undefined, false)
+  const at = (s: string) => draft(b, 'write', full.slice(0, full.indexOf(s) + s.length))
+  assert.equal(at('color:re')!.html.dial, '') // styles first, nothing to look at yet
+  assert.match(at('<p>On')!.html.dial, /<p>On$/)
+  assert.doesNotMatch(at('live((')!.html.dial, /script/) // half a script never runs
+  const spot = at('<p>Two')!.items[0]
+  await write(b, JSON.parse(full).items, undefined, false)
+  const real = b.snap.doc.items.find((i) => i.id === 'dial')!
+  assert.deepEqual([spot.x, spot.y, spot.w, spot.h], [real.x, real.y, real.w, real.h])
+  const lines = JSON.stringify({ canvas: 'demo/main', title: 'Flow', text: 'x: Start (blue)\nx > y: go\ny > ' })
+  const d = draft(b, 'diagram', lines.slice(0, -3))!
+  assert.deepEqual(d.items.map((i) => i.id), ['flow-title', 'x', 'y'])
+  assert.equal(d.arrows.length, 1)
+  assert.equal(b.snap.doc.items.length, 2) // nothing was saved
+  assert.equal(draft(b, 'edit', '{"canvas":"demo/main"}'), null)
+})
+
+test('a note an agent resizes keeps fitting its text', async () => {
+  const b = board()
+  await write(b, [{ id: 'idea', text: 'One idea' }, { id: 'pic', html: '<p>one</p>', size: 'card' }], undefined, false)
+  await edit(b, [{ id: 'idea', w: 760, h: 180 }, { id: 'pic', w: 700, h: 400 }])
+  const of = (id: string) => b.snap.doc.items.find((i) => i.id === id)!
+  assert.equal(of('idea').w, 760)
+  assert.equal(of('idea').auto, true)
+  assert.equal(of('pic').auto, false)
+})
+
+test('only what is out of sight is hidden, and never what still has work to do', () => {
+  const thing = (id: string, x: number, more = {}) => ({ id, type: 'shape' as const, title: '', x, y: 0, w: 100, h: 100, ...more })
+  const items = [thing('here', 0), thing('edge', 990), thing('far', 5000), thing('page', 5000, { type: 'html' }), thing('live', 5000, { type: 'note', text: '{rate} a day' }), thing('held', 5000)]
+  const arrows = [{ id: 'across', from: 'here', to: 'far' }, { id: 'away', from: 'far', to: 'page' }, { id: 'loose', from: { x: 9000, y: 0 }, to: 'far' }, { id: 'dragged', from: 'held', to: 'far' }]
+  const off = outside(items, arrows, { x: 0, y: 0, w: 1000, h: 800 }, (id) => id === 'held')
+  assert.deepEqual([...off].sort(), ['away', 'far', 'loose'])
+})
+
+test('sizes measured together are saved and sent once', async () => {
+  const b = board()
+  await write(b, [{ id: 'one', text: 'One', x: 0, y: 0 }, { id: 'under', text: 'Two', x: 0, y: 200 }, { id: 'aside', text: 'Three', x: 900, y: 0 }], undefined, false)
+  let sent = 0
+  b.listeners.add(() => sent++)
+  b.measureAll([{ id: 'one', h: 400 }, { id: 'aside', h: 90 }, { id: 'gone', h: 90 }])
+  const of = (id: string) => b.snap.doc.items.find((i) => i.id === id)!
+  assert.equal(sent, 1)
+  assert.deepEqual([of('one').h, of('aside').h], [400, 90])
+  assert.ok(of('under').y >= 400) // still pushed clear
+  b.measureAll([{ id: 'one', h: 400 }])
+  assert.equal(sent, 1) // nothing new, nothing sent
 })

@@ -32,10 +32,9 @@ export class Camera {
     const b = this.box()
     const [tx, ty] = [b.width / 2 - this.x * this.k, b.height / 2 - this.y * this.k]
     this.world.style.transform = `translate(${tx}px, ${ty}px) scale(${this.k})`
-    // Resizing every label on a very full canvas is slow, so there it waits until the zoom ends.
-    const full = this.world.childElementCount > 250
-    if (!full) this.ik()
-    else (this.world.lastElementChild as HTMLElement).style.setProperty('--ik', String(1 / this.k))
+    // The handles always keep their size. Resizing every name restyles the whole canvas, so they follow in steps too small to notice, and on a very full canvas when the zoom ends.
+    ;(this.world.lastElementChild as HTMLElement).style.setProperty('--ik', String(1 / this.k))
+    if (Math.abs(Math.log(this.k / (this.scale || 1e-9))) > 0.12 && this.world.childElementCount < 250) this.ik()
     let step = 24 * this.k
     while (step < 14) step *= 4
     while (step > 60) step /= 2
@@ -54,7 +53,35 @@ export class Camera {
     if (this.scale !== this.k) this.world?.style.setProperty('--ik', String(1 / (this.scale = this.k)))
   }
 
-  stop = () => cancelAnimationFrame(this.frame)
+  stop = () => (cancelAnimationFrame(this.frame), void (this.rest = null))
+
+  /** Travel that is still to come: pixels on screen, and zoom around a point. */
+  private rest: { x: number; y: number; z: number; px: number; py: number; ms: number; t: number } | null = null
+
+  /** Cover a distance over a moment, fast first and then slower. More of it while moving adds up. */
+  glide(by: { x?: number; y?: number; z?: number; px?: number; py?: number }, ms: number) {
+    const { x = 0, y = 0, z = 0, px = 0, py = 0 } = by
+    if (calm()) return (this.stop(), this.shift(x, y), this.zoomed(px, py, Math.exp(z)), this.apply())
+    const going = this.rest
+    if (!going) this.stop()
+    // Turning around starts at once, without finishing the old way first.
+    const add = (was: number, more: number) => (was * more < 0 ? more : was + more)
+    this.rest = { x: add(going?.x ?? 0, x), y: add(going?.y ?? 0, y), z: add(going?.z ?? 0, z), px: z ? px : (going?.px ?? 0), py: z ? py : (going?.py ?? 0), ms, t: going?.t ?? performance.now() }
+    if (!going) this.frame = requestAnimationFrame(this.ease)
+  }
+  private ease = (now: number) => {
+    const r = this.rest
+    if (!r) return
+    const done = Math.hypot(r.x, r.y) < 0.4 && Math.abs(r.z) < 0.0008
+    // The same speed on any screen, and no jump after a slow frame.
+    const part = done ? 1 : 1 - Math.exp(-Math.min(50, Math.max(4, now - r.t)) / r.ms)
+    this.shift(r.x * part, r.y * part)
+    if (r.z) this.zoomed(r.px, r.py, Math.exp(r.z * part))
+    Object.assign(r, { x: r.x * (1 - part), y: r.y * (1 - part), z: r.z * (1 - part), t: now })
+    if (done) this.rest = null
+    else this.frame = requestAnimationFrame(this.ease)
+    this.apply()
+  }
 
   toWorld(px: number, py: number) {
     const b = this.box()
@@ -71,20 +98,26 @@ export class Camera {
     const a = this.toWorld(b.left + l, b.top + t)
     return { ...a, w: (b.width - l - r) / this.k, h: (b.height - t - bottom) / this.k }
   }
-  pan(dx: number, dy: number) {
-    this.stop()
+  private shift(dx: number, dy: number) {
     this.x -= dx / this.k
     this.y -= dy / this.k
+  }
+  pan(dx: number, dy: number) {
+    this.stop()
+    this.shift(dx, dy)
     this.apply()
   }
   zoomAt(px: number, py: number, f: number) {
     this.stop()
+    this.zoomed(px, py, f)
+    this.apply()
+  }
+  private zoomed(px: number, py: number, f: number) {
     const a = this.toWorld(px, py)
     this.k = Math.min(8, Math.max(0.02, this.k * f))
     const b = this.toWorld(px, py)
     this.x += a.x - b.x
     this.y += a.y - b.y
-    this.apply()
   }
   zoom(f: number) {
     const b = this.box()

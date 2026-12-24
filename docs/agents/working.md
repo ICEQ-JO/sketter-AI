@@ -22,7 +22,8 @@ Read [AGENTS.md](../../AGENTS.md) first. This page is the longer version.
 2. A new behavior gets a test in `test/skitter.test.ts`. Test what a person or agent would notice.
 3. `npm run build && node scripts/look.mjs` opens a throwaway copy and saves pictures in light, dark and phone size. Look at them.
 4. Touched `desktop/`, `src/server.ts` or `src/brains.ts`? Build the app and run `desktop/smoke.mjs` on it.
-5. Add a line to `CHANGELOG.md` if people will notice.
+5. Changed how things are drawn, moved or saved? Run `npm run speed`. Close other heavy programs first.
+6. Add a line to `CHANGELOG.md` if people will notice.
 
 Say what you checked, and what you could not. Windows and Mac run on GitHub when you open the pull request.
 
@@ -32,4 +33,6 @@ Say what you checked, and what you could not. Windows and Mac run on GitHub when
 - **Chromium limits what a page in the background may do.** Screenshots go through one queue in `src/shot.ts` for that reason.
 - **Agent programs on Windows are `.cmd` files.** `src/brains.ts` finds the real program behind them.
 - **AppImage and Electron leak their settings** into programs they start. `desktop/main.js` and `src/brains.ts` clean them.
+- **HTML inside an SVG gets its own layer in Chrome.** A few hundred make moving around slow, so words on arrows stand beside the lines.
+- **Every save sends the whole canvas.** Things that happen to many items at once have to go in one request.
 - **A frame's size can change after it loads.** `Board.measure` moves what is below it.

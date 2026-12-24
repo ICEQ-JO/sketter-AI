@@ -2,6 +2,10 @@ import dns from 'node:dns/promises'
 import net from 'node:net'
 import type { Item, Meta } from './types.ts'
 
+/** How big a website is when it shows as itself, and as a card. */
+export const PAGE = { w: 1200, h: 760 }
+export const CARD = { w: 420, h: 330 }
+
 type Found = Partial<Item> & { type: Item['type']; src: string }
 
 /** Turn a pasted link (or embed code) into something the canvas can show. */

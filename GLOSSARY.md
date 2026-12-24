@@ -12,7 +12,9 @@ One word for each thing, in the code, the app, the docs and issues. If the right
 
 **Arrow**: a line that ties two items together, or an item and a point. Not "edge" or "connector".
 
-**Section**: a named area. What is inside moves with it, and each section is a slide when you present.
+**Value**: a named number, word or choice that a frame sends along its arrows, such as `light` 70. Not "variable" or "state".
+
+**Section**: a named area. What is inside moves with it, and it is one stop when you present, unless the canvas has slides.
 
 **Part**: a piece of a canvas people can jump to. Big headings and sections become parts by themselves.
 
@@ -23,6 +25,8 @@ One word for each thing, in the code, the app, the docs and issues. If the right
 **Mark**: a request pinned to something, for an agent to do and then clear. Not "comment" or "annotation".
 
 **Link**: `[[Name]]` in text, leading to an item, section or canvas. A web address is a "web link".
+
+**Link map**: the picture of how canvases link to each other. Not "graph".
 
 **Memory**: what agents remember about a project, kept in `notes.md`.
 

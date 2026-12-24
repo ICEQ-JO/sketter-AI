@@ -5,6 +5,7 @@ import path from 'node:path'
 import { LINK } from './desktop.ts'
 import { brains, command, desk, kind, pickBrain, type Heard } from './brains.ts'
 import { nameOf } from './areas.ts'
+import { draft } from './draft.ts'
 import { agentOf, Oops, type Board, type Snap } from './store.ts'
 import type { Brain, Chat, Msg } from './types.ts'
 
@@ -94,8 +95,16 @@ async function start(b: Board, chat: Chat, brain: Brain, prompt: string, port: n
   }
   push(true)
 
-  let size = 0
+  let written = ''
   let tool = ''
+  let sketched = 0
+  /** Show the frame or diagram while it is being written. */
+  const sketch = () => {
+    if (!b.listeners.size || Date.now() - sketched < 120) return
+    sketched = Date.now()
+    const d = draft(b, tool, written)
+    if (d) b.pushDraft({ chat: chat.id, ...d })
+  }
   let ended = false
   const step = (name: string, input: Record<string, unknown>) => {
     const items = (input.items ?? input.changes) as { id?: string; title?: string; url?: string }[] | undefined
@@ -106,10 +115,11 @@ async function start(b: Board, chat: Chat, brain: Brain, prompt: string, port: n
     if (h.session) chat.session = h.session
     if (h.status) chat.status = h.status
     if (h.think) chat.status = 'Thinking'
-    if (h.tool) (tool = h.tool), (size = 0), (chat.status = WORDS[tool] ?? tool)
+    if (h.tool) (tool = h.tool), (written = ''), (chat.status = WORDS[tool] ?? tool)
     if (h.writing) {
-      size += h.writing
-      if (size > 400) chat.status = `${WORDS[tool] ?? tool} · ${(size / 1000).toFixed(1)}k characters`
+      written += h.writing
+      if (written.length > 400) chat.status = `${WORDS[tool] ?? tool} · ${(written.length / 1000).toFixed(1)}k characters`
+      sketch()
     }
     if (h.text !== undefined) reply.text += (reply.text ? '\n\n' : '') + h.text
     if (h.more) reply.text += h.more
@@ -179,5 +189,6 @@ async function start(b: Board, chat: Chat, brain: Brain, prompt: string, port: n
     if (mine.length) (reply.undo = true), turns.set(b.name, { chat: chat.id, before, rev: b.side.rev })
     b.saveSide()
     b.pushChat(chat)
+    b.pushDraft({ chat: chat.id, items: [], arrows: [], html: {} })
   })
 }

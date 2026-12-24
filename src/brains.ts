@@ -12,7 +12,7 @@ export type Link = { command: string; args: string[]; env: Record<string, string
 type Program = { command: string; before: string[] }
 /** What an agent says while it works, in one shape for all of them. */
 export type Heard = {
-  session?: string; status?: string; think?: boolean; text?: string; more?: string; result?: string; tool?: string; writing?: number
+  session?: string; status?: string; think?: boolean; text?: string; more?: string; result?: string; tool?: string; writing?: string
   step?: { name: string; input: Record<string, unknown> }; tokens?: { fresh: number; cached: number; out: number }; soFar?: { fresh: number; cached: number; out: number }; error?: string; done?: boolean
 }
 type Kind = {
@@ -89,7 +89,7 @@ const claude: Kind = {
       const { type, content_block: block, delta } = m.event
       if (type === 'content_block_start') out.push(block.type === 'tool_use' ? { tool: skitterTool(block.name) } : block.type === 'text' ? { text: '' } : { think: true })
       else if (type === 'content_block_delta' && delta.type === 'text_delta') out.push({ more: delta.text })
-      else if (type === 'content_block_delta' && delta.type === 'input_json_delta') out.push({ writing: delta.partial_json.length })
+      else if (type === 'content_block_delta' && delta.type === 'input_json_delta') out.push({ writing: delta.partial_json })
     } else if (m.type === 'assistant') {
       for (const c of m.message.content) if (c.type === 'tool_use') out.push({ step: { name: skitterTool(c.name), input: c.input } })
     } else if (m.type === 'result') {

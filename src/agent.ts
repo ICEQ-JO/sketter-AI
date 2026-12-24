@@ -2,9 +2,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { PRESETS } from './design.ts'
-import { cardSize, idOf, layoutBoard, layoutFlow, parseDiagram, sizeFor } from './diagram.ts'
+import { cardSize, headSize, idOf, layoutBoard, layoutFlow, parseDiagram, sizeFor } from './diagram.ts'
 import { keep, textOf, toPdf, typeOf } from './files.ts'
-import { article, download, nameOf, preview, recognise } from './links.ts'
+import { tellValues } from './live.ts'
+import { article, download, nameOf, preview, recognise, CARD, PAGE } from './links.ts'
 import { picture, shoot } from './shot.ts'
 import { arrowName, Oops, SIZES, type Board } from './store.ts'
 import { linkName, linksIn } from './wiki.ts'
@@ -21,14 +22,19 @@ export async function linkOp(input: string, more: Partial<Item> & { near?: strin
   const { near, free, ...props } = more
   const item = { ...found, ...Object.fromEntries(Object.entries(props).filter(([, v]) => v !== undefined)) } as Partial<Item> & { type: Item['type'] }
   item.title ||= found.type
+  // A website shows as itself, unless a small size was asked for.
+  if (item.type === 'web' && !item.meta && (item.w ?? PAGE.w) >= 600) Object.assign(item, { ...PAGE, ...(item.w && { w: item.w }), ...(item.h && { h: item.h }), meta: { page: true } })
   if (wait) Object.assign(item, await linkDetails(item, !!props.title))
   return { op: 'add', item, near, free }
 }
 
 async function linkDetails(item: Partial<Item>, named = false): Promise<Partial<Item>> {
-  if (item.type === 'web' && !item.meta) {
-    const meta = await preview(item.src!)
-    return { meta, ...(meta.title && !named && { title: meta.title }) }
+  if (item.type === 'web' && (!item.meta || (item.meta.page && !item.meta.title))) {
+    const found = await preview(item.src!)
+    // Nothing answered, so there is no page to show.
+    const none = item.meta?.page && found.frameable === undefined
+    const meta = { ...item.meta, ...found, ...(none && { page: false }) }
+    return { meta, ...(none && CARD), ...(meta.title && !named && { title: meta.title }) }
   }
   const title = named ? undefined : await nameOf({ type: item.type!, src: item.src! })
   return title ? { title } : {}
@@ -91,7 +97,7 @@ export async function addLink(b: Board, input: string, at: Partial<Item>) {
   const op = await linkOp(input, { ...at, free: true }, false)
   const ids = b.apply([op], 'user')
   const item = b.need(b.snap.doc, ids[0])
-  linkDetails(item).then((props) => b.fill(item.id, props)).catch(() => {})
+  linkDetails(item).then((props) => b.fill(item.id, { ...props, ...(props.meta && { meta: { ...b.need(b.snap.doc, item.id).meta, ...props.meta } }) })).catch(() => {})
   return ids
 }
 
@@ -130,7 +136,7 @@ export async function read(b: Board, ids?: string[]) {
     const body = i.type === 'html' ? b.snap.html[id] : local ? (await textOf(path.join(b.store.assets(b.project), i.src!))) || `(${i.type} file ${i.src}; use see to look at it)` : [i.text, i.src, i.meta && JSON.stringify(i.meta)].filter(Boolean).join('\n')
     out.push(`--- ${id} (${i.type}) @${i.x},${i.y} ${i.w}x${i.h}${i.title ? ` "${i.title}"` : ''}\n${clip(body)}${back[id] ? `\nlinked from: ${back[id].map((r) => `${r.project}/${r.canvas} ${r.id} "${linkName({ id: r.id!, title: r.name } as Item)}"`).join(', ')}` : ''}`)
   }
-  return join(...out, b.report(ids), b.news())
+  return join(...out, tellValues(b.snap.doc, b.lives, ids, 6000), b.report(ids), b.news())
 }
 
 type Size = string | number[]
@@ -160,7 +166,14 @@ const parsed = (text: string) => {
 }
 
 /** Text in, native shapes out. Names that already exist are updated or linked to, never duplicated or moved. */
-export async function diagram(b: Board, text: string, o: { title?: string; near?: string; clean?: boolean; line?: 'curve' | 'straight' | 'elbow' } = {}) {
+type Drawing = { title?: string; near?: string; clean?: boolean; line?: 'curve' | 'straight' | 'elbow' }
+export async function diagram(b: Board, text: string, o: Drawing = {}) {
+  const ops = drawing(b, text, o)
+  const rev = b.side.rev
+  return finish(b, b.apply(ops, 'agent'), rev)
+}
+
+export function drawing(b: Board, text: string, o: Drawing = {}): Op[] {
   const d = parsed(text)
   if (!d.nodes.length) throw new Oops('The diagram is empty.')
   const have = new Map(b.snap.doc.items.map((i) => [i.id, i]))
@@ -207,7 +220,7 @@ export async function diagram(b: Board, text: string, o: { title?: string; near?
     // Grow out of what it connects to, or take open space.
     const kin = o.near ?? d.links.map((l) => (have.has(l.from) && !have.has(l.to) ? l.from : have.has(l.to) && !have.has(l.from) ? l.to : '')).find(Boolean)
     const at = b.place({ w: w + pad * 2, h: h + pad * 2 + head }, kin)
-    if (o.title) ops.push({ op: 'add', item: { id: `${idOf(o.title)}-title`, type: 'text', text: o.title, x: at.x, y: at.y, w: Math.round(o.title.length * big * 0.55), h: Math.round(big * 1.3), size: big, auto: true, ...(o.clean && { font: 'clean' }) } })
+    if (o.title) ops.push({ op: 'add', item: { id: `${idOf(o.title)}-title`, type: 'text', text: o.title, x: at.x, y: at.y, ...headSize(o.title, big), size: big, auto: true, ...(o.clean && { font: 'clean' }) } })
     for (const g of groups) {
       if (!g.ids.length) continue
       const inside = boxes.filter((x) => g.ids.includes(x.id)).map((x) => ({ ...pos.get(x.id)!, w: x.w, h: x.h }))
@@ -220,14 +233,25 @@ export async function diagram(b: Board, text: string, o: { title?: string; near?
     }
   }
   for (const l of d.links) ops.push({ op: 'arrow', arrow: { line: o.line ?? 'curve', ...(o.clean && { clean: true }), ...l } })
-  const rev = b.side.rev
-  return finish(b, b.apply(ops, 'agent'), rev)
+  return ops
+}
+
+/** Where an item that is still being written will stand. */
+export function frameOf(b: Board, i: WriteItem, before: Item[]): Item {
+  const old = i.id ? b.snap.doc.items.find((o) => o.id === i.id) : undefined
+  if (old) return old
+  const type = i.html !== undefined ? 'html' : i.big ? 'text' : 'note'
+  const size = i.size === undefined || (Array.isArray(i.size) && !(i.size[0] >= 40)) ? {} : sizeOf(i.size)
+  return b.guess({ id: i.id ?? idOf(i.title ?? type), type, title: i.title ?? '', ...size, ...(type !== 'html' && { text: i.text, auto: true, h: 180 }), ...(type === 'text' && headSize(i.text!)), ...(i.x !== undefined && i.y !== undefined && { x: i.x, y: i.y }) }, i.near, before, i.html)
 }
 
 export async function write(b: Board, items: WriteItem[], links: string[] | undefined, localFiles: boolean) {
   const ops: Op[] = []
+  const wires = arrows(links)
+  // Something new goes beside what an arrow ties it to.
+  const kin = (id?: string) => wires.flatMap((o) => (o.op === 'arrow' ? [[o.arrow.from, o.arrow.to], [o.arrow.to, o.arrow.from]] : [])).find(([me, other]) => me === id && b.snap.doc.items.some((o) => o.id === other))?.[1] as string | undefined
   for (const i of items) {
-    const place: Partial<Item> & { near?: string } = { id: i.id, title: i.title, near: i.near, x: i.x, y: i.y, ...sizeOf(i.size) }
+    const place: Partial<Item> & { near?: string } = { id: i.id, title: i.title, near: i.near ?? kin(i.id), x: i.x, y: i.y, ...sizeOf(i.size) }
     const exists = i.id && b.snap.doc.items.some((o) => o.id === i.id)
     if (i.html !== undefined) {
       if (exists) {
@@ -248,11 +272,11 @@ export async function write(b: Board, items: WriteItem[], links: string[] | unde
       ops.push(await fileOp(b, path.basename(file), fs.readFileSync(file), place))
     } else if (i.text !== undefined) {
       const { near, ...item } = place
-      ops.push({ op: 'add', item: { ...item, ...(item.h && { h: i.big ? 70 : 180 }), type: i.big ? 'text' : 'note', auto: true, text: i.text, color: i.color }, near })
+      ops.push({ op: 'add', item: { ...item, ...(i.big ? headSize(i.text) : item.h && { h: 180 }), type: i.big ? 'text' : 'note', auto: true, text: i.text, color: i.color }, near })
     } else throw new Oops('each item needs html, url, file or text')
   }
   const rev = b.side.rev
-  const touched = b.apply([...ops, ...arrows(links)], 'agent')
+  const touched = b.apply([...ops, ...wires], 'agent')
   return finish(b, touched, rev)
 }
 
@@ -279,7 +303,7 @@ export async function edit(b: Board, changes: Change[] = [], links?: string[], a
       ops.push({ op: 'design', css: css.replace(find, () => replace ?? '') })
     } else {
       if (find !== undefined) ops.push({ op: 'replace', id, find, replace: replace ?? '' })
-      if (Object.keys(props).length) ops.push({ op: 'set', id, props: { ...props, ...(props.h !== undefined && { auto: false }) } })
+      if (Object.keys(props).length) ops.push({ op: 'set', id, props: { ...props, ...(props.h !== undefined && b.snap.doc.items.find((i) => i.id === id)?.type !== 'note' && { auto: false }) } })
     }
   }
   if (arrange) ops.push({ op: 'arrange', ...arrange })
@@ -290,21 +314,26 @@ export async function edit(b: Board, changes: Change[] = [], links?: string[], a
 
 async function finish(b: Board, touched: string[], rev: number) {
   if (b.side.rev === rev) return 'Nothing changed.'
-  const frames = touched.filter((id) => b.snap.html[id] !== undefined)
+  // A new arrow can fix or break the frames at its ends.
+  const ends = b.snap.doc.arrows.filter((a) => touched.includes(a.id)).flatMap((a) => [a.from, a.to])
+  const frames = [...new Set([...touched, ...ends])].filter((id): id is string => typeof id === 'string' && b.snap.html[id] !== undefined)
   // An open browser reports real heights and script errors. Give it a moment.
   if (frames.length && b.listeners.size) await sleep(1300)
   const items = touched.map((id) => b.snap.doc.items.find((i) => i.id === id)).filter((i) => !!i)
+  const clash = b.clashes(touched)
+  const trouble = b.report(frames)
+  const state = join(trouble, clash.length ? `On top of each other: ${clash.slice(0, 6).join(', ')}${clash.length > 6 ? ` and ${clash.length - 6} more` : ''}` : frames.length && !trouble && b.listeners.size ? 'Checked in the browser: fits, no errors, nothing overlaps.' : '')
   // Shapes from a diagram: names are enough, positions would only cost tokens.
-  if (items.length > 6) return join(`ok: ${items.map((i) => i.id).join(', ')}`, b.report(frames), b.news())
-  return join(`ok: ${items.map((i) => `${i.id} @${i.x},${i.y} ${i.w}x${i.h}`).join(', ') || touched.join(', ')}`, b.report(frames), b.news())
+  if (items.length > 6) return join(`ok: ${items.map((i) => i.id).join(', ')}`, state, b.news())
+  return join(`ok: ${items.map((i) => `${i.id} @${i.x},${i.y} ${i.w}x${i.h}`).join(', ') || touched.join(', ')}`, state, b.news())
 }
 
 export async function see(b: Board, ids: string[] | undefined, base: string) {
   const items = ids?.map((id) => b.need(b.snap.doc, id))
   const one = items?.length === 1 ? items[0] : undefined
-  const shot =
+  const shot: { data: string; errors: string[]; over?: number } =
     one?.type === 'html'
       ? await shoot(`${base}/frame/${b.name}/${one.id}`, one.w, one.h)
       : await shoot(`${base}/?shot=${encodeURIComponent(ids?.join(',') || 'all')}#${b.name}`, 1400, 900, 1200)
-  return { image: shot.data, text: join(shot.errors.length ? `Script errors: ${shot.errors.join('; ')}` : '', b.news()) }
+  return { image: shot.data, text: join(one?.type === 'html' && shot.over! > 6 ? `The content is ${shot.over}px taller than the frame, so the bottom is cut off.` : '', shot.errors.length ? `Script errors: ${shot.errors.join('; ')}` : '', b.news()) }
 }
