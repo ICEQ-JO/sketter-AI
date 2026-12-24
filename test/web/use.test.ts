@@ -64,7 +64,8 @@ const one = (canvas: string, id: string) => saved(canvas).items.find((i) => i.id
 const place = ({ x, y, w, h }: Item) => [x, y, w, h]
 
 const box = (id: string, x: number, y: number, more: Partial<Item> = {}): Op => ({ op: 'add', item: { id, type: 'shape', shape: 'round', text: id, x, y, w: 180, h: 90, ...more } })
-const frame = (id: string, x: number, html: string, [w, h] = [1280, 720]): Op => ({ op: 'add', item: { id, type: 'html', title: id, x, y: 0, w, h }, html })
+/** It keeps its size. One that fits its content shrinks a moment after it loads, and a click on its middle can miss. */
+const frame = (id: string, x: number, html: string, [w, h] = [1280, 720]): Op => ({ op: 'add', item: { id, type: 'html', title: id, x, y: 0, w, h, auto: false }, html })
 
 // ---------- a person ----------
 
