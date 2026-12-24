@@ -60,6 +60,8 @@ input[aria-invalid='true'] { border-color: var(--c-red); }
 ::placeholder { color: var(--soft); opacity: 1; }
 select { height: 36px; border: 0; border-radius: 4px; background: var(--panel); padding: 0 6px; cursor: pointer; min-width: 0; }
 select:hover { background: var(--raise); }
+/* The open list is drawn by the system: without its own colors it can be light text on white. */
+option { background: var(--panel); color: var(--ink); }
 :focus-visible { outline: 2px solid var(--hot); outline-offset: 1px; }
 h1, h2, h3 { font-weight: 620; letter-spacing: -0.02em; text-wrap: balance; }
 code { font: 0.92em var(--mono); }
