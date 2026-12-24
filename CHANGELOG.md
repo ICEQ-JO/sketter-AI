@@ -2,7 +2,7 @@
 
 What people will notice in each version. The newest is first.
 
-## Next
+## 0.6.1, 24 December 2026
 
 - `[[Links]]` are rebuilt. A link never changes where it leads by itself, also when something new gets the same name.
 - Typing `[[` lists what is on this canvas, then each of your other canvases with what is on it. What you are about to link to lights up.
@@ -13,14 +13,14 @@ What people will notice in each version. The newest is first.
 - Links in frames show as links, without their brackets.
 - You are told when you delete something other things link to.
 - If something breaks, you get a message and a way back instead of an empty page.
+- Changes made to a canvas by other programs, such as git, show up by themselves and are never written over. You can undo them.
+- One broken file no longer stops every canvas. The canvas it belongs to says what is wrong, and nothing in it is changed.
+- Names, diagrams and `[[links]]` work in Arabic, Chinese and every other alphabet. Uploaded files keep their names, and text that runs from right to left reads that way.
+- Safer: other websites can no longer put Skitter in their pages or load your files. A link in a frame to something that does not exist yet asks before making it.
 - Fixed: `Ctrl F` did not find words inside frames and files on the canvas you are on.
 - Fixed: a new note had a shadow larger than itself, plain buttons in dark frames could not be read, and Undo in a message could take back a later change.
 - Fixed: a text that is only a link could lead to itself, and a heading that got taller kept its old outline.
-- Changes made to a canvas by other programs, such as git, show up by themselves and are never written over. You can undo them.
-- One broken file no longer stops every canvas. The canvas it belongs to says what is wrong, and nothing in it is changed.
 - Fixed: what could not be saved, for example on a full disk, was gone after a restart. Skitter now tells you and keeps trying.
-- Names, diagrams and `[[links]]` work in Arabic, Chinese and every other alphabet. Uploaded files keep their names, and text that runs from right to left reads that way.
-- Safer: other websites can no longer put Skitter in their pages or load your files. A link in a frame to something that does not exist yet asks before making it.
 - Fixed: when an agent's edit was refused, its note for the project was kept anyway. A copy installed as a package now connects agents to itself.
 - Fixed: `C`, `C++` and `C#` became the same box in a diagram.
 - Fixed: "Undo all of this" also took back what you did while the agent was working.
