@@ -386,4 +386,16 @@
     const [dx, dy] = finger ? [e.changedTouches[0].clientX - finger.clientX, e.changedTouches[0].clientY - finger.clientY] : [0, 0]
     if (Math.abs(dx) > 90 && Math.abs(dx) > Math.abs(dy) * 1.5) send('key', { key: dx < 0 ? 'ArrowRight' : 'ArrowLeft' })
   })
+  // The sandbox blocks forms before the page hears of them. Nothing is sent anywhere, so the page only gets the event it waits for.
+  const submit = (form, submitter = null) => (form.noValidate || submitter?.formNoValidate || form.reportValidity()) && form.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter }))
+  HTMLFormElement.prototype.requestSubmit = function (by) { submit(this, by) }
+  addEventListener('click', (e) => {
+    const by = e.target.closest?.('button, input')
+    if (by?.form && /^(submit|image)$/.test(by.type) && !e.defaultPrevented) e.preventDefault(), submit(by.form, by)
+  })
+  // With a button in the form, Enter clicks that.
+  addEventListener('keydown', (e) => {
+    const form = e.key === 'Enter' && !e.isComposing && !e.defaultPrevented && e.target.matches?.('input') && e.target.form
+    if (form && ![...form.elements].some((b) => /^(submit|image)$/.test(b.type))) e.preventDefault(), submit(form)
+  })
 })()
