@@ -5,7 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { outside } from '../web/cull.ts'
 import { diagram, edit, read, write, linkOp } from '../src/agent.ts'
-import { areas } from '../src/areas.ts'
+import { areas, reading } from '../src/areas.ts'
 import { deck, walk, type Stop } from '../src/deck.ts'
 import { draft, partial } from '../src/draft.ts'
 import { parseDiagram } from '../src/diagram.ts'
@@ -497,6 +497,31 @@ test('a talk goes topic by topic, and says which topic it is in', () => {
   b.apply([{ op: 'add', item: { type: 'section', id: 'new', title: 'New', x: 0, y: 1020, w: 700, h: 360 } }, { op: 'set', id: 'tea-1', props: { skip: true } }], 'user')
   assert.deepEqual(stops().map((s) => s.id), ['tea', 'tea-1', 'coffee', 'coffee-1', 'new'])
   assert.deepEqual(stops().filter((s) => s.out).map((s) => s.id), ['tea-1'])
+})
+
+test('a full canvas: a chart is no slide, titles of diagrams are no topics, and a page keeps its note', () => {
+  const b = board()
+  const add = (type: Item['type'], id: string, x: number, y: number, w: number, h: number, more: Partial<Item> = {}): Op => ({ op: 'add', item: { type, id, title: id, x, y, w, h, ...more } })
+  b.apply([
+    add('text', 'topic', 0, 0, 600, 90, { text: 'Topic', size: 72 }), add('pdf', 'paper', 0, 140, 720, 940), add('note', 'say', 760, 200, 240, 100, { text: 'Read this' }), add('image', 'fig', 1160, 140, 900, 700),
+    add('text', 'title', 0, 1500, 300, 50, { text: 'A diagram', size: 38 }), add('shape', 'box', 0, 1580, 200, 80, { text: 'Box' }), add('youtube', 'film', 900, 1500, 960, 540),
+    add('text', 'other', 5000, 0, 600, 90, { text: 'Other', size: 72 }), add('html', 'chart', 5000, 200, 960, 540),
+  ], 'user')
+  b.apply([{ op: 'arrow', arrow: { from: 'paper', to: 'fig' } }], 'user')
+  const stops = () => deck(b.snap.doc.items, b.snap.doc.arrows)
+  assert.deepEqual(stops().map((s) => [s.id, s.topic]), [['topic', ''], ['title', 'Topic'], ['film', 'Topic'], ['other', '']])
+  assert.ok(stops()[0].steps)
+  assert.deepEqual(stops()[0].more.map((m) => m.ids.join()), ['paper,say', 'fig'])
+  b.apply([0, 900].map((y, n) => ({ op: 'add', item: { type: 'html', id: `s${n}`, x: 0, y: 4000 + y, w: 1280, h: 720 }, html: '' })), 'user')
+  assert.deepEqual(stops().filter((s) => !s.out).map((s) => s.id), ['s0', 's1'])
+  assert.deepEqual(stops().map((s) => s.id), ['topic', 'title', 'film', 'other', 's0', 's1'])
+})
+
+test('reading goes down a column that stands beside something tall, and across a grid', () => {
+  const r = (id: string, x: number, y: number, w = 100, h = 100) => ({ id, x, y, w, h })
+  const order = (...l: ReturnType<typeof r>[]) => reading(l).map((i) => i.id).join('')
+  assert.equal(order(r('d', 120, 130), r('a', 0, 0), r('c', 0, 125), r('b', 120, 8)), 'abcd')
+  assert.equal(order(r('d', 400, 0), r('c', 200, 150), r('a', 0, 0, 100, 250), r('b', 200, 0)), 'abcd')
 })
 
 test('with slides, everything else is listed as left out and can be put in', async () => {

@@ -14,26 +14,37 @@ export const heading = (i: Item) => i.type === 'text' && (i.size ?? 52) >= 36 &&
 export const nameOf = (i: Item) => (i.title || i.text?.split('\n')[0] || i.id).trim()
 
 /** Enough of an item to draw it small. */
-export const mini = (i: Item): Mini => ({ t: i.type, x: i.x, y: i.y, w: i.w, h: i.h, ...(i.color && { c: i.color }), ...(i.fill && { f: i.fill }), ...(i.type === 'html' && { id: i.id }), ...(i.type === 'youtube' && i.src && { v: i.src.match(/embed\/([\w-]{6,20})/)?.[1] }), ...((i.type === 'image' || i.type === 'video') && i.src && { src: i.src }), ...(i.type === 'web' && i.meta?.image && /^https:/.test(i.meta.image) && { p: i.meta.image }), ...(i.type !== 'ink' && i.type !== 'html' && { s: nameOf(i).slice(0, 60) }) })
+export const mini = (i: Item): Mini => ({ t: i.type, x: i.x, y: i.y, w: i.w, h: i.h, ...(i.color && { c: i.color }), ...(i.fill && { f: i.fill }), ...(i.type === 'html' && { id: i.id }), ...(i.type === 'youtube' && i.src && { v: i.src.match(/embed\/([\w-]{6,20})/)?.[1] }), ...((i.type === 'image' || i.type === 'video') && i.src && { src: i.src }), ...(i.type === 'web' && (i.meta?.snap || /^https:/.test(i.meta?.image ?? '')) && { p: i.meta!.snap ?? i.meta!.image }), ...(i.type !== 'ink' && i.type !== 'html' && { s: nameOf(i).slice(0, 60) }) })
 
 /** Where to go for a part: the slide itself, not the long row beside it. */
 export const spotOf = (a: Area): Rect => a.slide ?? a
 
-/** Reading order: rows from the top, each from the left. */
-export function reading<T extends Rect>(list: T[]): T[] {
-  const rows: T[][] = []
-  for (const i of list.toSorted((a, b) => a.y - b.y)) {
-    const row = rows.at(-1)
-    if (row && i.y < row[0].y + row[0].h * 0.5) row.push(i)
-    else rows.push([i])
+/** Cuts a list where nothing crosses, along one side. A little overlap does not count, people place things by hand. */
+function cut<T extends Rect>(list: T[], at: 'x' | 'y', size: 'w' | 'h'): T[][] {
+  const out: T[][] = []
+  let end = -Infinity
+  for (const i of list.toSorted((a, b) => a[at] - b[at])) {
+    if (i[at] + i[size] * 0.1 >= end) out.push([i])
+    else out.at(-1)!.push(i)
+    end = Math.max(end, i[at] + i[size] * 0.9)
   }
-  return rows.flatMap((r) => r.sort((a, b) => a.x - b.x))
+  return out
+}
+/** Reading order: rows from the top, each from the left. What stands beside something tall is read as a column. */
+export function reading<T extends Rect>(list: T[]): T[] {
+  if (list.length < 2) return list
+  const rows = cut(list, 'y', 'h')
+  if (rows.length > 1) return rows.flatMap(reading)
+  const columns = cut(list, 'x', 'w')
+  if (columns.length > 1) return columns.flatMap(reading)
+  return list.toSorted((a, b) => (Math.abs(a.y - b.y) < Math.min(a.h, b.h) / 2 ? a.x - b.x : a.y - b.y))
 }
 
-/** Two or more wide frames of a fixed size are a deck. Older slides were saved as if their height could follow the content. */
+/** Two or more wide frames of the same fixed size are a deck. Older slides were saved as if their height could follow the content. */
 export function slides(items: Item[]): Item[] {
   const list = items.filter((i) => i.type === 'html' && i.w >= 900 && (i.auto ? Math.abs(i.w / i.h - 16 / 9) < 0.01 : i.w / i.h > 1.5 && i.w / i.h < 1.9))
-  return list.length > 1 ? reading(list) : []
+  const same = list.filter((i) => list.some((o) => o !== i && Math.abs(o.w - i.w) < 3 && Math.abs(o.h - i.h) < 3))
+  return reading(same)
 }
 
 const NEAR = 500 // how far apart things in a row may be and still belong to its slide
@@ -52,8 +63,15 @@ function beside(deck: Item[], items: Item[]) {
   return out
 }
 
-/** Finds the parts of a canvas from its headings and sections. Nobody has to maintain a table of contents. */
-export function areas(all: Item[]): Area[] {
+/** The headings that name topics. Where big ones stand among smaller ones, the small ones are titles of single things. */
+function main(heads: Item[]) {
+  const sizes = heads.map((i) => i.size ?? 52).sort((a, b) => b - a)
+  const level = sizes.find((s) => sizes.filter((o) => o >= s * 0.8).length > 1) ?? 0
+  return heads.filter((i) => (i.size ?? 52) >= level * 0.8)
+}
+
+/** Finds the parts of a canvas from its headings and sections. Nobody has to maintain a table of contents. topics: only from the main headings. */
+export function areas(all: Item[], topics = false): Area[] {
   const items = all.filter((i) => !loose(i))
   const deck = slides(items)
   // A section around slides only says where they are.
@@ -62,7 +80,7 @@ export function areas(all: Item[]): Area[] {
   const kept = beside(deck, whole)
   const taken = new Set([...kept.values()].flat())
   const top = whole.filter((i) => !taken.has(i))
-  const heads = top.filter(heading)
+  const heads = topics ? main(top.filter(heading)) : top.filter(heading)
   const groups = new Map<Item | null, Item[]>()
   for (const i of top) {
     if (heads.includes(i)) continue

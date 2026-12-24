@@ -98,7 +98,7 @@ export function Thumb({ c, spot }: { c: Omit<Card, 'at' | 'last' | 'busy' | 'mar
         const pic = m.v ? `https://i.ytimg.com/vi/${m.v}/mqdefault.jpg` : m.t === 'image' && m.src ? file(m.src) : ''
         return pic && <img key={n} src={pic} alt="" loading="lazy" style={at(m)} />
       })}
-      {signs.map((m, n) => { const Icon = SIGN[m.t]!; return <span key={n} className="sign" style={at(m)}><Icon />{m.w * k > 56 && <b>{m.s!.replace(/^Post by /, '')}</b>}{m.p && <img src={m.p} alt="" loading="lazy" onError={(e) => e.currentTarget.remove()} />}</span> })}
+      {signs.map((m, n) => { const Icon = SIGN[m.t]!; return <span key={n} className="sign" style={at(m)}><Icon />{m.w * k > 56 && <b>{m.s!.replace(/^Post by /, '')}</b>}{m.p && <img src={file(m.p)} alt="" loading="lazy" onError={(e) => e.currentTarget.remove()} />}</span> })}
       {named.map((m, n) => <span key={n} className="named" style={at(m)}><b>{m.s}</b></span>)}
       {heads.map(({ m, room }, n) => <b key={n} className="head" style={{ left: (m.x - r.x) * k, bottom: `${(1 - (m.y + m.h - r.y) / r.h) * 100}%`, maxWidth: room, fontSize: Math.max(10.5, Math.min(22, m.h * k * 0.72)) }}>{m.s}</b>)}
       {!!px && live.map((m) => <span key={m.id} style={{ ...at(m), background: c.look.bg }}><iframe src={`/frame/${c.project}/${c.name}/${m.id}`} title="" tabIndex={-1} loading="lazy" sandbox="allow-scripts" style={{ width: m.w, height: m.h, transform: `scale(${k})` }} /></span>)}

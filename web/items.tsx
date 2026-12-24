@@ -88,7 +88,7 @@ function Still({ item, where, note }: { item: Item; where: Where; note: string }
   const snap = item.meta?.snap
   return (
     <div className="plain still">
-      {snap ? <img src={fileUrl(where, snap)} alt={item.title} draggable={false} /> : <p className="quiet"><b>{item.meta?.title ?? item.title}</b><br />{failed ? 'No picture of this page. That needs Chrome or the desktop app.' : 'Taking a picture…'} {note}</p>}
+      {snap ? <img src={fileUrl(where, snap)} alt={item.title} draggable={false} /> : <p className="quiet"><b>{item.meta?.title ?? item.title}</b><span>{failed ? 'No picture of this page. That needs Chrome or the desktop app.' : 'Taking a picture…'} {note}</span></p>}
     </div>
   )
 }

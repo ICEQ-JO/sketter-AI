@@ -5,12 +5,12 @@ import { loose, type Arrow, type Item } from './types.ts'
 
 /** One stop. more: what can be looked at up close from here. steps: those are on the way, because the whole is too small to read.
  *  topic: the heading it is under. named: its name is not in the picture, so it is written above. max: how far to zoom in. out: not in the talk. */
-export type Stop = { id: string; name: string; topic: string; named?: boolean; r: Rect; pad: number; max: number; ids: string[]; more: Stop[]; steps?: boolean; out?: boolean }
+export type Stop = { id: string; name: string; topic: string; named?: boolean; r: Rect; pad: number; max: number; ids: string[]; more: Stop[]; steps?: boolean; slide?: boolean; out?: boolean }
 export type Screen = { w: number; h: number }
 
 const NEAR = 170
 const gap = (a: Rect, b: Rect) => Math.max(b.x - a.x - a.w, a.x - b.x - b.w, b.y - a.y - a.h, a.y - b.y - b.h, 0)
-const CARD = new Set(['web', 'file', 'audio'])
+const CARD = new Set(['web', 'file', 'audio', 'x', 'linkedin'])
 const light = (i: Item) => i.type === 'note' || i.type === 'text' || i.type === 'shape'
 
 /** Things that only make sense together: joined by arrows, in one section, or a note right beside what it is about. */
@@ -35,22 +35,23 @@ function groups(all: Item[], arrows: Arrow[]): Item[][] {
     if (from && to && (free(from) || free(to))) join(from, to), tied.add(from), tied.add(to)
   }
   for (const i of items) {
-    if (!free(i) || !light(i) || tied.has(i)) continue
+    if (!free(i) || (!light(i) && i.type !== 'audio') || tied.has(i)) continue
     const others = items.filter((o) => o !== i && !boxed.has(o))
     // A heading belongs to what is under it.
     const under = heading(i) ? others.filter((o) => !heading(o) && o.y >= i.y && o.y - i.y - i.h < 320 && o.x < i.x + Math.max(i.w, 900) && o.x + o.w > i.x) : others.filter((o) => !heading(o))
-    const best = under.toSorted((a, b) => gap(i, a) - gap(i, b))[0]
+    const best = heading(i) ? reading(under)[0] : under.toSorted((a, b) => gap(i, a) - gap(i, b))[0]
     if (best && (heading(i) || gap(i, best) < NEAR)) join(i, best)
   }
-  // A row of links or files is one thing to look at.
+  // A row of links, posts or files is one thing to look at.
   const cards = items.filter((i) => free(i) && CARD.has(i.type) && i.w < 600)
-  for (const a of cards) for (const b of cards) if (a !== b && gap(a, b) < NEAR / 2) join(a, b)
+  for (const a of cards) for (const b of cards) if (a !== b && gap(a, b) < 130) join(a, b)
   const out = new Map<Item, Item[]>()
   for (const i of items) out.set(root(i), [...(out.get(root(i)) ?? []), i])
   return [...out.values()]
 }
 
 const FULL = new Set(['html', 'image', 'video', 'youtube']) // these may touch the edges of the screen
+const PAGE = new Set(['pdf', 'docx', 'web', 'x', 'linkedin', 'embed', 'file'])
 const PAD = 56
 const READ = 15 // pixels. Words smaller than this on the screen cannot be read from a chair.
 const size = (i: Item) => i.size ?? (i.type === 'text' ? 52 : i.type === 'shape' ? 22 : 20)
@@ -61,10 +62,15 @@ const stop = (items: Item[], main: Item | undefined, pen: Item[]): Stop => {
   // A section by itself is shown by what is in it. Its own box would leave that hanging in a corner. Next to other things it keeps its box and name.
   const alone = main?.type === 'section'
   const held = [...items.filter((i) => i.type !== 'section'), ...(alone ? [] : items.filter((i) => i.type === 'section').map((s) => ({ ...s, y: s.y - 34, h: s.h + 34 })))]
-  const r = around(held.length ? held : items)
-  const [first, big] = [main ?? items[0], Math.max(0, ...words(items))]
-  const full = items.length === 1 && FULL.has(first.type)
-  return { id: first.id, name: nameOf(first), topic: '', ...(alone && first.title && { named: true }), r, pad: full ? 0 : PAD, max: full ? 8 : big && items.every((i) => light(i) || i.type === 'section') ? Math.min(5, Math.max(1.25, 84 / big)) : 2.5, ids: [...items, ...pen.filter((p) => gap(r, p) === 0)].map((i) => i.id), more: [] }
+  const box = around(held.length ? held : items)
+  const drawn = pen.filter((p) => gap(box, p) === 0)
+  const r = around([box, ...drawn])
+  const first = main ?? items[0]
+  // Words grow until they fill a room, and a heading may be bigger than what is under it.
+  const max = Math.min(84 / Math.max(1, ...words(items.filter((i) => !heading(i)))), 130 / Math.max(1, ...words(items.filter(heading))))
+  // A tall picture, or one that is drawn on, gets some air.
+  const full = items.length === 1 && FULL.has(first.type) && !drawn.length && !(first.type === 'image' && r.w / r.h < 1.6)
+  return { id: first.id, name: nameOf(first), topic: '', ...(alone && first.title && { named: true }), r, pad: full ? 0 : PAD, max: full ? 8 : items.some((i) => light(i) && i.text) && items.every((i) => light(i) || i.type === 'section') ? Math.min(5, Math.max(1.25, max)) : 2.5, ids: [...items, ...drawn].map((i) => i.id), more: [] }
 }
 
 /** The closer looks a stop needs before its words can be read, each as wide as the screen allows. */
@@ -98,8 +104,11 @@ function stops(items: Item[], arrows: Arrow[], pen: Item[], screen: Screen): Sto
     const s = stop(g, head ?? (parts.length === 1 ? parts[0] : g.find((i) => i.title) ?? g[0]), pen)
     const looks = closer(s, items, screen)
     if (parts.length > 1) {
+      // A note goes along with the page or picture it stands beside.
+      const things = parts.filter((p) => p.type !== 'section')
+      const beside = Map.groupBy(things.length ? g.filter((i) => i !== head && light(i) && !parts.some((p) => inside(p, i))) : [], (i) => things.toSorted((a, b) => gap(i, a) - gap(i, b))[0])
       s.more = reading(parts).flatMap((p) => {
-        const one = stop([p, ...g.filter((i) => i !== p && p.type === 'section' && inside(p, i))], p, pen)
+        const one = stop([p, ...g.filter((i) => i !== p && p.type === 'section' && inside(p, i)), ...(beside.get(p) ?? []).filter((i) => gap(i, p) < NEAR * 2)], p, pen)
         const near = looks.length ? closer(one, items, screen) : []
         return near.length ? near : [one]
       })
@@ -107,7 +116,8 @@ function stops(items: Item[], arrows: Arrow[], pen: Item[], screen: Screen): Sto
       const seen = new Set(s.more.flatMap((x) => x.ids))
       if (looks.length && g.some((i) => i !== head && i.text && !seen.has(i.id))) s.more = looks
     } else s.more = looks
-    if (looks.length && s.more.length) s.steps = true
+    // Pages and posts smaller than life size are hard to read as well.
+    if (s.more.length && (looks.length || (parts.some((p) => PAGE.has(p.type)) && zoom(s.r, screen) < 1))) s.steps = true
     return { ...s.r, s }
   })).map((x) => x.s)
 }
@@ -118,7 +128,8 @@ function topics(items: Item[], arrows: Arrow[], pen: Item[], list: Area[], scree
   const home = new Map(list.flatMap((a, n) => [...a.sections, ...a.rest].map((i): [string, number] => [i.id, n]).concat(a.id ? [[a.id, n]] : [])))
   const under = all.map((s) => home.get(s.id) ?? home.get(s.ids.find((id) => home.has(id)) ?? '') ?? list.length)
   const byId = new Map(items.map((i) => [i.id, i]))
-  return all.map((s, i) => ({ s, n: under[i], i })).sort((a, b) => a.n - b.n || a.i - b.i).flatMap(({ s, n }) => {
+  const order = [...new Set(under)].sort((a, b) => a - b).flatMap((n) => reading(all.filter((_, i) => under[i] === n).map((s) => ({ ...s.r, s, n }))))
+  return order.flatMap(({ s, n }) => {
     const alone = s.ids.length === 1 && heading(byId.get(s.id)!)
     // A heading by itself is no stop when its topic has others. It is written above those.
     if (alone && under.filter((x) => x === n).length > 1) return []
@@ -140,22 +151,29 @@ function placed(list: Stop[], items: Item[]): Stop[] {
   return runs.sort((a, b) => a.turn - b.turn).flatMap((r) => r.stops)
 }
 
-/** Every stop there could be, also those left out of the talk. With slides, the slides are the talk, each with what stands beside it. Otherwise sections, live sets, diagrams and frames, topic by topic. */
+/** Every stop there could be, topic by topic, also those left out of the talk. With slides, only the slides are in it at first, each with what stands beside it. */
 export function deck(all: Item[], arrows: Arrow[], screen: Screen = { w: 1600, h: 900 }): Stop[] {
   const items = all.filter((i) => i.type !== 'mark')
   const pen = items.filter((i) => i.type === 'ink')
-  const list = areas(items)
-  if (!list.some((a) => a.slide)) return placed(topics(items, arrows, pen, list, screen), items)
-  const parts = list.map((a) => {
-    const own = [...a.sections, ...a.rest]
-    return { a, own, all: items.filter((i) => i.id === a.id || own.some((o) => o === i || (o.type === 'section' && inside(o, i)))) }
+  const list = areas(items, true)
+  const [decked, rest] = [list.filter((a) => a.slide), list.filter((a) => !a.slide)]
+  const slides = decked.map(({ slide, sections, rest }): Stop => {
+    const [s, own] = [slide!, [...sections, ...rest]]
+    const near = items.filter((i) => gap(s, i) > 0 && own.some((o) => o === i || (o.type === 'section' && inside(o, i))))
+    return { ...stop([s], s, []), slide: true, ids: [s, ...items.filter((i) => light(i) || loose(i)).filter((i) => gap(s, i) === 0)].map((i) => i.id), more: stops(near, arrows, pen, screen) }
   })
-  const shown = parts.filter((p) => p.a.slide).map(({ a, all }): Stop => {
-    const s = a.slide!
-    return { ...stop([s], s, pen), ids: [s, ...items.filter((i) => light(i) || loose(i)).filter((i) => gap(s, i) === 0)].map((i) => i.id), more: stops(all.filter((i) => gap(s, i) > 0), arrows, pen, screen) }
-  })
-  const rest = parts.filter((p) => !p.a.slide)
-  return placed([...shown, ...topics(rest.flatMap((p) => p.all), arrows, pen, rest.map((p) => p.a), screen).map((s) => ({ ...s, out: true }))], items)
+  const taken = new Set(decked.flatMap((a) => [a.slide!, ...a.sections, ...a.rest]))
+  const free = items.filter((i) => !taken.has(i) && ![...taken].some((t) => t.type === 'section' && inside(t, i)))
+  const others = topics(free, arrows, pen, rest, screen)
+  const byId = new Map(items.map((i) => [i.id, i]))
+  // A scribble far from everything is for whoever wrote it. It can be put in.
+  const scribble = (s: Stop) => others.length > 3 && s.ids.length === 1 && /^(note|shape)$/.test(byId.get(s.id)!.type)
+  const talk = others.map((s) => (slides.length || scribble(s) ? { ...s, out: true } : s))
+  if (!slides.length) return placed(talk, items)
+  // The slides stay together, where they stand among the topics.
+  const box = around(slides.map((s) => s.r))
+  const at = talk.findIndex((s) => reading([s.r, box])[0] === box)
+  return placed(at < 0 ? [...talk, ...slides] : [...talk.slice(0, at), ...slides, ...talk.slice(at)], items)
 }
 
 /** n: which stop. m: which part of it is up close, or -1 for the whole stop. id: so it stays put when stops come and go. */

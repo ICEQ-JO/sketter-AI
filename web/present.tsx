@@ -64,7 +64,7 @@ export function Presenting({ deck, at, from, typed, veil, onKey, onGo, onStop, l
         <ol className="ui overview" ref={all}>
           {deck.map((x, n) => (
             <li key={x.id}>
-              {x.topic !== deck[n - 1]?.topic && x.topic && <small className="topic">{x.topic}</small>}
+              {x.topic && x.topic !== deck[n - 1]?.topic && x.topic !== deck[n - 1]?.name && <small className="topic">{x.topic}</small>}
               <button className={n === at.n ? 'now' : ''} onClick={() => (onGo(n), setList(false))}><Look s={x} from={from} /><span><small>{n + 1}</small><b>{plain(x.name)}</b>{!!x.more.length && <small>+{x.more.length}</small>}</span></button>
             </li>
           ))}
@@ -74,7 +74,7 @@ export function Presenting({ deck, at, from, typed, veil, onKey, onGo, onStop, l
         <button className="icon" aria-label="Previous" disabled={!at.n && at.m < 0} onClick={() => onKey('ArrowLeft')}><ChevronLeft /></button>
         <button className="count" aria-label="All slides" aria-expanded={list} data-tip="All slides" data-key="G" onClick={() => setList(!list)}><LayoutGrid /><span role="status">{typed ? `Go to ${typed} ↵` : `${at.n + 1} / ${deck.length}`}</span></button>
         <button className="icon" aria-label="Next" disabled={veil === 'end'} onClick={() => onKey('ArrowRight')}><ChevronRight /></button>
-        {!!more.length && <button className="deeper" data-tip="Look closer" data-key="↓" disabled={at.m === more.length - 1} onClick={() => onGo(at.n, at.m + 1)}><ChevronDown /><span>{at.m >= 0 ? `${at.m + 1} of ${more.length}` : s.steps ? `${more.length} close-ups` : `${more.length} beside it`}</span></button>}
+        {!!more.length && <button className="deeper" data-tip="Look closer" data-key="↓" disabled={at.m === more.length - 1} onClick={() => onGo(at.n, at.m + 1)}><ChevronDown /><span>{at.m >= 0 ? `${at.m + 1} of ${more.length}` : !s.slide ? `${more.length} close-ups` : `${more.length} beside it`}</span></button>}
         <button className="icon" aria-label="Stop presenting" onClick={onStop}><X /></button>
       </div>
     </>
@@ -84,7 +84,7 @@ export function Presenting({ deck, at, from, typed, veil, onKey, onGo, onStop, l
 export const headed = (s?: Stop) => !!s && (!!s.named || (!!s.topic && s.pad > 0))
 
 /** The talk before it starts: what is in it, and in which order. */
-export function TalkPanel({ stops, from, moved, onOrder, onKeep, onReset, onShow, onStart, onClose }: { stops: Stop[]; from: Pictures; moved: boolean; onOrder: (ids: string[]) => void; onKeep: (id: string, on: boolean) => void; onReset: () => void; onShow: (s: Stop) => void; onStart: (id?: string) => void; onClose: () => void }) {
+export function TalkPanel({ stops, from, moved, onOrder, onKeep, onAll, onReset, onShow, onStart, onClose }: { stops: Stop[]; from: Pictures; moved: boolean; onOrder: (ids: string[]) => void; onKeep: (id: string, on: boolean) => void; onAll: (on: boolean) => void; onReset: () => void; onShow: (s: Stop) => void; onStart: (id?: string) => void; onClose: () => void }) {
   const list = useRef<HTMLOListElement>(null)
   const [drag, setDrag] = useState<{ id: string; to: number } | null>(null)
   const [on, off] = [stops.filter((s) => !s.out), stops.filter((s) => s.out)]
@@ -114,7 +114,7 @@ export function TalkPanel({ stops, from, moved, onOrder, onKeep, onReset, onShow
           e.preventDefault(), e.stopPropagation()
           if (e.key === 'ArrowUp' ? n : n < on.length - 1) place(s.id, e.key === 'ArrowUp' ? n - 1 : n + 2)
         }}><GripVertical /></button>}
-      <button className="show" onClick={() => onShow(s)}><Look s={s} from={from} /><span><b>{plain(s.name)}</b><small>{[!s.out && n + 1, s.topic, s.more.length && (s.steps ? `${s.more.length} close-ups` : `${s.more.length} beside it`)].filter(Boolean).join(' · ')}</small></span></button>
+      <button className="show" onClick={() => onShow(s)}><Look s={s} from={from} /><span><b>{plain(s.name)}</b><small>{[!s.out && n + 1, s.topic, s.more.length && (!s.slide ? `${s.more.length} close-ups` : `${s.more.length} beside it`)].filter(Boolean).join(' · ')}</small></span></button>
       {!s.out && <button className="icon" aria-label={`Present from ${s.name}`} data-tip="Present from here" onClick={() => onStart(s.id)}><Play /></button>}
       <button className="icon" aria-label={`${s.out ? 'Put in' : 'Leave out'} ${s.name}`} data-tip={s.out ? 'Put it in the talk' : 'Leave it out'} onClick={() => onKeep(s.id, !!s.out)}>{s.out ? <EyeOff /> : <Eye />}</button>
     </li>
@@ -122,6 +122,12 @@ export function TalkPanel({ stops, from, moved, onOrder, onKeep, onReset, onShow
   return (
     <div className="ui popover side-panel talk">
       <header><h2>The talk</h2><button className="icon" aria-label="Close" onClick={onClose}><X /></button></header>
+      {stops.some((s) => s.slide) && stops.some((s) => !s.slide) && (
+        <div className="which">
+          <button aria-pressed={!on.some((s) => !s.slide)} onClick={() => onAll(false)}>Slides only</button>
+          <button aria-pressed={!off.length} onClick={() => onAll(true)}>Everything</button>
+        </div>
+      )}
       {!on.length && <p>Nothing is in the talk yet.</p>}
       <ol ref={list}>{on.map(row)}</ol>
       {!!off.length && <><h3>Not in the talk</h3><ol>{off.map((s) => row(s, -1))}</ol></>}

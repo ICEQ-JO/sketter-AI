@@ -5,6 +5,8 @@ What people will notice in each version. The newest is first.
 ## Next
 
 - Presenting goes topic by topic, and says which topic and section you are in.
+- A canvas with slides and much else can be presented as slides only, or with everything.
+- A chart as wide as a slide is no longer taken for one.
 - Long and wide diagrams can be read: after the whole, the talk goes along them up close.
 - Arrange the talk next to Present: drag to change the order, leave things out, put things in, or start anywhere. It also lists what is on the canvas but not in the talk.
 - One slide turns into the next at once, with no empty screen in between, and the edges of the screen take the slide's color.

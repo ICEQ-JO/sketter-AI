@@ -1176,7 +1176,8 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   // ---------- presenting ----------
 
   const whole = useMemo(() => stopsOf(all, doc?.arrows ?? [], screen), [all, doc?.arrows, screen])
-  const deck = useMemo(() => whole.filter((s) => !s.out), [whole])
+  const [wide, setWide] = useState(false) // this time with everything, because it started from something that is not in the talk
+  const deck = useMemo(() => whole.filter((s) => !s.out || (wide && find(s.id)?.skip !== true)), [whole, wide])
   const stopAt = (a: At | null) => (a ? (a.m < 0 ? deck[a.n] : (deck[a.n]?.more[a.m] ?? deck[a.n])) : undefined)
   // Where the talk is heading. Keys can come faster than the page draws.
   const goal = useRef<At | null>(null)
@@ -1208,6 +1209,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     setAt(null)
     setStops(false)
     setVeil(null)
+    setWide(false)
     if (document.fullscreenElement) await document.exitFullscreen().catch(() => {})
     // Back to work where you stopped, not at the far overview.
     requestAnimationFrame(() => (cam.measure(), last ? cam.fly(last.r, 72, 1.25) : fit()))
@@ -1231,6 +1233,8 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     if (!deck.length) return
     leave()
     setPop(null)
+    const holds = (s: Shown) => s.id === from || s.ids.includes(from) || s.more.some((m) => m.ids.includes(from))
+    setWide(!!from && !deck.some(holds) && whole.some((s) => holds(s) && find(s.id)?.skip !== true))
     await document.documentElement.requestFullscreen?.().catch(() => {})
     setScreen({ w: innerWidth, h: innerHeight })
     requestAnimationFrame(() => startRef.current(from))
@@ -1698,7 +1702,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
             {linksOn && !(pop === 'notes' || pop === 'talk' || pop === 'look' || (pop && typeof pop === 'object')) && <LinksPanel where={where} id={one?.id} rev={state.rev} arrows={one ? tiesOf(one.id, true) : []} onGo={openRef} onFollow={(t) => void follow_(t)} onAll={() => setSel([])} onMap={() => setDialog('linkmap')} onClose={() => setLinksOn(false)} />}
             {pop === 'notes' && <NotesPanel key={state.notes} notes={state.notes} onSave={(text) => post('notes', { ...where, text })} onClose={() => setPop(null)} />}
             {pop === 'talk' && <TalkPanel stops={whole} from={pictures} moved={!!placed.length} onClose={() => setPop(null)} onStart={(id) => void present(id)} onShow={(s) => cam.fly(s.r, 72, 1.25)}
-              onOrder={(ids) => run(...ids.map((id, n): Op => ({ op: 'set', id, props: { turn: n + 1 } })))} onKeep={(id, on) => run({ op: 'set', id, props: { skip: !on } })} onReset={() => run(...placed.map((i): Op => ({ op: 'set', id: i.id, props: { turn: none } })))} />}
+              onOrder={(ids) => run(...ids.map((id, n): Op => ({ op: 'set', id, props: { turn: n + 1 } })))} onKeep={(id, on) => run({ op: 'set', id, props: { skip: !on } })} onAll={(on) => run(...whole.filter((s) => (on ? s.out : !s.slide && find(s.id)?.skip !== undefined)).map((s): Op => ({ op: 'set', id: s.id, props: { skip: on ? false : none } })))} onReset={() => run(...placed.map((i): Op => ({ op: 'set', id: i.id, props: { turn: none } })))} />}
             {pop === 'look' && <LookPanel key={state.design} css={state.design} presets={info.presets} onSave={(css) => run({ op: 'design', css })} onClose={() => setPop(null)} />}
             {pop && typeof pop === 'object' && <CodePanel key={pop.code} id={pop.code} where={where} onSave={(html) => run({ op: 'html', id: pop.code, html })} onClose={() => setPop(null)} />}
           </>
