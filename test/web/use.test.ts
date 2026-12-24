@@ -648,12 +648,19 @@ describe('a person', { concurrency: 4 }, () => {
   use('draws a small frame less often, a tiny one not at all, and goes on where it stopped', 'pace', [frame('clock', 0, ticking, [600, 400])], async ({ page, inside }) => {
     const f = await inside('clock')
     const read = (id: string) => f.$eval(id, (e) => +e.textContent!)
-    const drawn = async () => { const a = await read('#n'); await new Promise((r) => setTimeout(r, 1000)); return (await read('#n')) - a }
+    const now = () => f.evaluate(() => ['#n', '#t'].map((id) => +document.querySelector(id)!.textContent!))
+    // By the frame's own clock, since a busy computer does not wait exactly a second.
+    const drawn = async () => {
+      const [n, t] = await now()
+      await new Promise((r) => setTimeout(r, 1000))
+      const [m, u] = await now()
+      return m === n ? 0 : ((m - n) * 1000) / (u - t)
+    }
     const wide = () => page.$eval('[data-id=clock]', (e) => e.getBoundingClientRect().width)
     const zoomTo = async (px: number) => { while ((await wide()) > px) await page.keyboard.press('-'), await new Promise((r) => setTimeout(r, 60)) }
     await page.mouse.move(5, 500)
     await zoomTo(150)
-    await soon(async () => { const n = await drawn(); assert.ok(n > 0 && n <= 8, `${n} times a second`) })
+    await soon(async () => { const n = await drawn(); assert.ok(n > 2 && n < 8, `${n} times a second`) })
     await zoomTo(30)
     await soon(async () => assert.equal(await drawn(), 0))
     const stopped = await read('#t')
