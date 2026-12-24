@@ -126,7 +126,7 @@ export function Home({ info, refresh, open, say }: { info: Info; refresh: () => 
     ] })
   }
   const goto = (id: string) => () => sessionStorage.setItem('skitter-goto', id)
-  const facts = (c: Card) => <>{!shown && <><Tile name={c.project} />{pretty(c.project)}, </>}{!c.count ? (shown ? 'Empty' : 'empty') : shown ? ago(c.at).replace(/^./, (x) => x.toUpperCase()) : ago(c.at).toLowerCase()}{!!c.marks && <em title="Marks waiting for the agent"><MapPin />{c.marks}</em>}</>
+  const facts = (c: Card) => <>{!shown && <><Tile name={c.project} />{pretty(c.project)}, </>}{c.broken ? <em title={c.broken}>needs repair</em> : !c.count ? (shown ? 'Empty' : 'empty') : shown ? ago(c.at).replace(/^./, (x) => x.toUpperCase()) : ago(c.at).toLowerCase()}{!!c.marks && <em title="Marks waiting for the agent"><MapPin />{c.marks}</em>}</>
   const renaming = (c: Card) => <NewName label="Canvas name" value={pretty(c.name)} button="Rename" onCancel={() => setNaming(null)} onName={(n) => rename(c.project, c.name, n)} />
   const card = (c: Card) => {
     const id = `${c.project}/${c.name}`

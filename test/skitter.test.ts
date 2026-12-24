@@ -11,7 +11,7 @@ import { draft, partial } from '../src/draft.ts'
 import { parseDiagram, sizeFor } from '../src/diagram.ts'
 import { idOf, SLUG, slug } from '../src/names.ts'
 import { inside, route, wide } from '../src/geometry.ts'
-import type { Item } from '../src/types.ts'
+import type { Item, Op } from '../src/types.ts'
 import { article, fetchPublic, recognise } from '../src/links.ts'
 import { arriving, carried, clean, fill, targets, tellValues } from '../src/live.ts'
 import { agentOf, arrowName, Oops, replaceText, Store } from '../src/store.ts'
@@ -722,4 +722,146 @@ test('a folder listed with its accents apart still opens', () => {
 test('values with names in any alphabet reach notes', () => {
   assert.equal(fill('{سرعة} و {café}', { سرعة: 3, café: 1 }), '3 و 1')
   assert.deepEqual(Object.keys(clean({ out: { سرعة: 1, '1x': 2 } })!.out), ['سرعة'])
+})
+
+const fresh = () => fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-'))
+const note = (id: string, text: string) => ({ op: 'add' as const, item: { type: 'note' as const, id, text } })
+
+test('a canvas that cannot be read does not stop the others', () => {
+  const dir = fresh()
+  const s = new Store(dir)
+  s.get('p', 'good', true).apply([note('n', 'hello')], 'user')
+  s.get('p', 'bad', true).apply([note('m', 'mine'), { op: 'add', item: { type: 'html', id: 'f' }, html: '<p>x</p>' }], 'user')
+  const file = path.join(dir, 'p/bad/canvas.json')
+  const whole = fs.readFileSync(file, 'utf8')
+  const torn = `<<<<<<< HEAD\n${whole}`
+  // Both when it breaks while Skitter runs, and when it starts.
+  for (const store of [s, new Store(dir)]) {
+    fs.writeFileSync(file, torn)
+    assert.deepEqual(store.tree()[0].canvases.map((c) => [c.name, !!c.broken]), [['bad', true], ['good', false]])
+    assert.throws(() => store.get('p', 'bad'), /needs repair/)
+    store.get('p', 'good').apply([{ op: 'set', id: 'n', props: { title: `Named ${Math.random()}` } }], 'user')
+    store.get('p', `new-${store === s ? 1 : 2}`, true)
+    assert.equal(fs.readFileSync(file, 'utf8'), torn)
+    fs.writeFileSync(file, whole)
+    assert.equal(store.get('p', 'bad').snap.doc.items.length, 2)
+    fs.rmSync(path.join(dir, 'p/new-1'), { recursive: true, force: true })
+  }
+  // An id written by hand never leads out of the folder.
+  fs.writeFileSync(path.join(dir, 'p/out.html'), 'theirs')
+  fs.mkdirSync(path.join(dir, 'p/odd'))
+  fs.writeFileSync(path.join(dir, 'p/odd/canvas.json'), JSON.stringify({ items: [{ id: '../out', type: 'html', title: '', x: 0, y: 0, w: 9, h: 9 }], arrows: [] }))
+  const odd = new Store(dir).get('p', 'odd')
+  odd.apply([{ op: 'html', id: odd.snap.doc.items[0].id, html: 'mine' }], 'user')
+  odd.apply([{ op: 'del', ids: [odd.snap.doc.items[0].id] }], 'user')
+  assert.equal(fs.readFileSync(path.join(dir, 'p/out.html'), 'utf8'), 'theirs')
+  // A frame without its file, and a log that was cut off.
+  fs.rmSync(path.join(dir, 'p/bad/f.html'))
+  fs.writeFileSync(path.join(dir, 'p/bad/.local.json'), '{"rev":')
+  const b = new Store(dir).get('p', 'bad')
+  assert.match(b.snap.html.f, /missing/)
+  b.apply([{ op: 'set', id: 'm', props: { x: 5 } }], 'user')
+  assert.ok(!fs.existsSync(path.join(dir, 'p/bad/f.html')))
+  assert.ok(fs.existsSync(path.join(dir, 'p/bad/.local.json.broken')))
+})
+
+test('what could not be saved is saved the next time', () => {
+  const dir = fresh()
+  const b = new Store(dir).get('p', 'c', true)
+  b.apply([note('n', 'hello')], 'user')
+  // A folder in the way makes this one write fail.
+  const wall = path.join(dir, 'p/c/f.html.tmp')
+  fs.mkdirSync(wall)
+  assert.throws(() => b.apply([{ op: 'add', item: { type: 'html', id: 'f' }, html: '<p>work</p>' }], 'user'), /could not be saved/)
+  assert.equal(new Store(dir).get('p', 'c').snap.doc.items.length, 1)
+  fs.rmdirSync(wall)
+  b.apply([{ op: 'set', id: 'n', props: { x: 9 } }], 'user')
+  assert.equal(new Store(dir).get('p', 'c').snap.html.f, '<p>work</p>')
+  assert.equal(b.unsaved, '')
+  b.apply([{ op: 'del', ids: ['f'] }], 'user')
+  assert.ok(!fs.existsSync(path.join(dir, 'p/c/f.html')))
+  b.undo()
+  assert.equal(fs.readFileSync(path.join(dir, 'p/c/f.html'), 'utf8'), '<p>work</p>')
+})
+
+test('changes made to the files by other programs are taken on, never written over', async () => {
+  const dir = fresh()
+  const s = new Store(dir)
+  const b = s.get('p', 'c', true)
+  b.apply([note('n', 'hello'), { op: 'add', item: { type: 'html', id: 'f' }, html: '<p>one</p>' }], 'user')
+  await read(b)
+  const file = path.join(dir, 'p/c/canvas.json')
+  const doc = JSON.parse(fs.readFileSync(file, 'utf8'))
+  doc.items.push({ id: 'pulled', type: 'note', title: '', text: 'from git', x: 900, y: 0, w: 200, h: 100 }, { id: 'pulled', type: 'note', text: 7, x: null, y: 0, w: 200, h: 100 })
+  fs.writeFileSync(file, JSON.stringify(doc))
+  fs.writeFileSync(path.join(dir, 'p/c/f.html'), '<p>two</p>')
+  b.apply([{ op: 'set', id: 'n', props: { x: 50 } }], 'user')
+  const kept = new Store(dir).get('p', 'c').snap
+  assert.deepEqual(kept.doc.items.map((i) => [i.id, i.text]), [['n', 'hello'], ['f', undefined], ['pulled', 'from git'], ['pulled-2', '7']])
+  assert.equal(kept.html.f, '<p>two</p>')
+  assert.match(b.news(), /pulled: changed in its file/)
+  b.undo()
+  b.undo()
+  assert.deepEqual(b.snap.doc.items.map((i) => i.id), ['n', 'f'])
+  assert.equal(fs.readFileSync(path.join(dir, 'p/c/f.html'), 'utf8'), '<p>one</p>')
+  // Our own writing is not news.
+  const rev = b.side.rev
+  s.get('p', 'c')
+  assert.equal(b.side.rev, rev)
+})
+
+test('taking back an agent\'s turn keeps what you did meanwhile', () => {
+  const b = board()
+  b.apply([note('n', 'before'), note('o', 'old'), { op: 'add', item: { type: 'html', id: 'f' }, html: '<p>one</p>' }], 'user')
+  b.shadows.set('A', b.snap)
+  const agent = (...ops: Op[]) => agentOf.run('A', () => (b.news(), b.apply(ops, 'agent')))
+  agent(note('made', 'by agent'), note('moved', 'by agent'), note('written', 'by agent'), { op: 'set', id: 'n', props: { color: 'red', text: 'agent words' } }, { op: 'del', ids: ['o'] })
+  b.apply([note('mine', 'my note'), { op: 'set', id: 'n', props: { x: 77 } }, { op: 'set', id: 'moved', props: { x: 5 } }, { op: 'set', id: 'written', props: { text: 'I wrote here' } }, { op: 'arrow', arrow: { id: 'lost', from: 'mine', to: 'made' } }, { op: 'arrow', arrow: { id: 'stays', from: 'mine', to: 'n' } }, { op: 'html', id: 'f', html: '<p>two</p>' }], 'user')
+  agent(note('later', 'by agent'))
+  agentOf.run('B', () => (b.news(), b.apply([note('other', 'another agent')], 'agent')))
+  b.revert(b.shadows.get('A')!)
+  const { doc, html } = b.snap
+  assert.deepEqual(doc.items.map((i) => i.id).sort(), ['f', 'mine', 'n', 'o', 'other', 'written'])
+  const n = doc.items.find((i) => i.id === 'n')!
+  assert.deepEqual([n.text, n.color, n.x], ['before', undefined, 77])
+  assert.deepEqual(doc.arrows.map((a) => a.id), ['stays'])
+  assert.equal(html.f, '<p>two</p>')
+  b.undo()
+  assert.ok(b.snap.doc.items.some((i) => i.id === 'made'))
+})
+
+test('a deleted canvas stays deleted while an agent finishes, and comes back whole', () => {
+  const dir = fresh()
+  const s = new Store(dir)
+  const b = s.get('p', 'c', true)
+  b.apply([note('n', 'hello')], 'user')
+  s.get('p', 'z', true).side.chats.push({ id: 'x', title: '', msgs: [], busy: true })
+  assert.throws(() => s.trash('p'), /working there/)
+  let ended = false
+  b.ends.add(() => (ended = true))
+  const token = s.trash('p', 'c')
+  assert.ok(ended)
+  agentOf.run('A', () => b.news())
+  b.saveSide()
+  b.hearLive({ n: { set: {}, kept: {}, out: { a: 1 } } }, '')
+  assert.throws(() => b.apply([note('m', 'late')], 'agent'), /trash/)
+  assert.ok(!fs.existsSync(path.join(dir, 'p/c')))
+  s.restore(token, 'p', 'c')
+  assert.equal(s.get('p', 'c').snap.doc.items[0].text, 'hello')
+})
+
+test('ids and types never change, and words are words', () => {
+  const b = board()
+  b.apply([{ op: 'add', item: { type: 'html', id: 'f' }, html: 'x' }], 'user')
+  b.apply([{ op: 'set', id: 'f', props: { id: '../../out', type: 'note', title: 'T' } as never }], 'user')
+  assert.deepEqual([b.snap.doc.items[0].id, b.snap.doc.items[0].type, b.snap.doc.items[0].title], ['f', 'html', 'T'])
+  assert.throws(() => b.apply([{ op: 'set', id: 'f', props: { text: { a: 1 } } as never }], 'user'), /must be text/)
+  assert.throws(() => b.apply([{ op: 'add', item: { type: 'constructor' as never } }], 'user'), /unknown type/)
+})
+
+test('long project notes are kept whole', () => {
+  const s = new Store(fresh())
+  s.get('p', 'c', true)
+  s.setNotes('p', 'line\n'.repeat(3000))
+  assert.equal(s.notes('p').length, 14999)
 })

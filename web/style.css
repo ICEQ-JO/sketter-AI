@@ -73,7 +73,7 @@ hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
 .pixel { font-family: var(--pixel); font-weight: 400 !important; letter-spacing: 0 !important; line-height: 1 !important; }
 
 .nothing { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; padding: 24px; }
-.nothing p { color: var(--soft); }
+.nothing p { max-width: 60ch; color: var(--soft); overflow-wrap: anywhere; }
 
 /* ---------- home ---------- */
 .home { --side: clamp(16px, 3.4vw, 56px); position: relative; height: 100%; overflow: hidden auto; scrollbar-gutter: stable; }
@@ -459,6 +459,10 @@ dialog::backdrop { color: light-dark(#1a202466, #000b); background: var(--half) 
 .help dl div { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; }
 .help dd { white-space: nowrap; }
 
+.unsaved { position: fixed; top: 68px; left: 50%; translate: -50% 0; z-index: 60; width: min(460px, calc(100vw - 24px)); padding: 14px; background: var(--panel); border-radius: var(--r); box-shadow: var(--float); display: flex; flex-direction: column; gap: 10px; }
+.unsaved textarea { resize: vertical; font: 12.5px/1.55 var(--mono); }
+.unsaved div { display: flex; gap: 6px; }
+.side-panel p.bad { color: var(--c-red); }
 .toast { position: fixed; bottom: 92px; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: 10px; max-width: min(560px, 90%); padding: 10px 16px; border-radius: 5px; background: var(--ink); color: var(--panel); z-index: 50; animation: rise 0.2s var(--out); --from: -50%; }
 .toast button { min-height: 28px; margin: -4px -8px -4px 0; text-decoration: underline; text-underline-offset: 3px; }
 .toast button:hover:not(:disabled) { background: color-mix(in oklab, var(--panel) 16%, transparent); }

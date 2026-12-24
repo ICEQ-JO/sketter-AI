@@ -208,7 +208,7 @@
     busy = false
     // What this frame itself saves later, such as a score, is not missing.
     saves ??= [...document.scripts].map((s) => (s.text.match(/\bkeep\([^)]*/g) ?? []).join(' ')).join(' ')
-    const say = JSON.stringify({ set, kept, out, need: [...need].filter((k) => !new RegExp(`(?<![\\p{L}\\p{N}_])${k.replace(/[.*+?^${}()|[\\]\\\\]/g, '\\\\$&')}(?![\\p{L}\\p{M}\\p{N}_])`, 'u').test(saves)) })
+    const say = JSON.stringify({ set, kept, out, need: [...need].filter((k) => !new RegExp(`(?<![\\p{L}\\p{N}_])${k.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}(?![\\p{L}\\p{M}\\p{N}_])`, 'u').test(saves)) })
     if (document.readyState === 'loading') return void (saves = undefined)
     if (say === told) return
     told = say
