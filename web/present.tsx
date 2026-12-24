@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, GripVertical, LayoutGrid, Play, X } from 'lucide-react'
 import { mini } from '../src/areas.ts'
-import type { At, Stop } from '../src/deck.ts'
+import type { At, Show, Stop } from '../src/deck.ts'
 import type { Doc } from '../src/types.ts'
+import { bounds } from './camera.ts'
 import { Thumb } from './home.tsx'
 
 /** Names often carry their own number, which would stand beside ours. */
@@ -84,7 +85,7 @@ export function Presenting({ deck, at, from, typed, veil, onKey, onGo, onStop, l
 export const headed = (s?: Stop) => !!s && (!!s.named || (!!s.topic && s.pad > 0))
 
 /** The talk before it starts: what is in it, and in which order. */
-export function TalkPanel({ stops, from, moved, onOrder, onKeep, onAll, onReset, onShow, onStart, onClose }: { stops: Stop[]; from: Pictures; moved: boolean; onOrder: (ids: string[]) => void; onKeep: (id: string, on: boolean) => void; onAll: (on: boolean) => void; onReset: () => void; onShow: (s: Stop) => void; onStart: (id?: string) => void; onClose: () => void }) {
+export function TalkPanel({ stops, from, moved, onOrder, onKeep, onReset, onShow, onStart, onClose }: { stops: Stop[]; from: Pictures; moved: boolean; onOrder: (ids: string[]) => void; onKeep: (id: string, on: boolean) => void; onReset: () => void; onShow: (s: Stop) => void; onStart: (id?: string) => void; onClose: () => void }) {
   const list = useRef<HTMLOListElement>(null)
   const [drag, setDrag] = useState<{ id: string; to: number } | null>(null)
   const [on, off] = [stops.filter((s) => !s.out), stops.filter((s) => s.out)]
@@ -122,12 +123,6 @@ export function TalkPanel({ stops, from, moved, onOrder, onKeep, onAll, onReset,
   return (
     <div className="ui popover side-panel talk">
       <header><h2>The talk</h2><button className="icon" aria-label="Close" onClick={onClose}><X /></button></header>
-      {stops.some((s) => s.slide) && stops.some((s) => !s.slide) && (
-        <div className="which">
-          <button aria-pressed={!on.some((s) => !s.slide)} onClick={() => onAll(false)}>Slides only</button>
-          <button aria-pressed={!off.length} onClick={() => onAll(true)}>Everything</button>
-        </div>
-      )}
       {!on.length && <p>Nothing is in the talk yet.</p>}
       <ol ref={list}>{on.map(row)}</ol>
       {!!off.length && <><h3>Not in the talk</h3><ol>{off.map((s) => row(s, -1))}</ol></>}
@@ -136,5 +131,67 @@ export function TalkPanel({ stops, from, moved, onOrder, onKeep, onAll, onReset,
         {moved && <button className="link" onClick={onReset}>Back to the order on the canvas</button>}
       </footer>
     </div>
+  )
+}
+
+/** The way through the canvas, drawn on a small picture of it. */
+function Route({ stops, first, from }: { stops: Stop[]; first: number; from: Pictures }) {
+  const card = useMemo(() => ({ project: from.project, name: from.canvas, look: { bg: from.bg, fg: '', accent: '' }, mini: from.doc.items.map(mini), lines: [], count: from.doc.items.length, parts: [] }), [from])
+  const r = useMemo(() => {
+    const b = bounds(from.doc.items)!
+    const w = Math.max(b.w * 1.08, b.h * 1.08 * 1.6)
+    return { x: b.x + b.w / 2 - w / 2, y: b.y + b.h / 2 - w / 3.2, w, h: w / 1.6 }
+  }, [from.doc.items])
+  const at = stops.map((s) => ({ s, x: ((s.r.x + s.r.w / 2 - r.x) / r.w) * 640, y: ((s.r.y + s.r.h / 2 - r.y) / r.h) * 400 }))
+  // Numbers only where there is room. The first and last always have one.
+  const numbered: typeof at = []
+  for (const p of [at[first], at.at(-1), ...at]) if (p && !numbered.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < 24)) numbered.push(p)
+  return (
+    <div className="route">
+      <Thumb c={card} spot={r} />
+      <svg viewBox="0 0 640 400" key={at.map((p) => p.s.id).join() + first} aria-hidden>
+        <polyline pathLength={1} points={at.slice(first).map((p) => `${p.x},${p.y}`).join(' ')} />
+        {at.map((p, n) => n >= first && !numbered.includes(p) && <circle key={p.s.id} cx={p.x} cy={p.y} r={3.5}><title>{`${n + 1}. ${plain(p.s.name)}`}</title></circle>)}
+        {at.map((p, n) => n >= first && numbered.includes(p) && <g key={p.s.id}><title>{`${n + 1}. ${plain(p.s.name)}`}</title><circle cx={p.x} cy={p.y} r={10} /><text x={p.x} y={p.y + 4}>{n + 1}</text></g>)}
+      </svg>
+    </div>
+  )
+}
+
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+
+/** Before a talk: what to show, and the way it will go. */
+export function Start({ options, stopsOf, from, spot, onStart, onArrange, onClose }: { options: Show[]; stopsOf: (o: Show) => Stop[]; from: Pictures; spot: string; onStart: (o: Show) => void; onArrange: () => void; onClose: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  const last = localStorage.getItem(`skitter-present:${spot}`)
+  const [what, setWhat] = useState(() => (/^(pick|here)$/.test(options[0].what) ? options[0] : (options.find((o) => o.what === last) ?? options[0])).what)
+  useEffect(() => (ref.current!.showModal(), ref.current!.querySelector<HTMLElement>(options.length > 1 ? 'input:checked' : '.solid')!.focus()), [])
+  const now = options.find((o) => o.what === what) ?? options[0]
+  const stops = stopsOf(now)
+  const first = now.what === 'here' ? Math.max(0, stops.findIndex((s) => now.ids!.some((id) => s.ids.includes(id) || s.more.some((m) => m.ids.includes(id))))) : 0
+  const start = () => (/^(talk|all)$/.test(what) && options.length > 1 && localStorage.setItem(`skitter-present:${spot}`, what), onStart(now))
+  const say = (o: Show): [string, string] => {
+    const s = stopsOf(o)
+    const left = stopsOf({ what: 'all' }).length - s.length
+    if (o.what === 'pick') return ['Only what you selected', count(s.length, 'stop')]
+    if (o.what === 'here') { const n = s.findIndex((x) => o.ids!.some((id) => x.ids.includes(id) || x.more.some((m) => m.ids.includes(id)))); return ['Start from what you selected', `Stop ${n + 1} of ${s.length}, then on to the end`] }
+    if (o.what === 'talk' && left) return s.every((x) => x.slide) ? ['Slides only', count(s.length, 'slide')] : ['The talk', `${count(s.length, 'stop')}, ${left} left out`]
+    return ['Everything', count(s.length, 'stop')]
+  }
+  return (
+    <dialog className="start" ref={ref} aria-label="Present" onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}>
+      <form onSubmit={(e) => (e.preventDefault(), start())} onKeyDown={(e) => (e.key === 'Enter' && !(e.target as Element).closest('button')) || (e.shiftKey && e.key.toLowerCase() === 'p') ? (e.preventDefault(), start()) : undefined}>
+        <header><h2>Present</h2><button type="button" className="icon" aria-label="Close" onClick={onClose}><X /></button></header>
+        <Route stops={stops} first={first} from={from} />
+        <div className="side">
+          <fieldset>
+            <legend>{options.length > 1 ? 'What do you want to show?' : 'This will show'}</legend>
+            {options.map((o) => { const [name, more] = say(o); return <label key={o.what}><input type="radio" hidden={options.length < 2} name="what" checked={o.what === what} onChange={() => setWhat(o.what)} /><span><b>{name}</b><small>{more}</small></span></label> })}
+          </fieldset>
+          <p>{from.doc.items.some((i) => i.turn !== undefined) ? 'In the order you gave it.' : stops.some((s) => s.topic) ? 'One topic after the other. In each, left to right, then down.' : 'Left to right, then down.'} <button type="button" className="link" onClick={onArrange}>Change the order</button></p>
+          <button className="solid"><Play />Present<kbd>Enter</kbd></button>
+        </div>
+      </form>
+    </dialog>
   )
 }

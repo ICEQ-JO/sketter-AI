@@ -6,7 +6,7 @@ import test from 'node:test'
 import { outside } from '../web/cull.ts'
 import { diagram, edit, read, write, linkOp } from '../src/agent.ts'
 import { areas, reading } from '../src/areas.ts'
-import { deck, walk, type Stop } from '../src/deck.ts'
+import { cast, choices, deck, walk, type Stop } from '../src/deck.ts'
 import { draft, partial } from '../src/draft.ts'
 import { parseDiagram } from '../src/diagram.ts'
 import { inside, route } from '../src/geometry.ts'
@@ -515,6 +515,18 @@ test('a full canvas: a chart is no slide, titles of diagrams are no topics, and 
   b.apply([0, 900].map((y, n) => ({ op: 'add', item: { type: 'html', id: `s${n}`, x: 0, y: 4000 + y, w: 1280, h: 720 }, html: '' })), 'user')
   assert.deepEqual(stops().filter((s) => !s.out).map((s) => s.id), ['s0', 's1'])
   assert.deepEqual(stops().map((s) => s.id), ['topic', 'title', 'film', 'other', 's0', 's1'])
+})
+
+test('before a talk you choose: the slides, everything, or what is selected', () => {
+  const stop = (id: string, out?: boolean) => ({ id, ids: [id], more: [], out }) as unknown as Stop
+  const [whole, kept] = [[stop('a', true), stop('b', true), stop('s1'), stop('s2')], () => false]
+  const ask = (...sel: string[]) => choices(whole, sel, kept).map((c) => `${c.what} ${cast(whole, c, kept).map((s) => s.id).join('')}`)
+  assert.deepEqual(ask(), ['talk s1s2', 'all abs1s2'])
+  assert.deepEqual(ask('s2'), ['here s1s2', 'talk s1s2', 'all abs1s2'])
+  assert.deepEqual(ask('b'), ['here abs1s2', 'talk s1s2', 'all abs1s2'])
+  assert.deepEqual(ask('s1', 'a'), ['pick as1', 'talk s1s2', 'all abs1s2']) // in the order of the talk, not of the selection
+  assert.deepEqual(ask('s2', 's1', 'b', 'a'), ['all abs1s2', 'talk s1s2'])
+  assert.deepEqual(cast(whole, { what: 'all' }, (id) => id === 'a').map((s) => s.id), ['b', 's1', 's2']) // left out by hand stays out
 })
 
 test('reading goes down a column that stands beside something tall, and across a grid', () => {

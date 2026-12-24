@@ -176,6 +176,22 @@ export function deck(all: Item[], arrows: Arrow[], screen: Screen = { w: 1600, h
   return placed(at < 0 ? [...talk, ...slides] : [...talk.slice(0, at), ...slides, ...talk.slice(at)], items)
 }
 
+/** What to present. talk: what is in it. all: also what was left out by itself. pick: only what holds these. here: from this one on. */
+export type Show = { what: 'talk' | 'all' | 'pick' | 'here'; ids?: string[] }
+const holds = (s: Stop, ids: string[]) => ids.some((id) => s.id === id || s.ids.includes(id) || s.more.some((m) => m.ids.includes(id)))
+export function cast(whole: Stop[], { what, ids = [] }: Show, dropped: (id: string) => boolean): Stop[] {
+  const [talk, all] = [whole.filter((s) => !s.out), whole.filter((s) => !s.out || !dropped(s.id))]
+  if (what === 'here') return talk.some((s) => holds(s, ids)) ? talk : all
+  return what === 'pick' ? whole.filter((s) => holds(s, ids)) : what === 'all' ? all : talk
+}
+/** The choices worth asking about, the likely one first. */
+export function choices(whole: Stop[], sel: string[], dropped: (id: string) => boolean): Show[] {
+  const [talk, all, picked] = (['talk', 'all', 'pick'] as const).map((what) => cast(whole, { what, ids: sel }, dropped))
+  const out: Show[] = picked.length === 1 ? [{ what: 'here', ids: sel }] : picked.length > 1 && picked.length < all.length ? [{ what: 'pick', ids: sel }] : []
+  const base: Show[] = [...(talk.length ? [{ what: 'talk' as const }] : []), ...(all.length > talk.length ? [{ what: 'all' as const }] : [])]
+  return [...out, ...(picked.length > 1 && picked.length === all.length ? base.reverse() : base)]
+}
+
 /** n: which stop. m: which part of it is up close, or -1 for the whole stop. id: so it stays put when stops come and go. */
 export type At = { id: string; n: number; m: number }
 

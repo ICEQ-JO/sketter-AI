@@ -525,9 +525,6 @@ dialog::backdrop { color: light-dark(#1a202466, #000b); background: var(--half) 
 .overview b, .talk li b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
 .overview button small { color: var(--soft); font-variant-numeric: tabular-nums; }
 .side-panel.talk { width: min(380px, calc(100% - 24px)); }
-.talk .which { display: flex; gap: 2px; padding: 2px; background: var(--raise); border-radius: 4px; }
-.talk .which button { flex: 1; justify-content: center; min-height: 32px; }
-.talk .which [aria-pressed='true'] { background: var(--panel); box-shadow: 0 0 0 1px var(--line); }
 .talk ol { margin: 0; padding: 0; list-style: none; }
 .talk h3 { margin: 6px 0 -4px; font-size: 13px; font-weight: 550; color: var(--soft); }
 .talk li { position: relative; display: flex; align-items: center; border-radius: 4px; }
@@ -543,6 +540,34 @@ dialog::backdrop { color: light-dark(#1a202466, #000b); background: var(--half) 
 .talk .show small { color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .talk .out .show { opacity: 0.6; padding-left: 28px; }
 .talk footer { position: sticky; bottom: -14px; display: flex; align-items: center; gap: 14px; margin: 0 -14px -14px; padding: 10px 14px; background: var(--panel); }
+
+dialog.start { width: min(960px, calc(100vw - 24px)); padding: 18px; }
+.start form { display: grid; grid-template-columns: minmax(0, 1fr) 264px; gap: 14px 22px; }
+.start header { grid-column: 1 / -1; display: flex; justify-content: space-between; align-items: center; }
+.start h2 { font: 400 26px/1 var(--pixel); }
+.route { position: relative; align-self: start; overflow: hidden; background: var(--canvas); border-radius: 4px; box-shadow: 0 0 0 1px var(--line); }
+.route .thumb { opacity: 0.55; }
+.route > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.route polyline { fill: none; stroke: var(--hot); stroke-width: 2; stroke-linejoin: round; stroke-dasharray: 1; animation: draw 0.9s ease-out; }
+.route circle { fill: var(--hot); stroke: var(--panel); stroke-width: 1.5; }
+.route text { fill: #fff; font-size: 10.5px; font-weight: 650; text-anchor: middle; }
+@keyframes draw { from { stroke-dashoffset: 1; } }
+.start .side { display: flex; flex-direction: column; gap: 14px; }
+.start fieldset { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; }
+.start legend { padding: 0 0 8px; color: var(--soft); }
+.start label { display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; }
+.start label:hover { background: var(--raise); }
+.start label:has(:checked) { background: var(--raise); box-shadow: inset 0 0 0 2px var(--hot); }
+.start input { margin: 3px 0 0; accent-color: var(--hot); }
+.start label span { display: grid; }
+.start b { font-weight: 580; }
+.start small, .start p { color: var(--soft); font-size: 13px; }
+.start p { margin: 0; }
+.start p button.link { display: inline; min-height: 0; padding: 0; background: none; }
+.start button.solid, .start button.solid:hover { margin-top: auto; min-height: 44px; background-color: var(--ink); color: var(--panel); }
+.start .solid kbd { margin-left: 4px; color: inherit; opacity: 0.7; }
+@media (max-width: 720px) { .start form { grid-template-columns: minmax(0, 1fr); } .start kbd { display: none; } }
+@media (prefers-reduced-motion: reduce) { .route polyline { animation: none; } }
 
 /* ---------- chat ---------- */
 .chat { display: flex; flex-direction: column; z-index: 6; }

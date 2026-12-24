@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { Waypoints, ArrowUpRight, ArrowLeft, ArrowRight, ChevronDown, Circle, Code, Copy, Diamond, Ellipsis, Eraser, Eye, Frame, Group, Hand, House, Keyboard, LayoutGrid, MapPin, MessageSquare, Minus, MousePointer2, Palette as PaletteIcon, Pencil, Play, Plus, Redo2, Slash, Shapes, SquareRoundCorner, StickyNote, Trash2, Type, Undo2, Ungroup, X, BookOpen, RotateCw, ExternalLink } from 'lucide-react'
 import { flushSync } from 'react-dom'
 import { areas, nameOf, spotOf } from '../src/areas.ts'
-import { deck as stopsOf, walk, type At, type Stop as Shown } from '../src/deck.ts'
+import { cast, choices, deck as stopsOf, walk, type At, type Show, type Stop as Shown } from '../src/deck.ts'
 import { inside as holds, route, SIDES, sidePoint, type P } from '../src/geometry.ts'
 import { findItem, linkName, linksIn, resolve, type Ref } from '../src/wiki.ts'
 import { goSpot } from './docs.tsx'
@@ -25,7 +25,7 @@ import { Minimap } from './minimap.tsx'
 import { DRAWN, ItemView, plays, Sketch, sleeps, APP, isPage, opens, webview } from './items.tsx'
 import { Update } from './update.tsx'
 import { CodePanel, NotesPanel, Help, InsertMenu, lookOf, LookPanel, Menu, Palette, SHAPE_ICONS, StyleBar, type Action, type Look } from './panels.tsx'
-import { headed, Presenting, TalkPanel, type Veil } from './present.tsx'
+import { headed, Presenting, Start, TalkPanel, type Veil } from './present.tsx'
 import { MapPanel, placeAt, Signs, type Saved } from './places.tsx'
 import { ArrowLabel, ArrowView, inkPath } from './shapes.tsx'
 import { Edges, Navigator, step as stepHunt, type Hunt, type Stop } from './nav.tsx'
@@ -105,7 +105,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const [pop, setPop] = useState<Pop>(null)
   const [menu, setMenu] = useState<{ at: P; actions: Action[] } | null>(null)
   const [part, setPart] = useState<string | null>(null) // which style popover is open
-  const [dialog, setDialog] = useState<'help' | 'commands' | 'connect' | 'linkmap' | null>(null)
+  const [dialog, setDialog] = useState<'help' | 'commands' | 'connect' | 'linkmap' | 'present' | null>(null)
   const [chatOn, setChatOn] = useState(() => innerWidth > 900 && localStorage.getItem('skitter-dock') === '1') // the chat sits beside the canvas
   const [dockW, setDockW] = useState(() => +(localStorage.getItem('skitter-dock-w') ?? 400))
   const [mapOn, setMapOn] = useState(false)
@@ -1176,8 +1176,9 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   // ---------- presenting ----------
 
   const whole = useMemo(() => stopsOf(all, doc?.arrows ?? [], screen), [all, doc?.arrows, screen])
-  const [wide, setWide] = useState(false) // this time with everything, because it started from something that is not in the talk
-  const deck = useMemo(() => whole.filter((s) => !s.out || (wide && find(s.id)?.skip !== true)), [whole, wide])
+  const [show, setShow] = useState<Show>({ what: 'talk' })
+  const dropped = (id: string) => find(id)?.skip === true
+  const deck = useMemo(() => cast(whole, show, dropped), [whole, show])
   const stopAt = (a: At | null) => (a ? (a.m < 0 ? deck[a.n] : (deck[a.n]?.more[a.m] ?? deck[a.n])) : undefined)
   // Where the talk is heading. Keys can come faster than the page draws.
   const goal = useRef<At | null>(null)
@@ -1209,7 +1210,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     setAt(null)
     setStops(false)
     setVeil(null)
-    setWide(false)
+    setShow({ what: 'talk' })
     if (document.fullscreenElement) await document.exitFullscreen().catch(() => {})
     // Back to work where you stopped, not at the far overview.
     requestAnimationFrame(() => (cam.measure(), last ? cam.fly(last.r, 72, 1.25) : fit()))
@@ -1229,21 +1230,26 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     if (to === 'end') setVeil('end'), setStops(false)
     else if (to) go(...to)
   }
-  const present = async (from = sel[0]) => {
-    if (!deck.length) return
+  /** Ask what to show first. The second press starts. */
+  const present = () => {
+    if (!whole.length) return
     leave()
     setPop(null)
-    const holds = (s: Shown) => s.id === from || s.ids.includes(from) || s.more.some((m) => m.ids.includes(from))
-    setWide(!!from && !deck.some(holds) && whole.some((s) => holds(s) && find(s.id)?.skip !== true))
+    setDialog('present')
+  }
+  const begin = async (what: Show) => {
+    setDialog(null)
+    setPop(null)
+    setShow(what)
     await document.documentElement.requestFullscreen?.().catch(() => {})
     setScreen({ w: innerWidth, h: innerHeight })
-    requestAnimationFrame(() => startRef.current(from))
+    requestAnimationFrame(() => startRef.current(what))
   }
-  const startRef = useRef((_?: string) => {})
-  startRef.current = (from) => {
-    const on = (s: { ids: string[] }) => !!from && s.ids.includes(from)
-    const n = Math.max(0, deck.findIndex((d) => d.id === from || on(d) || d.more.some(on)))
-    go(n, !deck[n] || on(deck[n]) ? -1 : deck[n].more.findIndex(on))
+  const startRef = useRef((_: Show) => {})
+  startRef.current = ({ what, ids = [] }) => {
+    const on = (s: { id: string; ids: string[] }) => ids.some((id) => s.id === id || s.ids.includes(id))
+    const n = what === 'here' ? Math.max(0, deck.findIndex((d) => on(d) || d.more.some(on))) : 0
+    go(n, what !== 'here' || !deck[n] || on(deck[n]) ? -1 : deck[n].more.findIndex(on))
   }
   const talk = useRef({ stepKey, escape: () => {}, refit: () => {}, full: () => {} })
   talk.current = {
@@ -1339,7 +1345,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     wheelAction,
     { name: 'Zoom to selection', keys: 'Shift 2', off: !sel.length, run: () => fit(sel) },
     { name: 'Actual size', keys: 'Shift 0', run: () => cam.zoom(1 / cam.k) },
-    { name: 'Present', keys: 'Shift P', off: !deck.length, run: () => void present() },
+    { name: 'Present', keys: 'Shift P', off: !whole.length, run: present },
     { name: 'Arrange the talk', off: !whole.length, run: () => setPop('talk') },
   ]
   const tools: [Tool, string, string, ReactNode, ShapeKind?][] = [
@@ -1675,8 +1681,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
             <div className="ui top right">
               <Update short />
               <button aria-pressed={pop === 'look'} onClick={() => setPop(pop === 'look' ? null : 'look')}><PaletteIcon /><span>Look</span></button>
-              <button onClick={() => void present()} disabled={!deck.length}><Play /><span>Present</span></button>
-              <button className="icon" data-tip="Arrange the talk" aria-label="Arrange the talk" aria-expanded={pop === 'talk'} disabled={!whole.length} onClick={() => setPop(pop === 'talk' ? null : 'talk')}><ChevronDown /></button>
+              <button onClick={present} disabled={!whole.length}><Play /><span>Present</span></button>
             </div>
 
             <div className="ui tools" role="toolbar" aria-label="Tools">
@@ -1701,8 +1706,8 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
 
             {linksOn && !(pop === 'notes' || pop === 'talk' || pop === 'look' || (pop && typeof pop === 'object')) && <LinksPanel where={where} id={one?.id} rev={state.rev} arrows={one ? tiesOf(one.id, true) : []} onGo={openRef} onFollow={(t) => void follow_(t)} onAll={() => setSel([])} onMap={() => setDialog('linkmap')} onClose={() => setLinksOn(false)} />}
             {pop === 'notes' && <NotesPanel key={state.notes} notes={state.notes} onSave={(text) => post('notes', { ...where, text })} onClose={() => setPop(null)} />}
-            {pop === 'talk' && <TalkPanel stops={whole} from={pictures} moved={!!placed.length} onClose={() => setPop(null)} onStart={(id) => void present(id)} onShow={(s) => cam.fly(s.r, 72, 1.25)}
-              onOrder={(ids) => run(...ids.map((id, n): Op => ({ op: 'set', id, props: { turn: n + 1 } })))} onKeep={(id, on) => run({ op: 'set', id, props: { skip: !on } })} onAll={(on) => run(...whole.filter((s) => (on ? s.out : !s.slide && find(s.id)?.skip !== undefined)).map((s): Op => ({ op: 'set', id: s.id, props: { skip: on ? false : none } })))} onReset={() => run(...placed.map((i): Op => ({ op: 'set', id: i.id, props: { turn: none } })))} />}
+            {pop === 'talk' && <TalkPanel stops={whole} from={pictures} moved={!!placed.length} onClose={() => setPop(null)} onStart={(id) => (id ? void begin({ what: 'here', ids: [id] }) : present())} onShow={(s) => cam.fly(s.r, 72, 1.25)}
+              onOrder={(ids) => run(...ids.map((id, n): Op => ({ op: 'set', id, props: { turn: n + 1 } })))} onKeep={(id, on) => run({ op: 'set', id, props: { skip: !on } })} onReset={() => run(...placed.map((i): Op => ({ op: 'set', id: i.id, props: { turn: none } })))} />}
             {pop === 'look' && <LookPanel key={state.design} css={state.design} presets={info.presets} onSave={(css) => run({ op: 'design', css })} onClose={() => setPop(null)} />}
             {pop && typeof pop === 'object' && <CodePanel key={pop.code} id={pop.code} where={where} onSave={(html) => run({ op: 'html', id: pop.code, html })} onClose={() => setPop(null)} />}
           </>
@@ -1719,6 +1724,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       )}
       {menu && <Menu {...menu} onClose={() => setMenu(null)} />}
       {dialog === 'connect' && <Connect mcp={info.mcp} env={info.mcpEnv} dir={info.dir} brains={info.brains} onClose={() => setDialog(null)} />}
+      {dialog === 'present' && <Start options={choices(whole, sel, dropped)} stopsOf={(o) => cast(whole, o, dropped)} from={pictures} spot={spot} onStart={(o) => void begin(o)} onArrange={() => (setDialog(null), setPop('talk'))} onClose={() => setDialog(null)} />}
       {dialog === 'linkmap' && <LinkMap where={where} onGo={openRef} onClose={() => setDialog(null)} />}
       {dialog === 'help' && <Help onClose={() => setDialog(null)} />}
       {dialog === 'commands' && (
