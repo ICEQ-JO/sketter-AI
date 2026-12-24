@@ -1,7 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ExternalLink, FileText, Play } from 'lucide-react'
 import type { Item } from '../src/types.ts'
-import { post, type Where } from './api.ts'
+import { measure, post, type Where } from './api.ts'
 import { fill } from '../src/live.ts'
 import { Ink, Shape } from './shapes.tsx'
 import { SHOT } from './util.ts'
@@ -123,8 +123,8 @@ function Words({ item, where, got, editing, onDone }: { item: Item; where: Where
       if (!w) return
       if (shape) {
         const need = Math.round(h * grow + extra)
-        if (item.text !== undefined && h > 40 && need > item.h + 2) post('measure', { ...where, id: item.id, h: need }, true)
-      } else if (item.type === 'text' ? Math.abs(w - item.w) > 2 || Math.abs(h - item.h) > 2 : item.auto && Math.abs(h - item.h) > 3) post('measure', { ...where, id: item.id, h, ...(item.type === 'text' && { w }) }, true)
+        if (item.text !== undefined && h > 40 && need > item.h + 2) measure(where, { id: item.id, h: need })
+      } else if (item.type === 'text' ? Math.abs(w - item.w) > 2 || Math.abs(h - item.h) > 2 : item.auto && Math.abs(h - item.h) > 3) measure(where, { id: item.id, h, ...(item.type === 'text' && { w }) })
     })
     ro.observe(el)
     return () => ro.disconnect()

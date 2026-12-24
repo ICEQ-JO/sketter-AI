@@ -163,7 +163,7 @@ const server = http.createServer(async (req, res) => {
       case 'reader': return json({ ids: await agent.reader(board, String(d.id)) })
       case 'link': return json({ ids: await agent.addLink(board, String(d.url), d.at as Partial<Item>) })
       case 'source': return json({ html: board.snap.html[d.id] ?? null })
-      case 'measure': board.measure(d.id, d.h, d.w); return json({ ok: true })
+      case 'measure': board.measureAll(Array.isArray(d.list) ? d.list : [d]); return json({ ok: true })
       case 'problem':
         if (d.text) board.problems.set(d.id, String(d.text).slice(0, 300))
         else board.problems.delete(d.id)

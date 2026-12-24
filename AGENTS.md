@@ -13,6 +13,7 @@ Before you start, read [docs/agents/working.md](docs/agents/working.md). Use the
 | `npm install`, `npm start` | Build and open at localhost:4747. `SKITTER_PORT` and `SKITTER_DIR` pick another port and folder |
 | `npm run serve` and `npm run dev` | The server and a live page, for work on the look |
 | `npm run check`, `npm test` | Types and tests. Run both before you finish |
+| `npm run speed` | After a build: checks that moving around a full canvas is still smooth |
 | `node scripts/look.mjs` | After a build: opens a throwaway copy and saves pictures in light, dark and phone size |
 | `npm run site` | The landing page |
 | `cd desktop && npm install && npm run dist` | The desktop app for your system. `node smoke.mjs <app>` uses it like a person would |

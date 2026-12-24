@@ -25,6 +25,8 @@ An agent's edit takes the same road. `src/agent.ts` turns its request into ops f
 
 In the chat, Claude Code also sends the words of a request while it is still writing them. `src/draft.ts` reads the unfinished part, and the page shows it as a sketch. A sketch is never saved, sits in the same sandbox as any frame, and its script tags do not run. It goes away when the real thing arrives.
 
+On a canvas with more than 200 things, `web/cull.ts` hides the shapes, notes and arrows that are out of sight. Frames are never hidden, because their scripts go on.
+
 ## What is on disk
 
 | File | Holds |

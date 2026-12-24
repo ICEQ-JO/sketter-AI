@@ -12,6 +12,7 @@
     "site:build": "vite build -c site/vite.config.ts",
     "test": "node --test test/*.test.ts",
     "check": "tsc --noEmit",
+    "speed": "node scripts/speed.mjs",
     "build:package": "vite build --logLevel warn && node scripts/pack.mjs",
     "prepack": "vite build --logLevel warn && node scripts/pack.mjs"
   },
