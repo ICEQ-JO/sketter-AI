@@ -6,6 +6,9 @@ What people will notice in each version. The newest is first.
 
 - Arrows between frames carry values. Move a slider and what it points to follows, and `{name}` in a note shows a value. What you set in a frame is saved.
 - Things agents add no longer land on headings or inside sections, and arrows with values get room to be read.
+- Presenting shows your slides, also when there are diagrams beside them. Press down to look closer at what stands next to a slide, and G for a list. Sliders work while you present, and frames that share values are shown together.
+- The map, the number keys and the names from far away know your slides.
+- Fixed: diagrams lost their words when presented from far out, and a slide that was too full was cut off without the agent being told.
 - A new logo.
 
 ## 0.5.0, 24 December 2026

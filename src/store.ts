@@ -26,9 +26,9 @@ export type Snap = { doc: Doc; html: Record<string, string> }
 type Side = { rev: number; seen: number; log: Entry[]; chats: Chat[] }
 
 export const SIZES: Record<string, { w: number; h: number; auto?: boolean }> = {
-  slide: { w: 1280, h: 720 },
-  square: { w: 1080, h: 1080 },
-  phone: { w: 390, h: 844 },
+  slide: { w: 1280, h: 720, auto: false },
+  square: { w: 1080, h: 1080, auto: false },
+  phone: { w: 390, h: 844, auto: false },
   desktop: { w: 1440, h: 900, auto: true },
   page: { w: 960, h: 720, auto: true },
   card: { w: 480, h: 320, auto: true },

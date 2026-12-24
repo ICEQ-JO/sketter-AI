@@ -14,7 +14,7 @@ One word for each thing, in the code, the app, the docs and issues. If the right
 
 **Value**: a named number, word or choice that a frame sends along its arrows, such as `light` 70. Not "variable" or "state".
 
-**Section**: a named area. What is inside moves with it, and each section is a slide when you present.
+**Section**: a named area. What is inside moves with it, and it is one stop when you present, unless the canvas has slides.
 
 **Part**: a piece of a canvas people can jump to. Big headings and sections become parts by themselves.
 

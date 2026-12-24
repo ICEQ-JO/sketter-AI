@@ -25,7 +25,7 @@ Before you start, read [docs/agents/working.md](docs/agents/working.md). Use the
 | `src/store.ts` | Canvases, history, search |
 | `src/agent.ts`, `src/mcp.ts`, `src/guide.ts` | What agents can do, their tools, and what they are told |
 | `src/chat.ts`, `src/brains.ts` | The chat, and running Claude Code, Codex and OpenCode |
-| `src/diagram.ts`, `src/areas.ts`, `src/wiki.ts` | Text to diagram, parts of a canvas, `[[links]]` |
+| `src/diagram.ts`, `src/areas.ts`, `src/deck.ts`, `src/wiki.ts` | Text to diagram, parts of a canvas, what presenting shows, `[[links]]` |
 | `src/frame.js`, `src/links.ts`, `src/files.ts`, `src/shot.ts` | Inside frames, web links, documents, screenshots |
 | `web/board.tsx`, `web/home.tsx` | The canvas and the home page |
 | `desktop/`, `site/`, `test/` | The app, the landing page, the tests |

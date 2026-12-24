@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Bookmark, ChevronDown, ChevronUp, Map as MapIcon, Search, X } from 'lucide-react'
-import { nameOf, type Area } from '../src/areas.ts'
+import { nameOf, spotOf, type Area } from '../src/areas.ts'
 import { inside } from '../src/geometry.ts'
 import type { Item } from '../src/types.ts'
 import type { Camera, Rect } from './camera.ts'
@@ -131,7 +131,7 @@ export function Navigator(p: Props) {
                 <button className="part" onClick={() => (p.onAll(), setOpen(false))}><b>Whole canvas</b><kbd>0</kbd></button>
                 {parts.map((a, k) => (
                   <section key={a.id || 'other'}>
-                    {a.name && <button className={`part ${here.area === a.id && !section ? 'now' : ''}`} onClick={() => go(a)}><b>{a.name}</b>{k < 9 && <kbd>{k + 1}</kbd>}</button>}
+                    {a.name && <button className={`part ${here.area === a.id && !section ? 'now' : ''}`} onClick={() => go(spotOf(a))}><b>{a.name}</b>{k < 9 && <kbd>{k + 1}</kbd>}</button>}
                     {!!a.sections.length && <div>{a.sections.map((s) => <button key={s.id} className={here.section === s.id ? 'now' : ''} onClick={() => go(s)}>{s.title || 'Section'}</button>)}</div>}
                   </section>
                 ))}
@@ -154,7 +154,8 @@ export function step(h: Hunt, d: number, items: Item[], setHunt: (h: Hunt) => vo
 }
 
 const side = (a: Rect, c: { x: number; y: number }) => {
-  const [dx, dy] = [a.x + a.w / 2 - c.x, a.y + a.h / 2 - c.y]
+  // From the nearest point: a long row below is below, however far it runs to the right.
+  const [dx, dy] = [Math.max(a.x, Math.min(c.x, a.x + a.w)) - c.x, Math.max(a.y, Math.min(c.y, a.y + a.h)) - c.y]
   return Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up'
 }
 
@@ -194,5 +195,5 @@ export function Edges({ parts, cam, refresh, onGo }: { parts: Area[]; cam: Camer
   }
   refresh.current = place
   useLayoutEffect(place)
-  return <div className="edges" ref={box}>{named.map((a) => <button key={a.id} className="ui" tabIndex={-1} onClick={() => onGo(a)}><i aria-hidden /><span>{a.name}</span></button>)}</div>
+  return <div className="edges" ref={box}>{named.map((a) => <button key={a.id} className="ui" tabIndex={-1} onClick={() => onGo(spotOf(a))}><i aria-hidden /><span>{a.name}</span></button>)}</div>
 }

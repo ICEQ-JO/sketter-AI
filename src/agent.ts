@@ -308,9 +308,9 @@ async function finish(b: Board, touched: string[], rev: number) {
 export async function see(b: Board, ids: string[] | undefined, base: string) {
   const items = ids?.map((id) => b.need(b.snap.doc, id))
   const one = items?.length === 1 ? items[0] : undefined
-  const shot =
+  const shot: { data: string; errors: string[]; over?: number } =
     one?.type === 'html'
       ? await shoot(`${base}/frame/${b.name}/${one.id}`, one.w, one.h)
       : await shoot(`${base}/?shot=${encodeURIComponent(ids?.join(',') || 'all')}#${b.name}`, 1400, 900, 1200)
-  return { image: shot.data, text: join(shot.errors.length ? `Script errors: ${shot.errors.join('; ')}` : '', b.news()) }
+  return { image: shot.data, text: join(one?.type === 'html' && shot.over! > 6 ? `The content is ${shot.over}px taller than the frame, so the bottom is cut off.` : '', shot.errors.length ? `Script errors: ${shot.errors.join('; ')}` : '', b.news()) }
 }

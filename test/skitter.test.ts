@@ -5,6 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { diagram, edit, read, write } from '../src/agent.ts'
 import { areas } from '../src/areas.ts'
+import { deck } from '../src/deck.ts'
 import { parseDiagram } from '../src/diagram.ts'
 import { inside, route } from '../src/geometry.ts'
 import type { Item } from '../src/types.ts'
@@ -352,4 +353,30 @@ test('frames with no values leave no file behind', async () => {
   await write(b, [{ id: 'slide', html: '<h1>Hi</h1>' }], undefined, false)
   b.hearLive({ slide: { set: {}, kept: {}, out: {} } }, 'page')
   assert.equal(fs.existsSync(path.join(b.dir, 'values.json')), false)
+})
+
+test('presenting shows the slides, with what stands beside each one up close', async () => {
+  const b = board()
+  const slide = (id: string, y: number) => ({ id, title: id, html: '<h1>Hi</h1>', size: 'slide', x: 0, y })
+  await write(b, [slide('one', 0), slide('two', 1100), { id: 'post', url: 'https://x.com/jack/status/20', x: 1360, y: 0 }], undefined, false)
+  assert.equal(b.snap.doc.items[0].auto, false) // so a slide that is too full gets reported
+  await diagram(b, 'group Loop {\n  Ask | first\n  Do | second\n}', { title: 'The loop', near: 'post' })
+  const stops = () => deck(b.snap.doc.items, b.snap.doc.arrows)
+  assert.deepEqual(stops().map((s) => s.id), ['one', 'two']) // sections beside a slide do not push the slides out
+  assert.deepEqual(stops()[0].more.map((s) => s.id), ['post', 'the-loop-title'])
+  assert.deepEqual(areas(b.snap.doc.items).map((a) => a.name), ['one', 'two'])
+  await edit(b, [{ id: 'one', delete: true }, { id: 'two', delete: true }])
+  assert.deepEqual(stops().map((s) => s.id), ['post', 'the-loop-title'])
+})
+
+test('without slides, what belongs together is presented together', async () => {
+  const b = board()
+  await write(b, [{ id: 'head', text: 'Interest', big: true }, { id: 'knobs', html: '<input name=rate>', near: 'head' }], undefined, false)
+  await write(b, [{ id: 'chart', html: '<output name=rate></output>' }], ['knobs > chart'], false)
+  await diagram(b, 'a > b > c', { title: 'Why' })
+  await diagram(b, 'group One {\n  x | 1\n}\ngroup Two {\n  y | 2\n}', {})
+  const stops = deck(b.snap.doc.items, b.snap.doc.arrows)
+  assert.deepEqual(stops.map((s) => s.id), ['head', 'why-title', 'one', 'two'])
+  assert.deepEqual(stops[0].more.map((s) => s.id), ['knobs', 'chart'])
+  assert.deepEqual(stops[1].ids.toSorted(), ['a', 'b', 'c', 'why-title'])
 })

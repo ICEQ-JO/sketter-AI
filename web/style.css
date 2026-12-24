@@ -479,9 +479,19 @@ dialog::backdrop { color: light-dark(#1a202466, #000b); background: var(--half) 
 .shot .is-section .tag { display: block; }
 .presenting .is-section .body { border: 0; background: none; }
 .presenting .stage { background-image: none; }
-.deck { bottom: 16px; left: 50%; translate: -50% 0; opacity: 0; transition: opacity 0.2s; }
-.deck:hover, .deck:focus-within { opacity: 1; }
-.deck span { min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
+.deck { bottom: 16px; left: 50%; translate: -50% 0; transition: opacity 0.3s, visibility 0.3s; }
+.deck.idle:not(:hover, :has(:focus-visible)) { opacity: 0; visibility: hidden; }
+.presenting:has(.deck.idle) { cursor: none; }
+.presenting .item.inside::after { display: none; }
+.deck .count, .deck .deeper { min-height: 36px; padding: 0 10px; gap: 7px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.deck .count svg, .deck .deeper svg { width: 16px; color: var(--soft); }
+.deck .deeper { border-left: 1px solid var(--line); border-radius: 0; }
+.stops { --from: -50%; position: absolute; bottom: calc(100% + 8px); left: 50%; translate: -50% 0; width: min(420px, calc(100vw - 24px)); max-height: min(460px, 60vh); margin: 0; padding: 6px; overflow: auto; list-style: none; }
+.stops button { width: 100%; min-height: 34px; justify-content: flex-start; gap: 10px; padding: 0 10px; text-align: left; }
+.stops small { min-width: 20px; color: var(--soft); font-variant-numeric: tabular-nums; }
+.stops span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stops .in { min-height: 30px; padding-left: 40px; color: var(--soft); }
+.stops .now { background: var(--raise); color: var(--ink); font-weight: 580; }
 
 /* ---------- chat ---------- */
 .chat { display: flex; flex-direction: column; z-index: 6; }
@@ -701,6 +711,7 @@ dialog::backdrop { color: light-dark(#1a202466, #000b); background: var(--half) 
 .grounds i { position: absolute; left: 0; top: 0; border-radius: 0 var(--r) var(--r) var(--r); color: light-dark(#0f171c12, #ffffff12); background: var(--dot) 0 0 / 8px 8px, light-dark(#0f171c08, #ffffff0a); }
 .signs button { position: absolute; left: 0; top: 0; z-index: 3; display: block; min-height: 20px; height: 20px; padding: 0 5px; line-height: 20px; font-size: 13px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; background: var(--canvas); color: var(--soft); border-radius: 2px; transition: none; }
 .signs .big { height: 30px; line-height: 30px; padding: 0 8px 0 0; font: 400 25px/30px var(--pixel); color: var(--ink); }
+.signs .big.tight { height: 20px; padding: 0 7px 0 0; font-size: 16px; line-height: 20px; }
 .signs button:hover:not(:disabled) { color: var(--hot-text); background: var(--canvas); }
 .world.far .tag, .world.far .arrow-label { visibility: hidden; }
 .world.far .lines { opacity: 0.55; }

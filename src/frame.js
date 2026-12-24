@@ -348,7 +348,16 @@
   addEventListener('keydown', (e) => {
     if (editing && live && e.key === 'Enter' && !e.shiftKey) e.preventDefault(), commit()
     if (e.key === 'Escape') commit(), send('escape')
-    else if (!editing && /^(Arrow(Left|Right)|Page(Up|Down))$/.test(e.key) && !e.target.closest?.('input, textarea, select, [contenteditable]')) send('key', { key: e.key })
+    // Moves a presentation, unless the frame uses the key itself.
+    else if (!editing && /^(Arrow(Left|Right|Up|Down)|Page(Up|Down)|Home|End| |g)$/.test(e.key) && !e.target.closest?.('input, textarea, select, button, a, summary, [contenteditable]')) setTimeout(() => e.defaultPrevented || send('key', { key: e.key }))
   })
   addEventListener('blur', commit)
+  // Someone is here: a presentation shows its bar. A swipe turns the slide.
+  let stirred = 0, finger = null
+  addEventListener('pointermove', () => Date.now() - stirred > 500 && ((stirred = Date.now()), send('stir')))
+  addEventListener('touchstart', (e) => (finger = e.touches.length === 1 && !e.target.closest?.('input, select, textarea, canvas') ? e.touches[0] : null), { passive: true })
+  addEventListener('touchend', (e) => {
+    const [dx, dy] = finger ? [e.changedTouches[0].clientX - finger.clientX, e.changedTouches[0].clientY - finger.clientY] : [0, 0]
+    if (Math.abs(dx) > 90 && Math.abs(dx) > Math.abs(dy) * 1.5) send('key', { key: dx < 0 ? 'ArrowRight' : 'ArrowLeft' })
+  })
 })()
