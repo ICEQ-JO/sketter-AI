@@ -30,6 +30,7 @@ Before you start, read [docs/agents/working.md](docs/agents/working.md). Use the
 | `src/diagram.ts`, `src/areas.ts`, `src/deck.ts`, `src/wiki.ts` | Text to diagram, parts of a canvas, what presenting shows, `[[links]]` |
 | `src/frame.js`, `src/links.ts`, `src/files.ts`, `src/shot.ts` | Inside frames, web links, documents, screenshots |
 | `web/board.tsx`, `web/home.tsx` | The canvas and the home page |
+| `web/pointer.ts` | The tools you draw and drag with |
 | `desktop/`, `site/`, `test/` | The app, the landing page, the tests |
 
 ## Rules
