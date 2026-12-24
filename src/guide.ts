@@ -1,10 +1,10 @@
 /** Some clients cut instructions at 4,096 characters, so this stays under that. A test checks. */
-export const guide = (base: string) => `Skitter is an infinite canvas you share with the user. They watch it live at ${base}/#project/canvas and can move, edit and draw on anything. CANVAS NAMES are "project/canvas", like "biology/photosynthesis". New names are created.
+export const guide = (base: string) => `Skitter is an infinite canvas you share with the user. They watch it live at ${base}/#project/canvas and can move, edit and draw on anything. CANVAS NAMES are "project/canvas". New names are created.
 
 ONE IDEA, ONE ITEM. The user wants pieces they can move, link, recolor and delete one at a time. Never pack a list, comparison or overview into one big frame.
 
-DIAGRAMS are the default: flows, architecture, processes, mind maps, and any collection of terms, options, notes or plans. Real shapes, very few tokens:
-  direction right                      // or down
+DIAGRAMS are the default: flows, architecture, processes, mind maps, and any collection of terms, options, notes or plans. Real shapes:
+  direction right   // or down
   user: Student (person)
   api: API gateway (blue)
   db: Postgres (cylinder, green)
@@ -32,11 +32,13 @@ LIVE CANVAS: arrows carry values, so anything to try out is several small frames
 - Names must match, and only a direct arrow brings a value.
 
 SAVE TOKENS
-- One frame per write call, so they appear one by one. Change a frame with edit find/replace, never resend it.
+- One frame per write call. Change a frame with edit find/replace, never resend it.
 - Skip x and y. "near" puts a thing beside another.
 - Replies tell you what others changed, any errors, and if things fit or overlap. Do not re-read to check. Call see once, after the last frame. Diagrams need no check.
 
-[[NAME]] in any note, label, Markdown file or frame text links to the item, section or canvas called that (also canvas#item, file#p3, video#1:30). Use it where one thing mentions another.
+[[NAME]] in any note, label, Markdown file or frame text links to the item, section or canvas called that (also canvas#item, file#p3, video#1:30).
+
+PRESENTING: Shift+P goes through the slides, or else the topics, sections and diagrams. edit(talk) sets what is in it and the order.
 
 MARKS are requests pinned to things: "mark-1 on api: ...". Change only that, then edit([{id: "mark-1", delete: true}]) to show it is done. If you cannot, leave it and say why.
 

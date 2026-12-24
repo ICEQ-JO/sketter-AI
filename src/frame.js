@@ -251,13 +251,24 @@
   })
 
   // ---------- size ----------
+  let tall = 0, spare = 0, same = 0, had = '', start = 0, first = 0
   const size = () => {
     const b = document.body
     if (!b) return
     const s = getComputedStyle(b)
     const h = Math.max(...[...b.children].filter((c) => !/^(SCRIPT|STYLE|LINK)$/.test(c.tagName) && getComputedStyle(c).position !== 'fixed').map((c) => c.getBoundingClientRect().bottom + scrollY + (parseFloat(getComputedStyle(c).marginBottom) || 0)), 0) + (parseFloat(s.paddingBottom) || 0)
+    // Content as high as the window, and a bit more, would make its frame grow forever.
+    const more = h - innerHeight
+    const has = `${b.getElementsByTagName('*').length} ${b.textContent.length}`
+    if (tall && innerHeight > tall && more > 3 && Math.abs(more - spare) < 2 && has === had) {
+      if (!same) start = tall
+      if (++same > 2) first ||= start
+    }
+    else if (innerHeight !== tall || has !== had) same = 0
+    if (innerHeight !== tall || has !== had) (tall = innerHeight), (spare = more), (had = has)
     spots()
-    send('size', { h: Math.ceil(h), over: Math.max(0, Math.ceil(b.scrollHeight - innerHeight)), wide: Math.max(0, document.documentElement.scrollWidth - innerWidth) })
+    const bg = [s, getComputedStyle(document.documentElement)].map((x) => x.backgroundColor).find((c) => !/, 0\)$/.test(c))
+    send('size', { bg, h: first || Math.ceil(h), over: Math.max(0, Math.ceil(b.scrollHeight - innerHeight)), wide: Math.max(0, document.documentElement.scrollWidth - innerWidth) })
   }
   addEventListener('load', () => {
     size()
@@ -372,9 +383,24 @@
     if (editing && live && e.key === 'Enter' && !e.shiftKey) e.preventDefault(), commit()
     if (e.key === 'Escape') commit(), send('escape')
     // Moves a presentation, unless the frame uses the key itself.
-    else if (!editing && /^(Arrow(Left|Right|Up|Down)|Page(Up|Down)|Home|End| |g)$/.test(e.key) && !e.target.closest?.('input, textarea, select, button, a, summary, [contenteditable]')) setTimeout(() => e.defaultPrevented || send('key', { key: e.key }))
+    else if (!editing && /^(Arrow(Left|Right|Up|Down)|Page(Up|Down)|Home|End|Enter| |[gb.\d])$/i.test(e.key) && !e.target.closest?.('input, textarea, select, button, a, summary, [contenteditable]')) setTimeout(() => e.defaultPrevented || send('key', { key: e.key }))
   })
   addEventListener('blur', commit)
+  // A click turns the slide, unless it is on something to use, or the page listens for clicks itself.
+  let ears = false
+  const listen = EventTarget.prototype.addEventListener
+  EventTarget.prototype.addEventListener = function (type, ...rest) {
+    if (/^(click|mousedown|mouseup|pointerdown|pointerup)$/.test(type)) ears = true
+    return listen.call(this ?? window, type, ...rest)
+  }
+  let press = null
+  listen.call(window, 'pointerdown', (e) => (press = e.isPrimary && !e.button ? e : null), true)
+  listen.call(window, 'click', (e) => {
+    const still = press && Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY) < 6
+    const path = e.composedPath().filter((n) => n.nodeType === 1)
+    if (!still || ears || editing || e.defaultPrevented || String(getSelection()) || getComputedStyle(e.target).cursor === 'pointer' || path.some((n) => n.onclick || n.matches('a, button, input, select, textarea, label, summary, video, audio, canvas, iframe, [role], [tabindex], [contenteditable]'))) return
+    send('key', { key: 'ArrowRight' })
+  })
   // Someone is here: a presentation shows its bar. A swipe turns the slide.
   let stirred = 0, finger = null
   addEventListener('pointermove', () => Date.now() - stirred > 500 && ((stirred = Date.now()), send('stir')))
@@ -382,5 +408,17 @@
   addEventListener('touchend', (e) => {
     const [dx, dy] = finger ? [e.changedTouches[0].clientX - finger.clientX, e.changedTouches[0].clientY - finger.clientY] : [0, 0]
     if (Math.abs(dx) > 90 && Math.abs(dx) > Math.abs(dy) * 1.5) send('key', { key: dx < 0 ? 'ArrowRight' : 'ArrowLeft' })
+  })
+  // The sandbox blocks forms before the page hears of them. Nothing is sent anywhere, so the page only gets the event it waits for.
+  const submit = (form, submitter = null) => (form.noValidate || submitter?.formNoValidate || form.reportValidity()) && form.dispatchEvent(new SubmitEvent('submit', { bubbles: true, cancelable: true, submitter }))
+  HTMLFormElement.prototype.requestSubmit = function (by) { submit(this, by) }
+  listen.call(window, 'click', (e) => {
+    const by = e.target.closest?.('button, input')
+    if (by?.form && /^(submit|image)$/.test(by.type) && !e.defaultPrevented) e.preventDefault(), submit(by.form, by)
+  })
+  // With a button in the form, Enter clicks that.
+  addEventListener('keydown', (e) => {
+    const form = e.key === 'Enter' && !e.isComposing && !e.defaultPrevented && e.target.matches?.('input') && e.target.form
+    if (form && ![...form.elements].some((b) => /^(submit|image)$/.test(b.type))) e.preventDefault(), submit(form)
   })
 })()

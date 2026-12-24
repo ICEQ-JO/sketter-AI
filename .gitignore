@@ -11,3 +11,6 @@ lib
 # The desktop app, while it is being built.
 /desktop/stage
 /desktop/out
+
+# Private notes.
+*.local.md

@@ -14,8 +14,10 @@ const around = (r: Rect, by: number, ratio: number): Rect => {
   return { x: r.x + r.w / 2 - w / 2, y: r.y + r.h / 2 - w / ratio / 2, w, h: w / ratio }
 }
 
+type Small = Omit<Card, 'at' | 'last' | 'busy' | 'marks'>
+
 /** What to show of a canvas: all of it, or on a big one the part you were in, or else the part that says the most. */
-function frameOf(c: Card, ratio: number): Rect {
+function frameOf(c: Small, ratio: number): Rect {
   const b = bounds(c.mini) ?? { x: 0, y: 0, w: 1600, h: 1000 }
   const pad = (r: Rect, by: number) => around(r, by, ratio)
   if (Math.max(b.w, b.h * ratio) < 3600 || (c.count <= 6 && Math.max(b.w, b.h * ratio) < 7000)) return pad(b, Math.max(40, b.w * 0.04))
@@ -41,10 +43,10 @@ function frameOf(c: Card, ratio: number): Rect {
 const SIGN: Partial<Record<Mini['t'], typeof Globe>> = { x: AtSign, linkedin: AtSign, web: Globe, pdf: FileText, docx: FileText, file: FileText, audio: Music, embed: Link2 }
 
 /** A canvas printed in dots, with whatever you would recognise it by on top: slides, pictures, pages, names. */
-export function Thumb({ c, box: part, few = 4 }: { c: Card; box?: Rect; few?: number }) {
+export function Thumb({ c, box: part, spot, few = 4 }: { c: Small; box?: Rect; spot?: Rect; few?: number }) {
   const [w, h] = [240, 150]
-  // `part` is one thing on the canvas to look at, with a little around it.
-  const r = useMemo(() => (part ? around(part, Math.max(part.w, part.h) * 0.06, w / h) : frameOf(c, w / h)), [c.mini])
+  // `part` is one thing on the canvas to look at, with a little around it. `spot` is an exact place.
+  const r = useMemo(() => (spot ? around(spot, 0, w / h) : part ? around(part, Math.max(part.w, part.h) * 0.06, w / h) : frameOf(c, w / h)), [c.mini, spot])
   const at = (m: Mini) => ({ left: `${((m.x - r.x) / r.w) * 100}%`, top: `${((m.y - r.y) / r.h) * 100}%`, width: `${(m.w / r.w) * 100}%`, height: `${(m.h / r.h) * 100}%` })
   const el = useRef<HTMLSpanElement>(null)
   const [px, setPx] = useState(0)
@@ -75,7 +77,7 @@ export function Thumb({ c, box: part, few = 4 }: { c: Card; box?: Rect; few?: nu
         const pic = m.v ? `https://i.ytimg.com/vi/${m.v}/mqdefault.jpg` : m.t === 'image' && m.src ? file(m.src) : ''
         return pic && <img key={n} src={pic} alt="" loading="lazy" style={at(m)} />
       })}
-      {signs.map((m, n) => { const Icon = SIGN[m.t]!; return <span key={n} className="sign" style={at(m)}><Icon />{m.w * k > 56 && <b>{m.s!.replace(/^Post by /, '')}</b>}{m.p && <img src={m.p} alt="" loading="lazy" onError={(e) => e.currentTarget.remove()} />}</span> })}
+      {signs.map((m, n) => { const Icon = SIGN[m.t]!; return <span key={n} className="sign" style={at(m)}><Icon />{m.w * k > 56 && <b>{m.s!.replace(/^Post by /, '')}</b>}{m.p && <img src={file(m.p)} alt="" loading="lazy" onError={(e) => e.currentTarget.remove()} />}</span> })}
       {named.map((m, n) => <span key={n} className="named" style={at(m)}><b>{m.s}</b></span>)}
       {heads.map(({ m, room }, n) => <b key={n} className="head" style={{ left: (m.x - r.x) * k, bottom: `${(1 - (m.y + m.h - r.y) / r.h) * 100}%`, maxWidth: room, fontSize: Math.max(10.5, Math.min(22, m.h * k * 0.72)) }}>{m.s}</b>)}
       {!!px && live.map((m) => <span key={m.id} style={{ ...at(m), background: c.look.bg }}><iframe src={`/frame/${c.project}/${c.name}/${m.id}`} title="" tabIndex={-1} loading="lazy" sandbox="allow-scripts" style={{ width: m.w, height: m.h, transform: `scale(${k})` }} /></span>)}

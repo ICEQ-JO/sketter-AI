@@ -2,6 +2,8 @@ import { interpolateZoom } from 'd3-interpolate'
 
 export type Rect = { x: number; y: number; w: number; h: number }
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+/** The new picture takes over from the old one, however far apart they are. */
+export const crossfade = (change: () => void) => ('startViewTransition' in document && !calm() ? void document.startViewTransition(change).ready.catch(() => {}) : void requestAnimationFrame(change))
 export const bounds = (r: Rect[]): Rect | null => {
   if (!r.length) return null
   const x = Math.min(...r.map((b) => b.x))

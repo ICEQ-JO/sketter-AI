@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { deck, holds } from './deck.ts'
 import { PRESETS } from './design.ts'
 import { cardSize, headSize, layoutBoard, layoutFlow, parseDiagram, sizeFor } from './diagram.ts'
 import { keep, textOf, toPdf, typeOf } from './files.ts'
@@ -284,10 +285,10 @@ export async function write(b: Board, items: WriteItem[], links: string[] | unde
 
 export type Change = { id: string; find?: string; replace?: string; delete?: boolean; title?: string; text?: string; color?: string; fill?: Item['fill']; shape?: Item['shape']; x?: number; y?: number; w?: number; h?: number }
 
-export async function edit(b: Board, changes: Change[] = [], links?: string[], arrange?: { ids: string[]; as: Arrange }, design?: string, note: { remember?: string; forget?: string } = {}) {
+export async function edit(b: Board, changes: Change[] = [], links?: string[], arrange?: { ids: string[]; as: Arrange }, design?: string, note: { remember?: string; forget?: string; talk?: string[] } = {}) {
   const memorize = noting(b, note) // refuses now, writes once everything else is in
   const ops: Op[] = []
-  if ((note.forget || note.remember) && !changes.length && !links?.length && !arrange && design === undefined) return memorize(), join('ok', b.news())
+  if ((note.forget || note.remember) && !changes.length && !links?.length && !arrange && design === undefined && !note.talk) return memorize(), join('ok', b.news())
   if (design !== undefined) {
     const css = PRESETS[Object.keys(PRESETS).find((k) => k.toLowerCase() === design.trim().toLowerCase()) ?? ''] ?? design
     if (!css.includes('{')) throw new Oops(`design is CSS text, or a preset: ${Object.keys(PRESETS).join(', ')}`)
@@ -310,8 +311,25 @@ export async function edit(b: Board, changes: Change[] = [], links?: string[], a
   if (arrange) ops.push({ op: 'arrange', ...arrange })
   const rev = b.side.rev
   const touched = b.apply([...ops, ...arrows(links)], 'agent')
+  if (!note.talk) return memorize(), finish(b, touched, rev)
+  const said = touched.length ? await finish(b, touched, rev) : ''
+  const plan = talk(b, note.talk)
   memorize()
-  return finish(b, touched, rev)
+  return join(said, plan)
+}
+
+/** What to present, in this order. An id can be anything in a stop. */
+function talk(b: Board, ids: string[]) {
+  const stops = deck(b.snap.doc.items, b.snap.doc.arrows)
+  const set = (id: string, turn?: number, skip?: boolean): Op => ({ op: 'set', id, props: { turn, skip } })
+  const chosen = [...new Set(ids.map((id) => {
+    b.need(b.snap.doc, id)
+    return stops.find((s) => s.id === id) ?? stops.find((s) => holds(s, [id])) ?? (() => { throw new Oops(`"${id}" cannot be presented by itself`) })()
+  }))]
+  b.apply(chosen.length ? stops.map((s) => (chosen.includes(s) ? set(s.id, chosen.indexOf(s) + 1, false) : set(s.id, undefined, true))) : stops.map((s) => set(s.id)), 'agent')
+  const now = deck(b.snap.doc.items, b.snap.doc.arrows).filter((s) => !s.out)
+  const under = [...new Set(ids)].flatMap((id) => { const s = now.find((s) => s.slide && s.more.some((m) => m.id === id || m.ids.includes(id))); return s ? [`${id} is beside ${s.id}: press down there to see it`] : [] })
+  return join(`The talk: ${now.map((s, n) => `${n + 1} ${s.id}`).join(', ')}`, ...under)
 }
 
 /** Tries the memory change on a copy of the notes, so it can be refused before anything changes. Returns what saves it. */
