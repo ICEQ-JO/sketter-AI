@@ -2,8 +2,8 @@
 import { decode, eachText, encode, wordsOf } from './html.ts'
 import type { Board, Snap } from './store.ts'
 import { inside } from './geometry.ts'
-import type { Item } from './types.ts'
-import { bare, finder, linkName, linksIn, plain, resolver, WIKI, type Go, type Place, type Ref } from './wiki.ts'
+import type { Item, Sketch } from './types.ts'
+import { bare, finder, linkName, linksIn, lone, plain, resolver, WIKI, type Go, type Place, type Ref } from './wiki.ts'
 
 /** One link: the item it is written in, the words between the brackets, and where it leads. */
 export type Link = Place & { id: string; name: string; target: string; to: Ref | null }
@@ -263,7 +263,7 @@ export function picks(boards: Board[], links: Links, here: Place, q: string, not
     const { items } = b.snap.doc
     const found = items.flatMap((item) => {
       const name = linkName(item)
-      const r = item.type === 'mark' || item.type === 'ink' || name === item.id || !/[\p{L}\p{N}]/u.test(name) || (mine && item.id === not) ? -1 : rank(name)
+      const r = item.type === 'mark' || item.type === 'ink' || (!item.title && lone(item.text)) || name === item.id || !/[\p{L}\p{N}]/u.test(name) || (mine && item.id === not) ? -1 : rank(name)
       return r < 0 ? [] : [{ r, item, name }]
     }).sort((x, y) => x.r - y.r || (want ? x.name.length - y.name.length : 0))
     const self = mine ? -1 : rank(b.canvas.replace(/-/g, ' '))
@@ -295,7 +295,8 @@ export function address(board: Board, id: string, boards: Board[], go: Go) {
   return `[[${to}${fits(name) ? `|${name}` : ''}]]`
 }
 
-export type Peek = Ref & { text?: string; src?: string; color?: string; holds?: string[]; count?: number; links: number }
+/** `sketch` is its canvas in small, and `box` the part of it to show. */
+export type Peek = Ref & { sketch?: Sketch; box?: { x: number; y: number; w: number; h: number }; text?: string; src?: string; color?: string; holds?: string[]; count?: number; links: number }
 
 /** A look at what a link leads to, without going there. */
 export function peek(to: Ref | null, boards: Board[], links: Links): Peek | null {
@@ -306,16 +307,17 @@ export function peek(to: Ref | null, boards: Board[], links: Links): Peek | null
   const names = (list: Item[]) => [...new Set(list.filter((i) => i.type !== 'mark' && i.type !== 'ink' && linkName(i) !== i.id).map(linkName))]
   if (!to.id) return { ...to, type: 'canvas', holds: names([...items.filter((i) => i.type === 'section'), ...items]).slice(0, 6), count: items.length, links: n }
   const i = items.find((x) => x.id === to.id)!
+  const box = { x: i.x, y: i.y, w: i.w, h: i.h }
   if (i.type === 'section') {
     const in_ = items.filter((x) => x !== i && x.type !== 'mark' && inside(i, x))
-    return { ...to, color: i.color, holds: names(in_).slice(0, 6), count: in_.length, links: n }
+    return { ...to, box, color: i.color, holds: names(in_).slice(0, 6), count: in_.length, links: n }
   }
   // Its name is already on the card, so the words start after it.
   const text = textOf(i, b.snap.html[i.id]).replace(/\s*\n\s*/g, '\n').trim()
   const first = text.split('\n')[0].replace(WIKI, (_, t, l) => l ?? t).replace(/^#+\s*/, '').trim()
   const rest = (first === linkName(i) ? text.slice(text.indexOf('\n') < 0 ? text.length : text.indexOf('\n')) : text).trim()
   const shown = rest.slice(0, 280).replace(WIKI, (_, t, l) => l ?? t)
-  return { ...to, color: i.color, links: n, ...(shown && { text: rest.length > 280 ? `${shown.replace(/\s\S*$/, '')}…` : shown }), ...(i.type === 'image' && { src: i.src }) }
+  return { ...to, box, color: i.color, links: n, ...(shown && { text: rest.length > 280 ? `${shown.replace(/\s\S*$/, '')}…` : shown }), ...(i.type === 'image' && { src: i.src }) }
 }
 
 /** Every canvas, the items on them that link or are linked to, and the lines between. For the link map. */

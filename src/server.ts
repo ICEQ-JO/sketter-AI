@@ -12,7 +12,7 @@ import { MIME } from './files.ts'
 import { arriving } from './live.ts'
 import { closeBrowser } from './shot.ts'
 import { agentOf, Oops, Store } from './store.ts'
-import type { Item, Op } from './types.ts'
+import { SHAPES, type Item, type Op } from './types.ts'
 
 const ROOT = path.join(import.meta.dirname, '..')
 // Run from a copy of the code, work stays in it. Installed with npm, it goes to the home folder.
@@ -100,7 +100,11 @@ const server = http.createServer(async (req, res) => {
       if (a === 'links') return json({ back: store.backlinks(q.get('project')!, q.get('canvas')!), out: store.leads(q.get('project')!, q.get('canvas')!) })
       if (a === 'picks') return json(picks(store.all(), store.links(), { project: q.get('project')!, canvas: q.get('canvas')! }, q.get('q') ?? '', q.get('not') || undefined))
       if (a === 'address') return json({ link: address(store.get(q.get('project')!, q.get('canvas')!), q.get('id') ?? '', store.all(), store.links().go) })
-      if (a === 'peek') return json({ peek: peek(store.resolve(q.get('project')!, q.get('canvas')!, q.get('to') ?? ''), store.all(), store.links()) })
+      if (a === 'peek') {
+        const is = peek(store.resolve(q.get('project')!, q.get('canvas')!, q.get('to') ?? ''), store.all(), store.links())
+        // Words say what a note is. Anything else is easier to recognise as a picture.
+        return json({ peek: is && !/^(note|text|file|docx|audio|x|linkedin)$/.test(is.type ?? '') && !SHAPES.includes(is.type as never) ? { ...is, sketch: store.sketch(is.project, is.canvas) } : is })
+      }
       if (a === 'linked') return json(linked(store.get(q.get('project')!, q.get('canvas')!), q.get('id') || undefined, store.all(), store.links()))
       if (a === 'linkmap') return json(linkMap(store.all(), store.links()))
       if (a === 'resolve') return json({ to: store.resolve(q.get('project')!, q.get('canvas')!, q.get('to') ?? '') })

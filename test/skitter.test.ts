@@ -5,7 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { outside } from '../web/cull.ts'
 import { diagram, edit, read, write, linkOp } from '../src/agent.ts'
-import { areas } from '../src/areas.ts'
+import { heading, areas } from '../src/areas.ts'
 import { deck } from '../src/deck.ts'
 import { draft, partial } from '../src/draft.ts'
 import { parseDiagram } from '../src/diagram.ts'
@@ -14,7 +14,7 @@ import type { Item } from '../src/types.ts'
 import { article, fetchPublic, recognise } from '../src/links.ts'
 import { arriving, carried, clean, fill, targets, tellValues } from '../src/live.ts'
 import { agentOf, arrowName, Oops, replaceText, Store } from '../src/store.ts'
-import { linksIn } from '../src/wiki.ts'
+import { linksIn, lone } from '../src/wiki.ts'
 import { address, linked, linkMap, linkMention, peek, picks } from '../src/backlinks.ts'
 import { teller } from '../web/wheel.ts'
 import { behind, kind } from '../src/brains.ts'
@@ -393,6 +393,30 @@ test('the list to link to starts close by, and tells twins apart', () => {
   assert.deepEqual([see('Biology')?.holds, see('other')?.count, see('nope')], [['Cell'], 2, null])
   add('main', 'long', 'Plants make food out of light, water and the air around them')
   assert.deepEqual(list('plants').groups[0].picks.map((p) => p.label), ['Plants make food out of…'])
+})
+
+test('a text that is only a link leads to the thing, never to itself', () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const a = store.get('demo', 'main', true)
+  a.apply([{ op: 'add', item: { id: 'lone', type: 'text', text: '[[budget]]', x: 0, y: 0, w: 100, h: 50 } }], 'user')
+  const to = (name: string) => { const r = store.resolve('demo', 'main', name); return r && [r.canvas, r.id] }
+  assert.equal(to('budget'), null)
+  assert.deepEqual(to('lone'), ['main', 'lone'])
+  store.get('demo', 'budget', true).apply([{ op: 'add', item: { id: 'n', type: 'note', text: 'Rent', x: 5, y: 6, w: 200, h: 90 } }], 'user')
+  assert.deepEqual(to('budget'), ['budget', undefined])
+  assert.deepEqual(linksIn(a.snap.doc.items[0]), ['budget'])
+  // The list of things to link to leaves it out as well.
+  assert.deepEqual(picks(store.all(), store.links(), { project: 'demo', canvas: 'main' }, 'budget').groups.map((g) => [g.canvas, g.picks.length]), [['budget', 0]])
+  assert.deepEqual([lone(' [[a b|c]] '), lone('[[a]] and [[b]]'), lone('see [[a]]'), lone()], ['a b', undefined, undefined, undefined])
+  // Its card can get taller without getting wider. It is not a heading either.
+  a.measure('lone', 272, 100)
+  assert.equal(a.snap.doc.items[0].h, 272)
+  assert.deepEqual([heading(a.snap.doc.items[0]), heading({ ...a.snap.doc.items[0], card: true })], [true, false])
+  // What its card draws is what the home page draws.
+  const { project, look, ...small } = store.sketch('demo', 'budget')
+  const home = store.tree().find((t) => t.project === 'demo')!
+  assert.deepEqual([project, look, small], ['demo', home.look, home.canvases.find((c) => c.name === 'budget')])
+  assert.deepEqual(peek(store.resolve('demo', 'main', 'budget#n'), store.all(), store.links())?.box, { x: 5, y: 6, w: 200, h: 90 })
 })
 
 test('links read backwards come with their sentence, and plain mentions can be linked', async () => {

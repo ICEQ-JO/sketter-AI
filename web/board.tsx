@@ -3,7 +3,7 @@ import { Waypoints, ArrowUpRight, ArrowLeft, ArrowRight, ChevronDown, Circle, Co
 import { areas, nameOf, spotOf } from '../src/areas.ts'
 import { deck as stopsOf } from '../src/deck.ts'
 import { inside as holds, route, SIDES, sidePoint, type P } from '../src/geometry.ts'
-import { linkName, linksIn, type Ref } from '../src/wiki.ts'
+import { linkName, linksIn, lone, type Ref } from '../src/wiki.ts'
 import { goSpot } from './docs.tsx'
 import { kind as kindOf, PeekCard, setLeads } from './wl.tsx'
 import { arriving, carried } from '../src/live.ts'
@@ -1133,6 +1133,9 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       const alone = has && sel.length === 1
       // Too small to work with: the first click selects it, the next goes closer.
       if (!e.shiftKey && (use || has)) click = () => (use && item.w * cam.k >= USABLE ? enter(item, 'use') : use && alone ? (cam.fly(item, 84, 3), enter(item, 'use')) : setSel(family))
+      // A card is picked first, like a page. The next click goes where it leads.
+      const cardTo = item?.card && item.type !== 'shape' ? lone(item.text) : undefined
+      if (cardTo && alone && !e.shiftKey) click = () => void follow_(cardTo, id)
       if (link) click = () => (link.dataset.wl ? void follow_(link.dataset.wl, id) : openWeb(link.dataset.href!))
     } else {
       g = marquee(w0, e.shiftKey ? sel : [])
@@ -1191,6 +1194,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     const id = t.closest<HTMLElement>('[data-id]')?.dataset.id
     if (!id) return void addText(cam.toWorld(e.clientX, e.clientY))
     const item = find(id)
+    if (item?.card && item.type !== 'shape' && lone(item.text)) return // its second click followed the link
     if (item) openItem(item)
     else setSel([id]), setInside({ id, mode: 'edit' })
   }
@@ -1459,7 +1463,9 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     if (!item || text === null) return
     if (item.type === 'section') return void (text && text !== item.title && save([{ op: 'set', id, props: { title: text } }]))
     if (!text && item.type !== 'shape') return void save([{ op: 'del', ids: [id] }])
-    if (text !== (item.text ?? '')) save([{ op: 'set', id, props: { text } }])
+    // A link on its own becomes a card, unless it was one already and was turned back into words.
+    const card = (item.type === 'text' || item.type === 'note') && !!lone(text) !== !!lone(item.text) ? { card: (lone(text) ? true : null) as true } : {}
+    if (text !== (item.text ?? '')) save([{ op: 'set', id, props: { text, ...card } }])
   }, [save])
 
   // ---------- drawing it all ----------
@@ -1617,6 +1623,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
                     {one?.type === 'html' && <><button onClick={() => enter(one, 'edit')}><Pencil />Edit text</button><button className="icon" title="Code" aria-label="Code" onClick={() => setPop({ code: one.id })}><Code /></button>{info.chat && <button title="Turn this into separate pieces" onClick={() => split(one)}><Ungroup />Split up</button>}</>}
                     {one && inside?.mode === 'use' && APP && isPage(one) && <><button className="icon" title="Back" aria-label="Back" onClick={() => webview(one.id)?.goBack()}><ArrowLeft /></button><button className="icon" title="Reload" aria-label="Reload" onClick={() => webview(one.id)?.reload()}><RotateCw /></button></>}
                     {one && isPage(one) && <button className="icon" title="Open in your browser" aria-label="Open in your browser" onClick={() => openWeb(webview(one.id)?.getURL() || one.src!)}><ExternalLink /></button>}
+                    {(one?.type === 'text' || one?.type === 'note') && lone(one.text) && <><button onClick={() => void follow_(lone(one.text)!, one.id)}><ArrowRight />Open</button><button onClick={() => run({ op: 'set', id: one.id, props: { card: (one.card ? null : true) as true } })}><Eye />{one.card ? 'Words' : 'Card'}</button></>}
                     {one?.type === 'web' && one.meta && <button onClick={() => { const page = !isPage(one); if (page) wake(one.id); else leave(); run({ op: 'set', id: one.id, props: { meta: { ...one.meta, live: false, page }, ...(page ? { w: 1200, h: 760 } : { w: 420, h: 330 }) } }) }}><Eye />{isPage(one) ? 'Card' : opens({ ...one, meta: { ...one.meta, page: true } }) ? 'Live page' : 'Whole page'}</button>}
                     {one?.type === 'web' && <button onClick={async () => { setBusy('Reading the page…'); const r = await post<{ ids: string[] }>('reader', { ...where, id: one.id }); setBusy(''); if (r) setSel(r.ids) }}><BookOpen />Reader</button>}
                     {!one && lines.length === 1 && sel.length === 1 && <button onClick={() => setInside({ id: sel[0], mode: 'edit' })}><Type />Label</button>}

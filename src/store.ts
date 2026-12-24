@@ -12,7 +12,7 @@ import { arrange } from './diagram.ts'
 import { inside, route } from './geometry.ts'
 import { clean, empty, tellValues, type Lives } from './live.ts'
 import { loose } from './types.ts'
-import type { Arrow, ArrowStyle, By, Chat, Doc, Draft, End, Entry, Item, Op, Push, State, Tree } from './types.ts'
+import type { Arrow, ArrowStyle, By, Chat, Doc, Draft, End, Entry, Item, Op, Push, State, Sketch, Tree } from './types.ts'
 
 /** A problem worth telling the user or agent about. */
 export class Oops extends Error {}
@@ -521,7 +521,7 @@ export class Board {
       me.h = Math.ceil(h)
       return 'grown'
     }
-    if (me.type === 'text' && w && Number.isFinite(w) && Math.abs(w - me.w) > 2) {
+    if (me.type === 'text' && w && Number.isFinite(w) && Number.isFinite(h) && (Math.abs(w - me.w) > 2 || Math.abs(h - me.h) > 2)) {
       Object.assign(me, { w: Math.ceil(w), h: Math.ceil(h) })
       return 'grown'
     }
@@ -687,29 +687,28 @@ export class Store {
   }
 
   /** Everything the home page shows: names, dates and a sketch of each canvas. */
-  tree(): Tree {
-    return this.names().map(({ project, canvases }) => {
-      const css = this.design(project)
-      const token = (k: string) => css.match(new RegExp(`--${k}:\\s*([^;]+);`))?.[1].trim() ?? ''
-      return {
-        project,
-        look: { bg: token('bg'), fg: token('fg'), accent: token('accent') },
-        canvases: canvases.map((name) => {
-          const b = this.get(project, name)
-          const items = b.snap.doc.items.filter((i) => i.type !== 'mark')
-          const at = b.side.log.at(-1)?.at ?? fs.statSync(path.join(this.dir, project, name, 'canvas.json')).mtimeMs
-          const parts = areas(items).flatMap((a): { id: string; name: string; x: number; y: number; w: number; h: number }[] => (a.name ? [a] : a.sections.map((s) => ({ ...s, name: s.title })))).filter((a) => a.name)
-          const mid = new Map(items.map((i) => [i.id, [i.x + i.w / 2, i.y + i.h / 2]]))
-          const lines = b.snap.doc.arrows.slice(0, 400).flatMap((a) => (typeof a.from === 'string' && typeof a.to === 'string' && mid.has(a.from) && mid.has(a.to) ? [[...mid.get(a.from)!, ...mid.get(a.to)!].map(Math.round)] : []))
-          // What was last said here, so you remember what this was about.
-          const last = b.side.chats[0]?.msgs.findLast((m) => m.role === 'user')?.text ?? ''
-          return {
-            name, at, count: items.length, parts: parts.slice(0, 12).map(({ id, name, x, y, w, h }) => ({ id, name, x, y, w, h })), lines, last: last.slice(0, 140), busy: b.side.chats.some((c) => c.busy), marks: b.snap.doc.items.length - items.length,
-            mini: items.slice(0, 500).map((i) => ({ t: i.type, x: i.x, y: i.y, w: i.w, h: i.h, ...(i.color && { c: i.color }), ...(i.fill && { f: i.fill }), ...(i.type === 'html' && { id: i.id }), ...(i.type === 'youtube' && i.src && { v: i.src.match(/embed\/([\w-]{6,20})/)?.[1] }), ...((i.type === 'image' || i.type === 'video') && i.src && { src: i.src }), ...(i.type === 'web' && i.meta?.image && /^https:/.test(i.meta.image) && { p: i.meta.image }), ...(i.type !== 'ink' && i.type !== 'html' && { s: nameOf(i).slice(0, 60) }) })),
-          }
-        }),
-      }
-    })
+  tree = (): Tree => this.names().map(({ project, canvases }) => ({ project, look: this.look(project), canvases: canvases.map((name) => this.small(project, name)) }))
+  /** One canvas in small, for a card that links to it. */
+  sketch = (project: string, name: string): Sketch => ({ ...this.small(project, name), project, look: this.look(project) })
+
+  private look(project: string) {
+    const css = this.design(project)
+    const token = (k: string) => css.match(new RegExp(`--${k}:\\s*([^;]+);`))?.[1].trim() ?? ''
+    return { bg: token('bg'), fg: token('fg'), accent: token('accent') }
+  }
+  private small(project: string, name: string): Tree[number]['canvases'][number] {
+    const b = this.get(project, name)
+    const items = b.snap.doc.items.filter((i) => i.type !== 'mark')
+    const at = b.side.log.at(-1)?.at ?? fs.statSync(path.join(this.dir, project, name, 'canvas.json')).mtimeMs
+    const parts = areas(items).flatMap((a): { id: string; name: string; x: number; y: number; w: number; h: number }[] => (a.name ? [a] : a.sections.map((s) => ({ ...s, name: s.title })))).filter((a) => a.name)
+    const mid = new Map(items.map((i) => [i.id, [i.x + i.w / 2, i.y + i.h / 2]]))
+    const lines = b.snap.doc.arrows.slice(0, 400).flatMap((a) => (typeof a.from === 'string' && typeof a.to === 'string' && mid.has(a.from) && mid.has(a.to) ? [[...mid.get(a.from)!, ...mid.get(a.to)!].map(Math.round)] : []))
+    // What was last said here, so you remember what this was about.
+    const last = b.side.chats[0]?.msgs.findLast((m) => m.role === 'user')?.text ?? ''
+    return {
+      name, at, count: items.length, parts: parts.slice(0, 12).map(({ id, name, x, y, w, h }) => ({ id, name, x, y, w, h })), lines, last: last.slice(0, 140), busy: b.side.chats.some((c) => c.busy), marks: b.snap.doc.items.length - items.length,
+      mini: items.slice(0, 500).map((i) => ({ t: i.type, x: i.x, y: i.y, w: i.w, h: i.h, ...(i.color && { c: i.color }), ...(i.fill && { f: i.fill }), ...(i.type === 'html' && { id: i.id }), ...(i.type === 'youtube' && i.src && { v: i.src.match(/embed\/([\w-]{6,20})/)?.[1] }), ...((i.type === 'image' || i.type === 'video') && i.src && { src: i.src }), ...(i.type === 'web' && i.meta?.image && /^https:/.test(i.meta.image) && { p: i.meta.image }), ...(i.type !== 'ink' && i.type !== 'html' && { s: nameOf(i).slice(0, 60) }) })),
+    }
   }
 
   private web = new Web()

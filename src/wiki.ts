@@ -10,6 +10,9 @@ export const bare = (s: string) => s.replace(/\.\w{1,5}$/, '')
 /** What an item is called: its title, else the first line written in it. */
 export const linkName = (i: Item) => (i.title || i.text?.split('\n').find((l) => l.trim())?.replace(WIKI, (_, t, l) => l ?? t).replace(/^#+\s*/, '').replace(/(\*\*|__|\*|`)(\S|\S.*?\S)\1/g, '$2') || i.id).trim().slice(0, 80).trim()
 
+/** The target when a text is one link and nothing else. */
+export const lone = (text?: string) => text?.trim().match(/^\[\[([^[\]\n|]+)(?:\|[^[\]\n]+)?\]\]$/)?.[1].trim()
+
 /** The part after #: a page ("p3") or a moment ("1:30"). */
 export const spotOf = (s?: string) => (s && /^(p\d+|(\d+:)?\d{1,2}:\d{2})$/.test(s) ? s : undefined)
 
@@ -28,6 +31,8 @@ export function finder(items: Item[]): Book {
   for (const i of items) {
     if (i.type === 'mark' || i.type === 'ink') continue
     put(ids, i.id.toLowerCase(), i)
+    // A text that is only a link reads like what it leads to. With that name it would lead to itself.
+    if (!i.title && lone(i.text)) continue
     put(names, plain(linkName(i)), i)
     put(short, plain(bare(linkName(i))), i)
   }

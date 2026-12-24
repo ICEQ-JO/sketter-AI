@@ -6,6 +6,7 @@ import type { Peek } from '../src/backlinks.ts'
 import type { Ref } from '../src/wiki.ts'
 import { spotOf } from '../src/wiki.ts'
 import type { Where } from './api.ts'
+import { Thumb } from './thumb.tsx'
 import { fileUrl, pretty } from './util.ts'
 
 // ---------- where the links on this canvas lead ----------
@@ -24,7 +25,7 @@ function shown(to: string, lead?: Ref | null) {
 }
 export function Wl({ to, label }: { to: string; label?: string }) {
   const lead = useSyncExternalStore(listen, () => leads[to])
-  return <span className={`wl ${lead === null ? 'none' : ''}`} role="link" data-wl={to}>{label ?? shown(to, lead)}</span>
+  return <span className={`wl ${lead === null ? 'none' : ''}`} role="link" data-wl={to}>{lead !== undefined && <Kind type={lead ? lead.type ?? 'canvas' : 'new'} />}{label ?? shown(to, lead)}</span>
 }
 /** Text with [[ ]] split out by the caller: "[[to|label]]" becomes a link. */
 export const wl = (p: string, key: number): ReactNode => {
@@ -48,6 +49,37 @@ export const placeOf = (r: { project: string; canvas: string; id?: string }, whe
 
 // ---------- a look before you go ----------
 
+/** What a link leads to: a picture of it, or its first words, with its name and where it is. */
+function Glance({ is, to, where, big }: { is: Peek | null; to: string; where: Where; big?: boolean }) {
+  return (
+    <>
+      <header><Kind type={is?.type ?? 'new'} color={is?.color} /><b>{is ? (is.id ? is.name : pretty(is.canvas)) : to}</b></header>
+      {is?.src ? <img src={fileUrl(is, is.src)} alt="" draggable={false} /> : is?.sketch ? <Thumb key={is.sketch.at} c={is.sketch} box={is.box} few={2} /> : is?.text ? <p>{is.text}</p> : null}
+      {!is?.sketch && !!is?.holds?.length && <ul>{is.holds.map((h) => <li key={h}>{h}</li>)}</ul>}
+      <footer>
+        <span>{!is ? 'Not made yet. Click to make it.' : is.id ? (is.project === where.project && is.canvas === where.canvas ? `${kind(is.type)} on this canvas` : `${kind(is.type)} on ${placeOf(is, where)}`) : `${placeOf(is, where)}, ${is.count === 1 ? '1 thing' : `${is.count} things`}`}</span>
+        {!big && is && is.links > 0 && <span>{is.links === 1 ? '1 link here' : `${is.links} links here`}</span>}
+      </footer>
+    </>
+  )
+}
+const ask = (where: Where, to: string): Promise<{ peek: Peek | null } | null> => fetch(`/api/peek?${new URLSearchParams({ project: where.project, canvas: where.canvas, to })}`).then((x) => x.json(), () => null)
+
+/** A link that stands alone is a small picture of what it leads to. */
+export function LinkCard({ to, where, h }: { to: string; where: Where; h?: number }) {
+  const lead = useSyncExternalStore(listen, () => JSON.stringify(leads[to]))
+  const [is, setIs] = useState<Peek | null | undefined>()
+  useEffect(() => {
+    let live = true
+    const look = () => void ask(where, to).then((r) => live && r && setIs(r.peek))
+    look()
+    // What it shows may have changed while you were on the other canvas.
+    addEventListener('focus', look)
+    return () => ((live = false), removeEventListener('focus', look))
+  }, [to, where, lead])
+  return <div className={`linkcard ${is === null ? 'none' : ''}`} data-card={to} style={is === undefined ? { height: h } : undefined}>{is === undefined ? <header><b>{to}</b></header> : <Glance is={is} to={to} where={where} big />}</div>
+}
+
 /** Rest the pointer on a link and a card shows what is there. */
 export function PeekCard({ where, off }: { where: Where; off: boolean }) {
   const [card, setCard] = useState<{ to: string; at: DOMRect; is: Peek | null } | null>(null)
@@ -65,7 +97,7 @@ export function PeekCard({ where, off }: { where: Where; off: boolean }) {
       if (!el?.dataset.wl || el.closest('[contenteditable]')) return void (on = el ?? null)
       on = el
       t = window.setTimeout(async () => {
-        const r = await fetch(`/api/peek?${new URLSearchParams({ project: where.project, canvas: where.canvas, to: el.dataset.wl! })}`).then((x) => x.json(), () => null)
+        const r = await ask(where, el.dataset.wl!)
         // The line of the link the pointer is on: a link can break over two.
         const at = [...el.getClientRects()].find((b) => e.clientY >= b.top - 2 && e.clientY <= b.bottom + 2) ?? el.getBoundingClientRect()
         if (live && on === el && r && el.isConnected) setCard({ to: el.dataset.wl!, at, is: r.peek })
@@ -82,10 +114,6 @@ export function PeekCard({ where, off }: { where: Where; off: boolean }) {
   const up = at.bottom + 230 > innerHeight && at.top > 250
   return createPortal(
     <div className="ui popover peek" role="tooltip" style={{ left: Math.max(12, Math.min(at.left, innerWidth - 312)), ...(up ? { bottom: innerHeight - at.top + 8 } : { top: at.bottom + 8 }) }}>
-      <header><Kind type={is?.type ?? 'new'} color={is?.color} /><b>{is ? (is.id ? is.name : pretty(is.canvas)) : card.to}</b></header>
-      {is?.src && <img src={fileUrl(is, is.src)} alt="" />}
-      {is?.text && <p>{is.text}</p>}
-      {!!is?.holds?.length && <ul>{is.holds.map((h) => <li key={h}>{h}</li>)}{is.count! > is.holds.length && <li className="more">{is.count! - is.holds.length} more</li>}</ul>}
-      <footer>{is ? <><span>{placeOf(is, where)}</span>{is.links > 0 && <span>{is.links === 1 ? '1 link here' : `${is.links} links here`}</span>}</> : <span>Not made yet. Click to make it.</span>}</footer>
+      <Glance is={is} to={card.to} where={where} />
     </div>, document.body)
 }

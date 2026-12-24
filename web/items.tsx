@@ -5,9 +5,10 @@ import { measure, post, type Where } from './api.ts'
 import { fill } from '../src/live.ts'
 import { Ink, Shape } from './shapes.tsx'
 import { fileUrl, SHOT } from './util.ts'
-import { seconds } from '../src/wiki.ts'
+import { lone, seconds } from '../src/wiki.ts'
 import { hasLinks, Pdf, rich, TextFile, useSpot, Video } from './docs.tsx'
 import { Suggest } from './suggest.tsx'
+import { LinkCard } from './wl.tsx'
 
 
 /** Loads the new version behind the old one, so edits never flash white. */
@@ -167,7 +168,7 @@ function Words({ item, where, got, editing, onDone }: { item: Item; where: Where
     // `editing` too: starting to type puts a fresh element here, and the old one is no longer measured.
   }, [item.auto, item.h, item.w, item.id, item.text, item.type, shape, grow, extra, where, editing])
   const font = item.font ?? (shape ? (item.clean ? 'clean' : 'hand') : 'clean')
-  const size = item.size ?? (item.card ? 19 : shape ? 22 : item.type === 'note' ? 20 : 52)
+  const size = item.size ?? (shape ? (item.card ? 19 : 22) : item.type === 'note' ? 20 : 52)
   // While typing, links stay as written.
   const show = (raw?: string) => {
     if (editing || !raw) return raw
@@ -175,10 +176,12 @@ function Words({ item, where, got, editing, onDone }: { item: Item; where: Where
     return hasLinks(s) ? rich(s) : s
   }
   const suggest = useRef<(e: React.KeyboardEvent) => boolean>(null)
+  // Drawn as a card only when the item says so, so canvases from before look as they did.
+  const to = item.card && !shape && !editing ? lone(item.text) : undefined
   const box = (
     <div
       // A fresh element per text keeps React and contentEditable from fighting.
-      key={`${item.text}${editing}`} ref={ref} className={`${shape ? 'label' : item.type} ${item.card ? 'card' : ''} ${font}`} style={{ fontSize: size }} role={editing ? 'textbox' : undefined} aria-label={editing ? 'Text' : undefined}
+      key={`${item.text}${editing}`} ref={ref} className={`${shape ? 'label' : item.type} ${item.card && shape ? 'card' : ''} ${to ? 'links-to' : ''} ${font}`} style={{ fontSize: size }} role={editing ? 'textbox' : undefined} aria-label={editing ? 'Text' : undefined}
       contentEditable={editing ? 'plaintext-only' : undefined} suppressContentEditableWarning spellCheck={editing}
       onBlur={() => editing && onDone(ref.current!.innerText.replace(/\n$/, '').trim())}
       onKeyDown={(e) => {
@@ -188,7 +191,7 @@ function Words({ item, where, got, editing, onDone }: { item: Item; where: Where
         if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) e.preventDefault(), e.currentTarget.blur()
       }}
     >
-      {item.card && !editing && item.text?.includes('\n') ? <><b>{show(item.text.slice(0, item.text.indexOf('\n')))}</b><span>{show(item.text.slice(item.text.indexOf('\n') + 1))}</span></> : show(item.text)}
+      {to ? <LinkCard to={to} where={where} h={item.type === 'text' ? item.h : item.h - 36} /> : item.card && shape && !editing && item.text?.includes('\n') ? <><b>{show(item.text.slice(0, item.text.indexOf('\n')))}</b><span>{show(item.text.slice(item.text.indexOf('\n') + 1))}</span></> : show(item.text)}
     </div>
   )
   const list = editing && <Suggest field={ref} keys={suggest} where={where} id={item.id} />
