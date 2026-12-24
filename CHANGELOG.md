@@ -2,7 +2,9 @@
 
 What people will notice in each version. The newest is first.
 
-## Next
+## 0.6.0, 24 December 2026
+
+Websites you can use on the canvas, frames that work together, links that keep up, and much faster full canvases.
 
 - Arrows between frames carry values. Move a slider and what it points to follows, and `{name}` in a note shows a value. What you set in a frame is saved.
 - Things agents add no longer land on headings or inside sections, and arrows with values get room to be read.
