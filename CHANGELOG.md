@@ -5,10 +5,11 @@ What people will notice in each version. The newest is first.
 ## Next
 
 - Presenting goes topic by topic, and says which topic and section you are in.
-- Present first shows the way the talk will go on a small map, and lets you choose: slides only, everything, or what you selected.
+- Present turns the canvas into the plan of your talk: every stop is numbered, a line shows the way, and a strip below holds all of them. Choose slides, everything or what you selected, and click where to start.
 - A chart as wide as a slide is no longer taken for one.
 - Long and wide diagrams can be read: after the whole, the talk goes along them up close.
-- Arrange the talk: drag to change the order, leave things out, put things in, or start anywhere. It also lists what is on the canvas but not in the talk.
+- In that plan, drag to change the order, leave things out and put them back.
+- Websites are live while you present, and a click in a video, post or document no longer stops the arrow keys and clicker.
 - One slide turns into the next at once, with no empty screen in between, and the edges of the screen take the slide's color.
 - `G` shows all slides as pictures. A click goes on, `B` makes the screen dark, and the talk has an end.
 - Fixed: a frame as high as its window kept growing, and older slides were pushed out of their deck by it.

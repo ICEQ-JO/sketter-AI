@@ -520,12 +520,18 @@ test('a full canvas: a chart is no slide, titles of diagrams are no topics, and 
 test('before a talk you choose: the slides, everything, or what is selected', () => {
   const stop = (id: string, out?: boolean) => ({ id, ids: [id], more: [], out }) as unknown as Stop
   const [whole, kept] = [[stop('a', true), stop('b', true), stop('s1'), stop('s2')], () => false]
-  const ask = (...sel: string[]) => choices(whole, sel, kept).map((c) => `${c.what} ${cast(whole, c, kept).map((s) => s.id).join('')}`)
-  assert.deepEqual(ask(), ['talk s1s2', 'all abs1s2'])
-  assert.deepEqual(ask('s2'), ['here s1s2', 'talk s1s2', 'all abs1s2'])
-  assert.deepEqual(ask('b'), ['here abs1s2', 'talk s1s2', 'all abs1s2'])
-  assert.deepEqual(ask('s1', 'a'), ['pick as1', 'talk s1s2', 'all abs1s2']) // in the order of the talk, not of the selection
-  assert.deepEqual(ask('s2', 's1', 'b', 'a'), ['all abs1s2', 'talk s1s2'])
+  const ask = (sel: string[], last?: string) => {
+    const { options, now } = choices(whole, sel, kept, last)
+    return `${options.map((o) => o.what).join(' ')}: ${now.what} ${cast(whole, now, kept).map((s) => s.id).join('')}`
+  }
+  assert.equal(ask([]), 'talk all: talk s1s2')
+  assert.equal(ask([], 'all'), 'talk all: all abs1s2')
+  assert.equal(ask(['s2']), 'talk all pick: talk s1s2') // one thing is where to start
+  assert.equal(ask(['b']), 'talk all pick: all abs1s2')
+  assert.equal(ask(['s1', 'a']), 'talk all pick: pick as1') // in the order of the talk, not of the selection
+  assert.equal(ask(['s2', 's1', 'b', 'a']), 'talk all: all abs1s2')
+  assert.deepEqual(choices(whole, [], () => true).options.map((o) => o.what), ['talk'])
+  assert.deepEqual(choices(whole.slice(0, 2), [], () => true).options.map((o) => o.what), ['all']) // everything left out can still be put back
   assert.deepEqual(cast(whole, { what: 'all' }, (id) => id === 'a').map((s) => s.id), ['b', 's1', 's2']) // left out by hand stays out
 })
 

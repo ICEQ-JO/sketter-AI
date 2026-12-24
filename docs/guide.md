@@ -127,14 +127,16 @@ Press `?` in the app for all of them. The ones worth learning first:
 
 ### Presenting
 
-Press `Shift+P` or Present. A small map shows the way the talk will go, and you choose: only the slides, everything, or what you had selected. `Enter` starts.
+Press `Shift+P` or Present. The canvas itself becomes the plan: every stop has a number, a line shows the way, and all stops stand in a strip below. Choose the slides, everything, or what you had selected. `Enter` starts.
 
 - Two or more slides of the same size are the talk, in reading order. Without slides, each stop is a section, a diagram, a frame, or a set of frames that share values. It goes topic by topic: everything under one big heading, then the next.
 - `→`, `Space`, a click or a clicker goes on, `←` goes back. When something is too small to read, the talk first shows all of it and then goes along it up close.
 - `↓` looks closer at what stands beside a slide: an article, a post, a diagram. `↑` comes back.
 - `G` shows all slides. A number and `Enter` goes to one. `B` makes the screen dark. `Esc` leaves. On a phone, swipe.
-- **Change the order** opens the talk: drag to change the order, and leave things out or put them in. What is on the canvas but not in the talk is listed there too.
-- Sliders and buttons work while you present, and an agent can keep working on the canvas. A slide that listens for clicks keeps them.
+- In the plan, click a stop to start there, drag it in the strip to move it, and use its × to leave it out. What is left out is faded: click it to put it in. With keys: `←` and `→` choose where to start, with `Shift` they move the stop, `Delete` leaves it out.
+- Everything works while you present: videos play, posts can be clicked, PDFs, documents and websites scroll, sliders move. In a browser, some websites do not allow themselves to be shown inside another page. Those are a picture that scrolls; the desktop app shows them for real.
+- Click into a website and it gets your keys, so you can type. Move the pointer off it and the arrow keys and clicker turn slides again.
+- An agent can keep working on the canvas meanwhile. A slide that listens for clicks keeps them.
 
 ### Finding your way
 

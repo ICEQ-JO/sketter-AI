@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronDown, ChevronLeft, ChevronRight, Eye, EyeOff, GripVertical, LayoutGrid, Play, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, LayoutGrid, Play, Plus, X } from 'lucide-react'
 import { mini } from '../src/areas.ts'
 import type { At, Show, Stop } from '../src/deck.ts'
 import type { Doc } from '../src/types.ts'
-import { bounds } from './camera.ts'
+import { calm } from './camera.ts'
 import { Thumb } from './home.tsx'
 
 /** Names often carry their own number, which would stand beside ours. */
@@ -25,10 +25,10 @@ function Look({ s, from }: { s: Stop; from: Pictures }) {
 
 const SWIPE = 60
 export type Veil = 'black' | 'end' | null
-type Props = { deck: Stop[]; at: At; from: Pictures; typed: string; veil: Veil; onKey: (key: string) => void; onGo: (n: number, m?: number) => void; onStop: () => void; list: boolean; setList: (on: boolean) => void; stir: React.RefObject<() => void> }
+type Props = { deck: Stop[]; at: At; from: Pictures; typed: string; lent: boolean; veil: Veil; onKey: (key: string) => void; onGo: (n: number, m?: number) => void; onStop: () => void; list: boolean; setList: (on: boolean) => void; stir: React.RefObject<() => void> }
 
 /** What is on top of the slide. The bar gets out of the way, and the pointer with it, until you move. */
-export function Presenting({ deck, at, from, typed, veil, onKey, onGo, onStop, list, setList, stir }: Props) {
+export function Presenting({ deck, at, from, typed, lent, veil, onKey, onGo, onStop, list, setList, stir }: Props) {
   const [idle, setIdle] = useState(false)
   const timer = useRef(0)
   const all = useRef<HTMLOListElement>(null)
@@ -71,9 +71,9 @@ export function Presenting({ deck, at, from, typed, veil, onKey, onGo, onStop, l
           ))}
         </ol>
       )}
-      <div className={`ui deck ${idle && !list ? 'idle' : ''}`}>
+      <div className={`ui deck ${idle && !list && !lent ? 'idle' : ''}`}>
         <button className="icon" aria-label="Previous" disabled={!at.n && at.m < 0} onClick={() => onKey('ArrowLeft')}><ChevronLeft /></button>
-        <button className="count" aria-label="All slides" aria-expanded={list} data-tip="All slides" data-key="G" onClick={() => setList(!list)}><LayoutGrid /><span role="status">{typed ? `Go to ${typed} ↵` : `${at.n + 1} / ${deck.length}`}</span></button>
+        <button className="count" aria-label="All slides" aria-expanded={list} data-tip="All slides" data-key="G" onClick={() => setList(!list)}><LayoutGrid /><span role="status">{lent ? 'Move off the page to go on' : typed ? `Go to ${typed} ↵` : `${at.n + 1} / ${deck.length}`}</span></button>
         <button className="icon" aria-label="Next" disabled={veil === 'end'} onClick={() => onKey('ArrowRight')}><ChevronRight /></button>
         {!!more.length && <button className="deeper" data-tip="Look closer" data-key="↓" disabled={at.m === more.length - 1} onClick={() => onGo(at.n, at.m + 1)}><ChevronDown /><span>{at.m >= 0 ? `${at.m + 1} of ${more.length}` : !s.slide ? `${more.length} close-ups` : `${more.length} beside it`}</span></button>}
         <button className="icon" aria-label="Stop presenting" onClick={onStop}><X /></button>
@@ -84,114 +84,125 @@ export function Presenting({ deck, at, from, typed, veil, onKey, onGo, onStop, l
 /** Is something written above this stop? */
 export const headed = (s?: Stop) => !!s && (!!s.named || (!!s.topic && s.pad > 0))
 
-/** The talk before it starts: what is in it, and in which order. */
-export function TalkPanel({ stops, from, moved, onOrder, onKeep, onReset, onShow, onStart, onClose }: { stops: Stop[]; from: Pictures; moved: boolean; onOrder: (ids: string[]) => void; onKeep: (id: string, on: boolean) => void; onReset: () => void; onShow: (s: Stop) => void; onStart: (id?: string) => void; onClose: () => void }) {
-  const list = useRef<HTMLOListElement>(null)
-  const [drag, setDrag] = useState<{ id: string; to: number } | null>(null)
-  const [on, off] = [stops.filter((s) => !s.out), stops.filter((s) => s.out)]
-  const place = (id: string, to: number) => {
-    const ids = on.map((s) => s.id)
-    const was = ids.indexOf(id)
-    ids.splice(was, 1)
-    ids.splice(to > was ? to - 1 : to, 0, id)
-    if (ids.some((x, n) => x !== on[n].id)) onOrder(ids)
-  }
-  const spot = (y: number) => [...list.current!.children].filter((li) => { const r = li.getBoundingClientRect(); return y > r.top + r.height / 2 }).length
-  const row = (s: Stop, n: number) => (
-    <li key={s.id} className={`${s.out ? 'out' : ''} ${drag?.id === s.id ? 'held' : ''} ${drag?.to === n ? 'before' : ''} ${drag && drag.to === on.length && n === on.length - 1 ? 'after' : ''}`}>
-      {!s.out && <button className="icon mover" aria-label={`Move ${s.name}`} data-tip="Drag, or use ↑ and ↓"
-        onPointerDown={(e) => (e.currentTarget.setPointerCapture(e.pointerId), setDrag({ id: s.id, to: n }))}
-        onPointerMove={(e) => {
-          if (!drag) return
-          const box = list.current!.parentElement!
-          const r = box.getBoundingClientRect()
-          if (e.clientY > r.bottom - 40) box.scrollTop += 12
-          else if (e.clientY < r.top + 40) box.scrollTop -= 12
-          setDrag({ id: s.id, to: spot(e.clientY) })
-        }}
-        onPointerUp={() => (drag && place(s.id, drag.to), setDrag(null))} onPointerCancel={() => setDrag(null)}
-        onKeyDown={(e) => {
-          if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
-          e.preventDefault(), e.stopPropagation()
-          if (e.key === 'ArrowUp' ? n : n < on.length - 1) place(s.id, e.key === 'ArrowUp' ? n - 1 : n + 2)
-        }}><GripVertical /></button>}
-      <button className="show" onClick={() => onShow(s)}><Look s={s} from={from} /><span><b>{plain(s.name)}</b><small>{[!s.out && n + 1, s.topic, s.more.length && (!s.slide ? `${s.more.length} close-ups` : `${s.more.length} beside it`)].filter(Boolean).join(' · ')}</small></span></button>
-      {!s.out && <button className="icon" aria-label={`Present from ${s.name}`} data-tip="Present from here" onClick={() => onStart(s.id)}><Play /></button>}
-      <button className="icon" aria-label={`${s.out ? 'Put in' : 'Leave out'} ${s.name}`} data-tip={s.out ? 'Put it in the talk' : 'Leave it out'} onClick={() => onKeep(s.id, !!s.out)}>{s.out ? <EyeOff /> : <Eye />}</button>
-    </li>
-  )
-  return (
-    <div className="ui popover side-panel talk">
-      <header><h2>The talk</h2><button className="icon" aria-label="Close" onClick={onClose}><X /></button></header>
-      {!on.length && <p>Nothing is in the talk yet.</p>}
-      <ol ref={list}>{on.map(row)}</ol>
-      {!!off.length && <><h3>Not in the talk</h3><ol>{off.map((s) => row(s, -1))}</ol></>}
-      <footer>
-        <button className="solid" disabled={!on.length} onClick={() => onStart()}><Play />Present</button>
-        {moved && <button className="link" onClick={onReset}>Back to the order on the canvas</button>}
-      </footer>
-    </div>
-  )
-}
+/** The heading a stop goes under. The first one of a topic often holds the heading itself. */
+const topicOf = (s: Stop) => s.topic || s.name
 
-/** The way through the canvas, drawn on a small picture of it. */
-function Route({ stops, first, from }: { stops: Stop[]; first: number; from: Pictures }) {
-  const card = useMemo(() => ({ project: from.project, name: from.canvas, look: { bg: from.bg, fg: '', accent: '' }, mini: from.doc.items.map(mini), lines: [], count: from.doc.items.length, parts: [] }), [from])
-  const r = useMemo(() => {
-    const b = bounds(from.doc.items)!
-    const w = Math.max(b.w * 1.08, b.h * 1.08 * 1.6)
-    return { x: b.x + b.w / 2 - w / 2, y: b.y + b.h / 2 - w / 3.2, w, h: w / 1.6 }
-  }, [from.doc.items])
-  const at = stops.map((s) => ({ s, x: ((s.r.x + s.r.w / 2 - r.x) / r.w) * 640, y: ((s.r.y + s.r.h / 2 - r.y) / r.h) * 400 }))
+/** The way through the talk, drawn on the canvas itself. */
+export function Route({ deck, spare, first, k }: { deck: Stop[]; spare: Stop[]; first: number; k: number }) {
+  const half = 11 / k
+  const at = deck.map((s, n) => ({ s, n, x: s.r.x + half, y: s.r.y + half }))
   // Numbers only where there is room. The first and last always have one.
   const numbered: typeof at = []
-  for (const p of [at[first], at.at(-1), ...at]) if (p && !numbered.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < 24)) numbered.push(p)
+  for (const p of [at[first], at.at(-1), ...at]) if (p && !numbered.some((o) => Math.hypot(o.x - p.x, o.y - p.y) * k < 25)) numbered.push(p)
+  const way = (same: boolean) => at.slice(first + 1).flatMap((p) => (((topicOf(p.s) === topicOf(deck[p.n - 1])) === same) ? [`M${at[p.n - 1].x},${at[p.n - 1].y}L${p.x},${p.y}`] : [])).join('')
+  const box = (s: Stop) => ({ left: s.r.x, top: s.r.y, width: s.r.w, height: s.r.h })
   return (
-    <div className="route">
-      <Thumb c={card} spot={r} />
-      <svg viewBox="0 0 640 400" key={at.map((p) => p.s.id).join() + first} aria-hidden>
-        <polyline pathLength={1} points={at.slice(first).map((p) => `${p.x},${p.y}`).join(' ')} />
-        {at.map((p, n) => n >= first && !numbered.includes(p) && <circle key={p.s.id} cx={p.x} cy={p.y} r={3.5}><title>{`${n + 1}. ${plain(p.s.name)}`}</title></circle>)}
-        {at.map((p, n) => n >= first && numbered.includes(p) && <g key={p.s.id}><title>{`${n + 1}. ${plain(p.s.name)}`}</title><circle cx={p.x} cy={p.y} r={10} /><text x={p.x} y={p.y + 4}>{n + 1}</text></g>)}
-      </svg>
+    <div className="route" aria-hidden>
+      {spare.map((s) => <div key={s.id} className="spare" data-stop={s.id} style={box(s)} title={`Add ${plain(s.name)}`} />)}
+      {deck.map((s, n) => <div key={s.id} className={n === first ? 'first' : n < first ? 'past' : ''} data-stop={s.id} style={box(s)} title={plain(s.name)} />)}
+      {/* A plain line within a topic, a light one to the next. */}
+      <svg key={deck.map((s) => s.id).join()}><path pathLength={1} d={way(true)} /><path className="leap" d={way(false)} /></svg>
+      {at.map((p) => <b key={p.s.id} data-stop={p.s.id} className={`${p.n < first ? 'past' : ''} ${numbered.includes(p) ? '' : 'speck'}`} style={{ left: p.s.r.x, top: p.s.r.y }}>{p.n + 1}</b>)}
     </div>
   )
 }
 
-const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+const NAMES = { talk: 'The talk', all: 'Everything', pick: 'Selected' }
+const HOLD = 320 // ms a finger rests on a stop before it can be moved. A quicker one scrolls.
+type Plan = { whole: Stop[]; deck: Stop[]; options: Show[]; show: Show; first: number; from: Pictures; moved: boolean; count: (o: Show) => number; onShow: (o: Show) => void; onFirst: (id: string) => void; onStart: (n?: number) => void; onKeep: (id: string, on: boolean) => void; onOrder: (id: string, before?: string) => void; onReset: () => void; onClose: () => void }
 
-/** Before a talk: what to show, and the way it will go. */
-export function Start({ options, stopsOf, from, spot, onStart, onArrange, onClose }: { options: Show[]; stopsOf: (o: Show) => Stop[]; from: Pictures; spot: string; onStart: (o: Show) => void; onArrange: () => void; onClose: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null)
-  const last = localStorage.getItem(`skitter-present:${spot}`)
-  const [what, setWhat] = useState(() => (/^(pick|here)$/.test(options[0].what) ? options[0] : (options.find((o) => o.what === last) ?? options[0])).what)
-  useEffect(() => (ref.current!.showModal(), ref.current!.querySelector<HTMLElement>(options.length > 1 ? 'input:checked' : '.solid')!.focus()), [])
-  const now = options.find((o) => o.what === what) ?? options[0]
-  const stops = stopsOf(now)
-  const first = now.what === 'here' ? Math.max(0, stops.findIndex((s) => now.ids!.some((id) => s.ids.includes(id) || s.more.some((m) => m.ids.includes(id))))) : 0
-  const start = () => (/^(talk|all)$/.test(what) && options.length > 1 && localStorage.setItem(`skitter-present:${spot}`, what), onStart(now))
-  const say = (o: Show): [string, string] => {
-    const s = stopsOf(o)
-    const left = stopsOf({ what: 'all' }).length - s.length
-    if (o.what === 'pick') return ['Only what you selected', count(s.length, 'stop')]
-    if (o.what === 'here') { const n = s.findIndex((x) => o.ids!.some((id) => x.ids.includes(id) || x.more.some((m) => m.ids.includes(id)))); return ['Start from what you selected', `Stop ${n + 1} of ${s.length}, then on to the end`] }
-    if (o.what === 'talk' && left) return s.every((x) => x.slide) ? ['Slides only', count(s.length, 'slide')] : ['The talk', `${count(s.length, 'stop')}, ${left} left out`]
-    return ['Everything', count(s.length, 'stop')]
+/** Before a talk: what is in it, in which order, and where it starts. The canvas behind shows the way. */
+export function Planner({ whole, deck, options, show, first, from, moved, count, onShow, onFirst, onStart, onKeep, onOrder, onReset, onClose }: Plan) {
+  const strip = useRef<HTMLOListElement>(null)
+  const [drag, setDrag] = useState<{ id: string; to: number; by: number } | null>(null)
+  const held = useRef<{ id: string; x: number; scroll: number; on: boolean; timer: number } | null>(null)
+  const spare = whole.filter((s) => !deck.includes(s))
+  const [more, setMore] = useState(!deck.length)
+  const name = (o: Show) => (o.what === 'talk' && whole.every((s) => s.out || s.slide) ? 'Slides' : NAMES[o.what])
+
+  // The same stop lights up here and on the canvas.
+  useEffect(() => {
+    let lit = ''
+    const over = (e: PointerEvent) => {
+      const el = (e.target as Element).closest?.<HTMLElement>('[data-stop]')
+      const id = el?.dataset.stop ?? ''
+      if (id === lit) return
+      lit = id
+      for (const x of document.querySelectorAll('[data-lit]')) x.removeAttribute('data-lit')
+      for (const x of id ? document.querySelectorAll(`[data-stop="${CSS.escape(id)}"]`) : []) x.setAttribute('data-lit', '')
+      if (el?.closest('.route')) reveal(`[data-stop="${CSS.escape(id)}"]`)
+    }
+    // A finger that holds a stop moves it instead of the list.
+    const still = (e: TouchEvent) => held.current?.on && e.preventDefault()
+    const el = strip.current!
+    addEventListener('pointerover', over)
+    el.addEventListener('touchmove', still, { passive: false })
+    return () => (removeEventListener('pointerover', over), el.removeEventListener('touchmove', still))
+  }, [])
+  const reveal = (which: string) => {
+    const [box, li] = [strip.current!, strip.current!.querySelector<HTMLElement>(`li${which}`)]
+    if (li) box.scrollTo({ left: li.offsetLeft - box.clientWidth / 2 + li.offsetWidth / 2, behavior: calm() ? 'auto' : 'smooth' })
   }
+  useEffect(() => reveal('.first'), [first, show.what])
+
+  const spot = (x: number) => [...strip.current!.querySelectorAll('li.in')].filter((li) => { const r = li.getBoundingClientRect(); return x > r.left + r.width / 2 }).length
+  const grab = (s: Stop) => ({
+    onPointerDown: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.button) return
+      const el = e.currentTarget
+      const h = (held.current = { id: s.id, x: e.clientX, scroll: strip.current!.scrollLeft, on: false as boolean, timer: 0 })
+      if (e.pointerType === 'touch') h.timer = window.setTimeout(() => ((h.on = true), el.setPointerCapture(e.pointerId), setDrag({ id: s.id, to: deck.indexOf(s), by: 0 })), HOLD)
+    },
+    onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
+      const h = held.current
+      if (!h || (!h.on && (e.pointerType === 'touch' || Math.abs(e.clientX - h.x) < 5))) return
+      if (!h.on) (h.on = true), e.currentTarget.setPointerCapture(e.pointerId)
+      const box = strip.current!
+      const r = box.getBoundingClientRect()
+      box.scrollLeft += e.clientX > r.right - 50 ? 14 : e.clientX < r.left + 50 ? -14 : 0
+      setDrag({ id: s.id, to: spot(e.clientX), by: e.clientX - h.x + box.scrollLeft - h.scroll })
+    },
+    onPointerUp: () => {
+      const h = held.current
+      clearTimeout(h?.timer)
+      if (!h?.on) held.current = null
+      if (h?.on && drag && deck[drag.to] !== s && deck[drag.to - 1] !== s) onOrder(s.id, deck[drag.to]?.id)
+      setDrag(null)
+    },
+    onPointerCancel: () => (clearTimeout(held.current?.timer), (held.current = null), setDrag(null)),
+    // Letting go after a move is no click.
+    onClick: () => (held.current?.on ? (held.current = null) : onFirst(s.id)),
+    onDoubleClick: () => onStart(deck.indexOf(s)),
+  })
+  const opens = (n: number) => (!n || topicOf(deck[n]) !== topicOf(deck[n - 1])) && (!!deck[n].topic || deck[n + 1]?.topic === deck[n].name)
+  const label = (s: Stop) => <span><b>{plain(s.name)}</b>{!!s.more.length && <small title={s.slide ? 'Beside it' : 'Up close'}>+{s.more.length}</small>}</span>
   return (
-    <dialog className="start" ref={ref} aria-label="Present" onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}>
-      <form onSubmit={(e) => (e.preventDefault(), start())} onKeyDown={(e) => (e.key === 'Enter' && !(e.target as Element).closest('button')) || (e.shiftKey && e.key.toLowerCase() === 'p') ? (e.preventDefault(), start()) : undefined}>
-        <header><h2>Present</h2><button type="button" className="icon" aria-label="Close" onClick={onClose}><X /></button></header>
-        <Route stops={stops} first={first} from={from} />
-        <div className="side">
-          <fieldset>
-            <legend>{options.length > 1 ? 'What do you want to show?' : 'This will show'}</legend>
-            {options.map((o) => { const [name, more] = say(o); return <label key={o.what}><input type="radio" hidden={options.length < 2} name="what" checked={o.what === what} onChange={() => setWhat(o.what)} /><span><b>{name}</b><small>{more}</small></span></label> })}
-          </fieldset>
-          <p>{from.doc.items.some((i) => i.turn !== undefined) ? 'In the order you gave it.' : stops.some((s) => s.topic) ? 'One topic after the other. In each, left to right, then down.' : 'Left to right, then down.'} <button type="button" className="link" onClick={onArrange}>Change the order</button></p>
-          <button className="solid"><Play />Present<kbd>Enter</kbd></button>
-        </div>
-      </form>
-    </dialog>
+    <>
+      <div className="ui plan-top">
+        <h2>{options.length > 1 ? 'What do you want to show?' : 'The talk'}</h2>
+        {options.length > 1 && <div role="radiogroup" aria-label="What to show">{options.map((o) => <button key={o.what} role="radio" aria-checked={o.what === show.what} onClick={() => onShow(o)}>{name(o)}<small>{count(o.what === show.what ? show : o)}</small></button>)}</div>}
+      </div>
+      <button className="ui plan-close icon" aria-label="Back to the canvas" onClick={onClose}><X /></button>
+      <section className="ui plan" aria-label="The talk">
+        <ol ref={strip} onWheel={(e) => Math.abs(e.deltaY) > Math.abs(e.deltaX) && (strip.current!.scrollLeft += e.deltaY)}>
+          {deck.map((s, n) => (
+            <li key={s.id} data-stop={s.id} className={`in ${n && opens(n) ? 'opens' : ''} ${n === first ? 'first' : n < first ? 'past' : ''} ${drag?.id === s.id ? 'held' : ''} ${drag?.to === n ? 'before' : ''} ${drag?.to === deck.length && n === deck.length - 1 ? 'after' : ''}`} style={drag?.id === s.id ? { translate: `${drag.by}px 0` } : undefined}>
+              <small className="topic">{opens(n) && topicOf(s)}</small>
+              <button className="show" aria-label={`Start from ${n + 1}, ${plain(s.name)}`} aria-current={n === first} {...grab(s)}><Look s={s} from={from} /><i>{n + 1}</i>{label(s)}</button>
+              <button className="icon" aria-label={`Leave out ${s.name}`} title="Leave it out" onClick={() => onKeep(s.id, false)}><X /></button>
+            </li>
+          ))}
+          {!!spare.length && <li className="rest"><button aria-expanded={more} onClick={() => setMore(!more)}><b>{spare.length}</b>left out</button></li>}
+          {more && spare.map((s) => (
+            <li key={s.id} data-stop={s.id} className="out"><small className="topic" /><button className="show" aria-label={`Put in ${s.name}`} onClick={() => onKeep(s.id, true)}><Look s={s} from={from} /><i><Plus /></i>{label(s)}</button></li>
+          ))}
+        </ol>
+        <footer>
+          <p>{moved ? <>In the order you gave it. <button className="link" onClick={onReset}>Use the order on the canvas</button></> : <>{deck.some((s) => s.topic) ? 'One topic after the other, left to right, then down.' : 'Left to right, then down.'} Drag a stop to move it.</>}</p>
+          {first > 0 && <button onClick={() => onFirst('')}>From the start</button>}
+          <button className="solid" disabled={!deck.length} onClick={() => onStart()}><Play />{first ? `Present from ${first + 1}` : 'Present'}<kbd>Enter</kbd></button>
+        </footer>
+      </section>
+    </>
   )
 }
