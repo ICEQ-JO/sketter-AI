@@ -67,6 +67,16 @@ app > hit
 hit > db: no (dashed red)
 ```
 
+## A canvas that runs
+
+Arrows between frames carry values. Ask for something you can try, such as "teach me photosynthesis", and the agent draws controls, a model and readouts, joined by arrows. Move a slider and everything after it follows.
+
+- Sliders, boxes and answers work right away. Drag the frame by any other part.
+- The value is written on the arrow, or how many values when there are several. Delete the arrow and the frame goes back to its own starting value. Draw it from somewhere else and it takes that value.
+- An arrow from a single control can be labelled with another name. A CO₂ slider with an arrow labelled `light` drives `light`.
+- `{rate}` in a note or shape shows the value called `rate`, if an arrow brings it.
+- What you set or answer is saved, and agents can read it.
+
 ## Linking
 
 Type `[[` in a note, box or heading and pick a name. `[[Name]]` links to that item, section or canvas, here or in another one. Add `#p3` for a PDF page or `#1:30` for a moment in a video, or write `[[Name|words to show]]`. It works in Markdown files and frames too, and frames can use `data-link="Name"` on a button.

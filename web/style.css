@@ -292,6 +292,10 @@ g.born { animation-name: born-line; animation-timing-function: ease-out; }
 .arrow foreignObject { overflow: visible; pointer-events: none; }
 .arrow-label { height: 100%; display: grid; place-items: center; }
 .arrow-label span { padding: 0 7px; min-width: 24px; min-height: 1.35em; background: var(--canvas); border-radius: 6px; font-size: 18px; line-height: 1.35; text-align: center; color: var(--ink); outline: none; white-space: nowrap; pointer-events: auto; }
+.arrow-label:has(.carries) { display: flex; align-items: center; justify-content: center; gap: 2px; }
+.arrow-label .carries { font: 600 14px/1.4 ui-monospace, monospace; color: var(--hot-text); font-variant-numeric: tabular-nums; }
+.arrow.flowing .line { stroke: var(--hot); stroke-dasharray: 3 9; stroke-width: 4px; animation: flow 0.5s linear infinite; }
+@keyframes flow { to { stroke-dashoffset: -12px; } }
 .arrow-label span[contenteditable] { box-shadow: 0 0 0 calc(1.5px * var(--ik)) var(--hot); }
 
 /* ---------- selection ---------- */
@@ -832,3 +836,4 @@ dialog::backdrop { color: light-dark(#1a202466, #000b); background: var(--half) 
 .poster { position: relative; height: 100%; background: #000; }
 .poster img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .poster svg { position: absolute; left: 50%; top: 50%; width: 18%; height: 18%; translate: -50% -50%; color: #fff; fill: currentColor; filter: drop-shadow(0 2px 8px #0009); }
+@media (prefers-reduced-motion: reduce) { .arrow.flowing .line { animation: none; } }

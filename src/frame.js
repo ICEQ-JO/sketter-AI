@@ -142,12 +142,121 @@
     draw(t) { return chart(t, this.getAttribute('type') ?? 'bar') }
   })
 
+  // ---------- values ----------
+  // Named controls are saved and sent along the arrows. live(fn) runs on every change: what arrives goes in, what it returns goes out.
+  const began = window.skBegan ?? {}
+  delete window.skBegan
+  let set = began.set ?? {}, kept = began.kept ?? {}, got = began.got ?? {}
+  let busy = false, waking = false, told = '', saves
+  const fns = [], known = new WeakSet(), woken = new Set()
+  const controls = () => [...document.querySelectorAll('input[name], select[name], textarea[name]')].filter((c) => /^[a-z][\w-]*$/i.test(c.name) && !/^(password|file|hidden|submit|button|reset|image)$/.test(c.type))
+  const plain = (s) => (s !== '' && String(+s) === s ? +s : s)
+  const value = (c, all) => {
+    if (c.type === 'range' || c.type === 'number') return Number.isNaN(c.valueAsNumber) ? undefined : c.valueAsNumber
+    if (c.type === 'select-multiple') return [...c.selectedOptions].map((o) => plain(o.value))
+    if (c.type === 'select-one') return plain(c.value)
+    if (c.type !== 'radio' && c.type !== 'checkbox') return c.value
+    const same = all.filter((o) => o.name === c.name && o.type === c.type)
+    if (c.type === 'checkbox') return same.length > 1 ? same.filter((o) => o.checked).map((o) => plain(o.value)) : c.checked
+    const on = same.find((o) => o.checked)
+    return on && plain(on.value)
+  }
+  const put = (c, v, all) => {
+    if (JSON.stringify(value(c, all)) === JSON.stringify(v)) return
+    if (c.type === 'radio') c.checked = String(v) === c.value
+    else if (c.type === 'checkbox') c.checked = Array.isArray(v) ? v.map(String).includes(c.value) : !!v
+    else if (c.type === 'select-multiple') for (const o of c.options) o.selected = [].concat(v).map(String).includes(o.value)
+    else c.value = v
+    woken.add(c)
+  }
+  /** Give controls the values they had, and tell the frame's own script about it. */
+  const restore = (again) => {
+    const all = controls()
+    for (const c of all) {
+      if (known.has(c) && !again) continue
+      known.add(c)
+      if (Object.hasOwn(set, c.name)) put(c, set[c.name], all)
+    }
+    if (document.readyState === 'loading') return
+    waking = true
+    for (const c of woken) for (const type of ['input', 'change']) c.dispatchEvent(new Event(type, { bubbles: true }))
+    waking = false
+    woken.clear()
+  }
+  const show = (v) => (typeof v === 'number' ? (Math.abs(v) >= 100 ? Math.round(v) : +v.toFixed(2)).toLocaleString('en') : typeof v === 'boolean' ? (v ? 'yes' : 'no') : typeof v === 'string' ? v : JSON.stringify(v))
+  function run(hop = 0, quiet = false) {
+    if (busy) return
+    busy = true
+    const all = controls(), own = {}, made = {}, need = new Set()
+    for (const c of all) own[c.name] = value(c, all)
+    for (const k in own) own[k] === undefined && delete own[k]
+    const names = new Set(all.map((c) => c.name))
+    const now = { ...kept, ...got, ...own }
+    const asked = new Proxy(now, { get: (t, k) => (typeof k === 'string' && !(k in t) && !names.has(k) && need.add(k), t[k]) })
+    for (const fn of fns) {
+      try {
+        const r = fn(asked)
+        if (r && typeof r === 'object' && !r.then) Object.assign(made, r)
+      } catch (e) { send('error', { message: `in live(): ${e.message}` }) }
+    }
+    const out = { ...kept, ...own, ...made }
+    for (const o of document.querySelectorAll('output[name]')) {
+      const v = { ...now, ...out }[o.name]
+      if (v === undefined || v === null) need.add(o.name)
+      else if (o.textContent !== show(v)) o.textContent = show(v)
+    }
+    busy = false
+    // What this frame itself saves later, such as a score, is not missing.
+    saves ??= [...document.scripts].map((s) => (s.text.match(/\bkeep\([^)]*/g) ?? []).join(' ')).join(' ')
+    const say = JSON.stringify({ set, kept, out, need: [...need].filter((k) => !new RegExp(`\\b${k}\\b`).test(saves)) })
+    if (document.readyState === 'loading') return void (saves = undefined)
+    if (say === told) return
+    told = say
+    send('live', { ...JSON.parse(say), hop, quiet })
+  }
+  // Where the controls are, so the page lets a press on one through and still drags the frame by the rest.
+  let marked = ''
+  const spots = () => {
+    const list = controls().filter((c) => !c.disabled).slice(0, 60).flatMap((c) => {
+      const r = (/^(radio|checkbox)$/.test(c.type) && c.closest('label') || c).getBoundingClientRect()
+      return r.width > 1 && r.height > 1 ? [[r.x - 5, r.y - 5, r.width + 10, r.height + 10].map(Math.round)] : []
+    })
+    if (JSON.stringify(list) !== marked) (marked = JSON.stringify(list)), send('spots', { list })
+  }
+  addEventListener('scroll', spots, true)
+  window.live = (fn) => (fns.push(fn), restore(), run())
+  window.keep = (vals) => ((kept = { ...kept, ...vals }), run())
+  const heard = (e) => {
+    if (waking || editing || !controls().includes(e.target)) return
+    const v = value(e.target, controls())
+    set = { ...set, [e.target.name]: v }
+    if (v === undefined) delete set[e.target.name]
+    run()
+  }
+  addEventListener('input', heard)
+  addEventListener('change', heard)
+  addEventListener('DOMContentLoaded', () => {
+    restore()
+    run()
+    // Controls a script adds later get their values too.
+    new MutationObserver((list) => list.some((m) => [...m.addedNodes].some((n) => n.matches?.('input, select, textarea, output') || n.querySelector?.('input, select, textarea, output'))) && (restore(), run(), spots())).observe(document.body, { childList: true, subtree: true })
+    send('hello')
+    spots()
+  })
+  addEventListener('message', (e) => {
+    if (e.source !== parent || e.data?.sk !== 'live') return
+    got = e.data.got
+    if (e.data.mine) (set = e.data.mine.set), (kept = e.data.mine.kept), restore(true)
+    run(e.data.hop + 1, e.data.quiet)
+  })
+
   // ---------- size ----------
   const size = () => {
     const b = document.body
     if (!b) return
     const s = getComputedStyle(b)
     const h = Math.max(...[...b.children].filter((c) => !/^(SCRIPT|STYLE|LINK)$/.test(c.tagName) && getComputedStyle(c).position !== 'fixed').map((c) => c.getBoundingClientRect().bottom + scrollY + (parseFloat(getComputedStyle(c).marginBottom) || 0)), 0) + (parseFloat(s.paddingBottom) || 0)
+    spots()
     send('size', { h: Math.ceil(h), over: Math.max(0, Math.ceil(b.scrollHeight - innerHeight)), wide: Math.max(0, document.documentElement.scrollWidth - innerWidth) })
   }
   addEventListener('load', () => {

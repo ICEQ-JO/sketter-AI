@@ -5,6 +5,8 @@ import { inside as holds, route, SIDES, sidePoint, type P } from '../src/geometr
 import { findItem, linkName, linksIn, resolve, type Ref } from '../src/wiki.ts'
 import { goSpot } from './docs.tsx'
 import { setNames } from './suggest.tsx'
+import { arriving, carried } from '../src/live.ts'
+import { useLive } from './live.ts'
 import type { Arrow, End, Item, Op, Push, ShapeKind, Side, State } from '../src/types.ts'
 import type { Info } from './App.tsx'
 import { brainNow } from './brain.tsx'
@@ -146,12 +148,22 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     cam.to({ x: cam.x + ((mapOn ? -1 : 1) * 152) / cam.k, y: cam.y, k: cam.k })
   }, [mapOn])
 
+  // ---------- values along the arrows ----------
+
+  const wires = useRef<ReturnType<typeof useLive>>(null!)
+  wires.current = useLive(where, doc, (id, text) => {
+    seen.current.set(id, { ...seen.current.get(id), wire: text })
+    report(id)
+  })
+  const { lives, holes, moving: flowing } = wires.current
+
   // ---------- live updates ----------
 
   useEffect(() => {
     const es = new EventSource(`/api/events?${new URLSearchParams(where)}`)
     es.onmessage = (m) => {
       const p: Push = JSON.parse(m.data)
+      if ('lives' in p) return wires.current.adopt(p.lives, p.from)
       if ('chat' in p) return setState((s) => s && { ...s, chats: s.chats.some((c) => c.id === p.chat.id) ? s.chats.map((c) => (c.id === p.chat.id ? p.chat : c)) : [p.chat, ...s.chats] })
       const { state: old, follow, inside, step } = live.current
       const d = p.state.doc
@@ -189,7 +201,14 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
 
   // ---------- messages from frames ----------
 
-  const seen = useRef(new Map<string, { error?: string; fit?: string; sent?: string }>())
+  const seen = useRef(new Map<string, { error?: string; fit?: string; wire?: string; sent?: string }>())
+  const report = (id: string) => {
+    const s = seen.current.get(id)!
+    const text = [s.error, s.fit, s.wire].filter(Boolean).join('; ')
+    if (text === (s.sent ?? '')) return
+    s.sent = text
+    post('problem', { ...where, id, text }, true)
+  }
   useEffect(() => {
     const on = (e: MessageEvent) => {
       // X posts say how tall they are.
@@ -214,20 +233,14 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       } else if (d.sk === 'error') {
         seen.current.set(id, { ...seen.current.get(id), error: `script error: ${d.message}` })
         report(id)
-      } else if (d.sk === 'text') run({ op: 'replace', id, find: d.find, replace: d.replace, nth: d.nth })
+      } else if (d.sk === 'live' || d.sk === 'hello' || d.sk === 'spots') wires.current.hear(id, d)
+      else if (d.sk === 'text') run({ op: 'replace', id, find: d.find, replace: d.replace, nth: d.nth })
       else if (d.sk === 'at') asked.current.get(d.n)?.(d)
       else if (d.sk === 'pick') setPick(d.el ? { id, el: d.el, text: d.text ?? '' } : null)
       else if (d.sk === 'link' && typeof d.to === 'string') void links.current(d.to.slice(0, 200))
       else if (d.sk === 'open' && /^https?:/.test(d.url)) say(`Open ${new URL(d.url).hostname}?`, { name: 'Open', run: () => openWeb(d.url) })
       else if (d.sk === 'escape') live.current.step !== null ? go(null) : leave()
       else if (d.sk === 'key' && live.current.step !== null) go(live.current.step + (/Right|Down/.test(d.key) ? 1 : -1))
-    }
-    const report = (id: string) => {
-      const s = seen.current.get(id)!
-      const text = [s.error, s.fit].filter(Boolean).join('; ')
-      if (text === (s.sent ?? '')) return
-      s.sent = text
-      post('problem', { ...where, id, text }, true)
     }
     addEventListener('message', on)
     return () => removeEventListener('message', on)
@@ -1349,13 +1362,14 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     const live = moveArrow[a.id] ? { ...a, ...moveArrow[a.id] } : a
     const r = route(live, get)
     return r && (
-      <ArrowView key={a.id} a={live} r={r} on={sel.includes(a.id) && !quiet} flash={flash.includes(a.id)} editing={inside?.id === a.id} fade={rubbed.includes(a.id)} born={born.indexOf(a.id)}
+      <ArrowView key={a.id} a={live} r={r} on={sel.includes(a.id) && !quiet} flash={flash.includes(a.id)} editing={inside?.id === a.id} fade={rubbed.includes(a.id)} born={born.indexOf(a.id)} carries={carried(live, lives)} flowing={flowing.includes(a.from as string)}
         onLabel={(label) => (setInside(null), label !== (a.label ?? '') && run({ op: 'set-arrow', id: a.id, props: { label } }))} />
     )
   }
   const wired = wire && route({ ...wire, ...(wire.id && { ...doc.arrows.find((a) => a.id === wire.id), ...wire }) }, get)
   const view = (i: Item) => (
     <ItemView key={i.id} item={i} where={where} v={state.v[i.id] ?? ''} onDone={done} n={Math.max(0, born.indexOf(i.id))}
+      got={i.type !== 'html' && i.text?.includes('{') ? JSON.stringify(arriving(doc, lives, i.id)) : undefined} holes={tool === 'select' && !moving && !wire && !box ? holes[i.id] : undefined} wired={!!lives[i.id] || (i.type === 'html' && !!Object.keys(arriving(doc, lives, i.id)).length)}
       cls={`${sel.includes(i.id) && !quiet ? 'on' : ''} ${flash.includes(i.id) ? 'flash' : ''} ${born.includes(i.id) && !SHOT ? 'born' : ''} ${showing?.has(i.id) ? 'showing' : ''} ${wire?.to === i.id || wire?.from === i.id ? 'target' : ''} ${rubbed.includes(i.id) ? 'rubbed' : ''} ${glow.length ? (glow.includes(i.id) ? 'glow' : 'dim') : ''}`}
       inside={inside?.id === i.id && !DRAWN.has(i.type)} editing={inside?.id === i.id && inside.mode === 'edit'} awake={awake.includes(i.id) ? 2 : step !== null && sleeps(i) ? 1 : 0} />
   )

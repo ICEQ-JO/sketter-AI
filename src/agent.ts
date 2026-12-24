@@ -4,6 +4,7 @@ import path from 'node:path'
 import { PRESETS } from './design.ts'
 import { cardSize, idOf, layoutBoard, layoutFlow, parseDiagram, sizeFor } from './diagram.ts'
 import { keep, textOf, toPdf, typeOf } from './files.ts'
+import { tellValues } from './live.ts'
 import { article, download, nameOf, preview, recognise } from './links.ts'
 import { picture, shoot } from './shot.ts'
 import { arrowName, Oops, SIZES, type Board } from './store.ts'
@@ -130,7 +131,7 @@ export async function read(b: Board, ids?: string[]) {
     const body = i.type === 'html' ? b.snap.html[id] : local ? (await textOf(path.join(b.store.assets(b.project), i.src!))) || `(${i.type} file ${i.src}; use see to look at it)` : [i.text, i.src, i.meta && JSON.stringify(i.meta)].filter(Boolean).join('\n')
     out.push(`--- ${id} (${i.type}) @${i.x},${i.y} ${i.w}x${i.h}${i.title ? ` "${i.title}"` : ''}\n${clip(body)}${back[id] ? `\nlinked from: ${back[id].map((r) => `${r.project}/${r.canvas} ${r.id} "${linkName({ id: r.id!, title: r.name } as Item)}"`).join(', ')}` : ''}`)
   }
-  return join(...out, b.report(ids), b.news())
+  return join(...out, tellValues(b.snap.doc, b.lives, ids, 6000), b.report(ids), b.news())
 }
 
 type Size = string | number[]
@@ -290,7 +291,9 @@ export async function edit(b: Board, changes: Change[] = [], links?: string[], a
 
 async function finish(b: Board, touched: string[], rev: number) {
   if (b.side.rev === rev) return 'Nothing changed.'
-  const frames = touched.filter((id) => b.snap.html[id] !== undefined)
+  // A new arrow can fix or break the frames at its ends.
+  const ends = b.snap.doc.arrows.filter((a) => touched.includes(a.id)).flatMap((a) => [a.from, a.to])
+  const frames = [...new Set([...touched, ...ends])].filter((id): id is string => typeof id === 'string' && b.snap.html[id] !== undefined)
   // An open browser reports real heights and script errors. Give it a moment.
   if (frames.length && b.listeners.size) await sleep(1300)
   const items = touched.map((id) => b.snap.doc.items.find((i) => i.id === id)).filter((i) => !!i)

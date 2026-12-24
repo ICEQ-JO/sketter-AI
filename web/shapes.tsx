@@ -88,8 +88,8 @@ function tip(kind: Tip, p: { x: number; y: number }, angle: number, clean: boole
   return clean ? <path className="tip" d={`M${p.x} ${p.y}L${at(0.42, size)}L${at(-0.42, size)}Z`} /> : <path className="barb" d={`M${at(0.5, size * 1.1)}L${p.x} ${p.y}L${at(-0.46, size * 1.14)}`} />
 }
 
-type ArrowProps = { a: Arrow; r: Route; on?: boolean; flash?: boolean; editing?: boolean; fade?: boolean; born?: number; onLabel?: (text: string) => void }
-export const ArrowView = memo(function ArrowView({ a, r, on, flash, editing, fade, born = -1, onLabel }: ArrowProps) {
+type ArrowProps = { a: Arrow; r: Route; on?: boolean; flash?: boolean; editing?: boolean; fade?: boolean; born?: number; carries?: string; flowing?: boolean; onLabel?: (text: string) => void }
+export const ArrowView = memo(function ArrowView({ a, r, on, flash, editing, fade, born = -1, carries, flowing, onLabel }: ArrowProps) {
   const sw = WEIGHT[a.weight ?? 1]
   const size = 11 + sw * 2.4
   const seed = seedOf(a.id)
@@ -98,25 +98,25 @@ export const ArrowView = memo(function ArrowView({ a, r, on, flash, editing, fad
     // A gentle wobble. Arrows have to stay readable.
     return gen.toPaths(gen.path(r.d, { roughness: 0.7, bowing: 0.6, seed, preserveVertices: true, disableMultiStroke: true })).map((p) => p.d)
   }, [r.d, a.clean, seed])
-  const wide = Math.max(90, (a.label?.length ?? 0) * 11 + 30)
+  const wide = Math.max(90, ((a.label?.length ?? 0) + (carries?.length ?? 0)) * 11 + 40)
   return (
-    <g className={`arrow ${on ? 'on' : ''} ${flash ? 'flash' : ''} ${fade ? 'rubbed' : ''} ${born >= 0 ? 'born' : ''}`} data-id={a.id} style={{ '--c': `var(--c-${a.color || 'ink'})`, '--n': Math.max(0, born) } as React.CSSProperties}>
+    <g className={`arrow ${on ? 'on' : ''} ${flash ? 'flash' : ''} ${fade ? 'rubbed' : ''} ${born >= 0 ? 'born' : ''} ${flowing && carries ? 'flowing' : ''}`} data-id={a.id} style={{ '--c': `var(--c-${a.color || 'ink'})`, '--n': Math.max(0, born) } as React.CSSProperties}>
       <path className="hit" d={r.d} />
       {d.map((p, n) => <path key={n} className="line" d={p} strokeWidth={sw} strokeDasharray={DASH[a.dash ?? 'solid']} />)}
       <g strokeWidth={sw}>
         {tip(a.start ?? 'none', r.a, r.angleA, !!a.clean, size)}
         {tip(a.end ?? 'arrow', r.b, r.angleB, !!a.clean, size)}
       </g>
-      {(a.label || editing) && (
+      {(a.label || editing || carries) && (
         <foreignObject x={r.mid.x - wide / 2} y={r.mid.y - 18} width={wide} height={36}>
-          <Label key={`${a.label}${editing}`} text={a.label ?? ''} editing={!!editing} className={a.clean ? 'clean' : 'hand'} onDone={onLabel} />
+          <Label key={`${a.label}${editing}`} text={a.label ?? ''} editing={!!editing} className={a.clean ? 'clean' : 'hand'} carries={carries} onDone={onLabel} />
         </foreignObject>
       )}
     </g>
   )
-}, (a, b) => a.r.d === b.r.d && a.on === b.on && a.flash === b.flash && a.editing === b.editing && a.fade === b.fade && a.born === b.born && (a.a === b.a || JSON.stringify(a.a) === JSON.stringify(b.a)))
+}, (a, b) => a.r.d === b.r.d && a.on === b.on && a.flash === b.flash && a.editing === b.editing && a.fade === b.fade && a.born === b.born && a.carries === b.carries && a.flowing === b.flowing && (a.a === b.a || JSON.stringify(a.a) === JSON.stringify(b.a)))
 
-function Label({ text, editing, className, onDone }: { text: string; editing: boolean; className: string; onDone?: (t: string) => void }) {
+function Label({ text, editing, className, carries, onDone }: { text: string; editing: boolean; className: string; carries?: string; onDone?: (t: string) => void }) {
   const ref = useRef<HTMLSpanElement>(null)
   useLayoutEffect(() => {
     if (!editing) return
@@ -125,13 +125,14 @@ function Label({ text, editing, className, onDone }: { text: string; editing: bo
   }, [editing])
   return (
     <div className="arrow-label">
-      <span ref={ref} className={className} contentEditable={editing ? 'plaintext-only' : undefined} suppressContentEditableWarning role={editing ? 'textbox' : undefined} aria-label={editing ? 'Arrow label' : undefined}
+      {(text || editing) && <span ref={ref} className={className} contentEditable={editing ? 'plaintext-only' : undefined} suppressContentEditableWarning role={editing ? 'textbox' : undefined} aria-label={editing ? 'Arrow label' : undefined}
         onBlur={() => editing && onDone?.(ref.current!.innerText.trim())}
         onKeyDown={(e) => {
           e.stopPropagation()
           if (e.key === 'Enter' || e.key === 'Escape') e.preventDefault(), e.currentTarget.blur()
         }}
-      >{text}</span>
+      >{text}</span>}
+      {carries && !editing && <span className="carries">{carries}</span>}
     </div>
   )
 }

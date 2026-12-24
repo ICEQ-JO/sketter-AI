@@ -9,6 +9,7 @@ import { parseDiagram } from '../src/diagram.ts'
 import { inside, route } from '../src/geometry.ts'
 import type { Item } from '../src/types.ts'
 import { article, fetchPublic, recognise } from '../src/links.ts'
+import { arriving, carried, clean, fill, targets, tellValues } from '../src/live.ts'
 import { agentOf, arrowName, Oops, replaceText, Store } from '../src/store.ts'
 import { linksIn } from '../src/wiki.ts'
 import { behind, kind } from '../src/brains.ts'
@@ -291,4 +292,41 @@ test('programs npm installs on Windows are found behind their .cmd', () => {
   assert.deepEqual(cmd(js), { command: 'node', before: [path.join(dir, 'node_modules', '@openai', 'codex', 'bin', 'codex.js')] })
   assert.deepEqual(cmd('"%dp0%\\node_modules\\opencode\\bin\\opencode.exe"   %*'), { command: path.join(dir, 'node_modules', 'opencode', 'bin', 'opencode.exe'), before: [] })
   assert.equal(cmd('echo hi'), null)
+})
+
+test('arrows carry values, and only plain small ones', () => {
+  const item = (id: string, type: Item['type'] = 'html') => ({ id, type, title: '', x: 0, y: 0, w: 1, h: 1 })
+  const doc = { items: [item('light'), item('co2'), item('leaf'), item('n', 'note')], arrows: [{ id: '1', from: 'light', to: 'leaf' }, { id: '2', from: 'co2', to: 'leaf', label: 'gas' }, { id: '3', from: 'leaf', to: 'n', end: 'none' as const }] }
+  const lives = { light: clean({ out: { light: 70 }, set: { light: 70 } })!, co2: clean({ out: { co2: 12.3456 } })!, leaf: clean({ out: { rate: 5 } })! }
+  assert.deepEqual(arriving(doc, lives, 'leaf'), { light: 70, co2: 12.3456, gas: 12.3456 })
+  assert.deepEqual(arriving(doc, lives, 'n'), {}) // a plain line carries nothing
+  assert.deepEqual(targets(doc, 'light'), ['leaf'])
+  assert.equal(carried(doc.arrows[0], lives), 'light 70')
+  assert.equal(carried(doc.arrows[0], { light: clean({ out: { a: 1, b: 2 } })! }), '2 values')
+  assert.equal(fill('Rate {rate}, not {other}', { rate: 1.239 }), 'Rate 1.24, not {other}')
+  assert.equal(tellValues(doc, lives), 'values now (* set by the user): light light*=70; co2 co2=12.346; leaf rate=5')
+  assert.deepEqual(clean({ out: { 'a b': 1, __proto__x: 2, ok: true, none: null }, set: [1], kept: 'x' }), { set: {}, kept: {}, out: { ok: true } })
+  assert.equal(clean({ out: { big: 'x'.repeat(30_000) } }), null)
+})
+
+test('values are kept in their own file, and a new frame starts empty', async () => {
+  const b = board()
+  await write(b, [{ id: 'quiz', html: '<input name=q1>' }], undefined, false)
+  const canvas = fs.readFileSync(path.join(b.dir, 'canvas.json'), 'utf8')
+  b.hearLive({ quiz: { set: { q1: 'b' }, kept: { score: 2 }, out: { q1: 'b', score: 2 } }, ghost: { set: {}, kept: {}, out: { x: 1 } } }, 'page')
+  assert.equal(fs.readFileSync(path.join(b.dir, 'canvas.json'), 'utf8'), canvas)
+  const again = new Store(b.store.dir).get('demo', 'main')
+  assert.deepEqual(Object.keys(again.lives), ['quiz'])
+  assert.match(await read(again), /quiz q1\*="b" score\*=2/)
+  await edit(again, [{ id: 'quiz', find: 'q1', replace: 'q2' }])
+  assert.deepEqual(again.lives.quiz.set, { q1: 'b' }) // rewriting a frame never throws an answer away
+  await edit(again, [{ id: 'quiz', delete: true }])
+  assert.doesNotMatch(await read(again), /values now/)
+  again.undo()
+  assert.match(await read(again), /score\*=2/)
+  await edit(again, [{ id: 'quiz', delete: true }])
+  await write(again, [{ id: 'quiz', html: '<input name=q1>' }], undefined, false)
+  assert.doesNotMatch(await read(again), /values now/)
+  fs.writeFileSync(path.join(b.dir, 'values.json'), '{broken')
+  assert.equal(new Store(b.store.dir).get('demo', 'main').snap.doc.items.length, 1)
 })

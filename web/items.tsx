@@ -2,6 +2,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ExternalLink, FileText, Play } from 'lucide-react'
 import type { Item } from '../src/types.ts'
 import { post, type Where } from './api.ts'
+import { fill } from '../src/live.ts'
 import { Ink, Shape } from './shapes.tsx'
 import { SHOT } from './util.ts'
 import { seconds } from '../src/wiki.ts'
@@ -87,7 +88,7 @@ function Web({ item, where, live }: { item: Item; where: Where; live: boolean })
 const PAD: Partial<Record<string, number>> = { diamond: 0.5, triangle: 0.5, ellipse: 0.72, hexagon: 0.74, cloud: 0.7 }
 
 /** Text you can edit in place: notes, headings, and labels inside shapes. */
-function Words({ item, where, editing, onDone }: { item: Item; where: Where; editing: boolean; onDone: (text: string | null) => void }) {
+function Words({ item, where, got, editing, onDone }: { item: Item; where: Where; got?: string; editing: boolean; onDone: (text: string | null) => void }) {
   const ref = useRef<HTMLDivElement>(null)
   const shape = item.type === 'shape'
   const grow = 1 / (PAD[item.shape ?? ''] ?? 1)
@@ -113,7 +114,11 @@ function Words({ item, where, editing, onDone }: { item: Item; where: Where; edi
   const font = item.font ?? (shape ? (item.clean ? 'clean' : 'hand') : 'clean')
   const size = item.size ?? (item.card ? 19 : shape ? 22 : item.type === 'note' ? 20 : 52)
   // While typing, links stay as written.
-  const show = (s?: string) => (!editing && s && hasLinks(s) ? rich(s) : s)
+  const show = (raw?: string) => {
+    if (editing || !raw) return raw
+    const s = got ? fill(raw, JSON.parse(got)) : raw
+    return hasLinks(s) ? rich(s) : s
+  }
   const suggest = useRef<(e: React.KeyboardEvent) => boolean>(null)
   const box = (
     <div
@@ -144,7 +149,7 @@ function YouTube({ item, live, woken }: { item: Item; live: boolean; woken: bool
   return <iframe key={at?.n} src={src} title={item.title} allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen" referrerPolicy="strict-origin-when-cross-origin" />
 }
 
-function Body({ item, where, v, editing, awake, onDone }: { item: Item; where: Where; v: string; editing: boolean; awake: Awake; onDone: (t: string | null) => void }) {
+function Body({ item, where, v, got, editing, awake, onDone }: { item: Item; where: Where; v: string; got?: string; editing: boolean; awake: Awake; onDone: (t: string | null) => void }) {
   const live = awake > 0
   const src = item.src ?? ''
   switch (item.type) {
@@ -153,7 +158,7 @@ function Body({ item, where, v, editing, awake, onDone }: { item: Item; where: W
     case 'section': return null
     case 'shape':
     case 'note':
-    case 'text': return <Words item={item} where={where} editing={editing} onDone={onDone} />
+    case 'text': return <Words item={item} where={where} got={got} editing={editing} onDone={onDone} />
     case 'image': return <img className="media" src={fileUrl(where, src)} alt={item.title} draggable={false} referrerPolicy="no-referrer" />
     case 'video': return <Video id={item.id} src={fileUrl(where, src)} />
     case 'audio': return <Video id={item.id} src={fileUrl(where, src)} audio />
@@ -190,11 +195,12 @@ function Tag({ item, editing, onDone }: { item: Item; editing: boolean; onDone: 
 /** 0: a still. 1: loaded to be shown, as in a presentation. 2: the person opened it. */
 export type Awake = 0 | 1 | 2
 
-type Props = { item: Item; where: Where; v: string; cls: string; awake: Awake; n?: number; inside: boolean; editing: boolean; onDone: (id: string, text: string | null) => void }
+/** got: the values its arrows bring, for {names} in its text. wired: part of a chain, so it runs even out of sight. holes: its controls, which work without opening it first. */
+type Props = { item: Item; where: Where; v: string; got?: string; wired?: boolean; holes?: string; cls: string; awake: Awake; n?: number; inside: boolean; editing: boolean; onDone: (id: string, text: string | null) => void }
 
 export const DRAWN = new Set(['shape', 'ink', 'note', 'text', 'section'])
 
-export const ItemView = memo(function ItemView({ item, where, v, cls, awake, n = 0, inside, editing, onDone }: Props) {
+export const ItemView = memo(function ItemView({ item, where, v, got, wired, holes, cls, awake, n = 0, inside, editing, onDone }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const [near, setNear] = useState(false)
   // Heavy things load the first time they come near the screen.
@@ -210,8 +216,8 @@ export const ItemView = memo(function ItemView({ item, where, v, cls, awake, n =
     <div ref={ref} className={`item is-${item.type} ${cls} ${inside ? 'inside' : ''}`} data-id={item.id} style={{ left: item.x, top: item.y, width: item.w, height: item.h, '--c': `var(--c-${color})`, '--n': n } as React.CSSProperties}>
       {(!light || item.type === 'section') && <Tag item={item} editing={editing && item.type === 'section'} onDone={(t) => onDone(item.id, t)} />}
       {item.type === 'section' && ['t', 'r', 'b', 'l'].map((s) => <i key={s} className={`edge ${s}`} />)}
-      <div className="body">{(near || light) && <Body item={item} where={where} v={v} editing={editing} awake={awake} onDone={(t) => onDone(item.id, t)} />}</div>
-      {!inside && !editing && item.type !== 'section' && <div className="shield" />}
+      <div className="body">{(near || light || wired) && <Body item={item} where={where} v={v} got={got} editing={editing} awake={awake} onDone={(t) => onDone(item.id, t)} />}</div>
+      {!inside && !editing && item.type !== 'section' && <div className="shield" style={holes ? { clipPath: `path(evenodd, "M-9 -9H${item.w + 9}V${item.h + 9}H-9Z${holes}")` } : undefined} />}
     </div>
   )
-}, (a, b) => a.v === b.v && a.cls === b.cls && a.awake === b.awake && a.inside === b.inside && a.editing === b.editing && a.onDone === b.onDone && a.n === b.n && (a.item === b.item || JSON.stringify(a.item) === JSON.stringify(b.item)))
+}, (a, b) => a.v === b.v && a.got === b.got && a.wired === b.wired && a.holes === b.holes && a.cls === b.cls && a.awake === b.awake && a.inside === b.inside && a.editing === b.editing && a.onDone === b.onDone && a.n === b.n && (a.item === b.item || JSON.stringify(a.item) === JSON.stringify(b.item)))

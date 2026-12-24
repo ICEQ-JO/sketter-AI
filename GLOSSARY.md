@@ -12,6 +12,8 @@ One word for each thing, in the code, the app, the docs and issues. If the right
 
 **Arrow**: a line that ties two items together, or an item and a point. Not "edge" or "connector".
 
+**Value**: a named number, word or choice that a frame sends along its arrows, such as `light` 70. Not "variable" or "state".
+
 **Section**: a named area. What is inside moves with it, and each section is a slide when you present.
 
 **Part**: a piece of a canvas people can jump to. Big headings and sections become parts by themselves.

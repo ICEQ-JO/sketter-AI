@@ -8,6 +8,7 @@ import { finder, linkName, linksIn, resolve, type Ref } from './wiki.ts'
 import { PRESETS } from './design.ts'
 import { arrange } from './diagram.ts'
 import { inside, route } from './geometry.ts'
+import { clean, tellValues, type Lives } from './live.ts'
 import { loose } from './types.ts'
 import type { Arrow, ArrowStyle, By, Chat, Doc, End, Entry, Item, Op, Push, State, Tree } from './types.ts'
 
@@ -162,6 +163,7 @@ export class Board {
   private waiters = new Set<() => void>()
   private seenBy = new Map<string, number>()
   problems = new Map<string, string>() // frame id -> what the browser reported
+  lives: Lives = {} // frame id -> the values in it
 
   constructor(store: Store, project: string, canvas: string) {
     this.store = store
@@ -176,6 +178,14 @@ export class Board {
     const side = path.join(this.dir, '.local.json')
     if (fs.existsSync(side)) this.side = { ...this.side, ...JSON.parse(fs.readFileSync(side, 'utf8')) }
     for (const c of this.side.chats) c.busy = false
+    const values = path.join(this.dir, 'values.json')
+    if (fs.existsSync(values)) {
+      try {
+        for (const [id, v] of Object.entries(JSON.parse(fs.readFileSync(values, 'utf8')))) this.setLive(id, v)
+      } catch {
+        fs.renameSync(values, `${values}.broken`) // the canvas still opens, and nothing is thrown away
+      }
+    }
   }
 
   get name() {
@@ -208,6 +218,19 @@ export class Board {
   }
   pushChat(chat: Chat) {
     for (const l of this.listeners) l({ chat })
+  }
+
+  private setLive(id: string, raw: unknown) {
+    const v = SLUG.test(id) && clean(raw)
+    if (v) this.lives[id] = v
+    return !!v
+  }
+  /** Values from the frames in an open page. They are kept beside the canvas and are not steps to undo. */
+  hearLive(lives: Lives, from: string) {
+    const ids = Object.keys(lives).filter((id) => this.snap.html[id] !== undefined && this.setLive(id, lives[id]))
+    if (!ids.length) return
+    writeSafe(path.join(this.dir, 'values.json'), JSON.stringify(this.lives, null, 1))
+    for (const l of this.listeners) l({ lives: Object.fromEntries(ids.map((id) => [id, this.lives[id]])), from })
   }
 
   private commit(before: Snap, by: By, changes: Omit<Entry, 'rev' | 'by' | 'at'>[]) {
@@ -251,6 +274,7 @@ export class Board {
     }
     let design: string | undefined
     const batch: Item[] = []
+    const reborn: string[] = []
 
     for (const o of ops) {
       switch (o.op) {
@@ -266,7 +290,7 @@ export class Board {
           if (item.type === 'section') doc.items.unshift(item)
           else doc.items.push(item)
           batch.push(item)
-          if (item.type === 'html') html[item.id] = o.html ?? ''
+          if (item.type === 'html') (html[item.id] = o.html ?? ''), reborn.push(item.id)
           log.push({ id: item.id, text: item.type === 'mark' ? `+ ${markLine(doc, item)}` : `+ ${item.id} (${item.shape ?? item.type}${item.title || item.text ? ` ${JSON.stringify((item.title || item.text)!.slice(0, 80))}` : ''}) at ${item.x},${item.y} ${item.w}x${item.h}${item.type === 'ink' ? over(doc, item) : ''}` })
           break
         }
@@ -363,6 +387,9 @@ export class Board {
     if (this.past.length > 100) this.past.shift()
     this.future = []
     this.snap = { doc, html }
+    // A new frame that takes an old name starts with nothing in it.
+    const stale = reborn.filter((id) => this.lives[id])
+    if (stale.length) this.hearLive(Object.fromEntries(stale.map((id) => [id, { set: {}, kept: {}, out: {} }])), '')
     if (design !== undefined) this.store.setDesign(this.project, design, this)
     this.commit(before, by, log)
     return [...new Set(log.map((l) => l.id))]
@@ -538,6 +565,7 @@ export class Board {
       `${this.name}: ${items.length} items`,
       ...items.map(line),
       ...(d.arrows.length ? [`arrows: ${d.arrows.map((a) => `${arrowName(a)}${a.label ? `: ${a.label}` : ''}`).join('; ')}`] : []),
+      ...[tellValues(d, this.lives)].filter(Boolean),
       ...(this.marks() ? [this.marks()] : []),
     ].join('\n')
   }
@@ -554,6 +582,7 @@ export class Board {
         ...a.sections.map((s) => `  ${s.id} "${s.title}" ${at(s)}: ${names(items.filter((i) => i !== s && i.type !== 'section' && inside(s, i)))}`),
         ...(a.rest.length ? [`  outside sections: ${names(a.rest)}`] : []),
       ]),
+      ...[tellValues(this.snap.doc, this.lives, undefined, 500)].filter(Boolean),
       ...(this.marks() ? [this.marks()] : []),
     ].join('\n')
   }

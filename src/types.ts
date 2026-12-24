@@ -1,3 +1,5 @@
+import type { Lives } from './live.ts'
+
 export type By = 'user' | 'agent'
 
 export const TYPES = ['shape', 'ink', 'section', 'html', 'note', 'text', 'image', 'video', 'audio', 'pdf', 'docx', 'file', 'youtube', 'x', 'linkedin', 'embed', 'web', 'mark'] as const
@@ -63,7 +65,8 @@ export type Chat = { id: string; title: string; brain?: Brain; session?: string;
 
 /** v maps a frame id to a version, so the browser knows when to reload it. */
 export type State = { project: string; canvas: string; rev: number; doc: Doc; v: Record<string, string>; design: string; notes: string; canUndo: boolean; canRedo: boolean; log: Entry[]; chats: Chat[] }
-export type Push = { state: State; by: By; touched: string[] } | { chat: Chat }
+/** from: the page that sent the values, so it does not hear itself. */
+export type Push = { state: State; by: By; touched: string[] } | { chat: Chat } | { lives: Lives; from: string }
 
 export type Op =
   | { op: 'add'; item: Partial<Item> & { type: ItemType }; html?: string; near?: string; free?: boolean }
