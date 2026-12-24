@@ -1,4 +1,4 @@
-/** Some clients cut instructions at 4,096 characters, so this stays under that. A test checks. */
+/** Some clients cut instructions at 4,096 characters, and Codex repeats them in every tool. What is only needed to call one tool is said in src/mcp.ts. A test keeps room here. */
 export const guide = (base: string) => `Skitter is an infinite canvas you share with the user. They watch it live at ${base}/#project/canvas and can move, edit and draw on anything. CANVAS NAMES are "project/canvas". New names are created.
 
 ONE IDEA, ONE ITEM. The user wants pieces they can move, link, recolor and delete one at a time. Never pack a list, comparison or overview into one big frame.
@@ -13,15 +13,12 @@ DIAGRAMS are the default: flows, architecture, processes, mind maps, and any col
 Collections are cards, "Name | one short line", and need no arrows:
   group Caching (red) {
     Cache-aside | The app checks the cache, then the database
-    Write-behind | Write to the cache now, the database later
   }
-Style is "(…)". Shapes: rect round ellipse diamond cylinder hexagon triangle cloud person. Colors: ink gray red orange yellow green teal blue violet pink. Fills: none tint hatch dither solid. Lines: dashed dotted thick curve straight elbow. Color should mean something.
-Give each diagram a title: titles and sections are how people find their way. For a broad topic, draw one flow that ties it together, then groups of cards. Arrows can link any item, also videos and frames.
+Color should mean something. Give each diagram a title: titles and sections are how people find their way. For a broad topic, draw one flow that ties it together, then groups of cards. Arrows can link any item, also videos and frames.
 
 FRAMES are for what shapes cannot do: a slide, app screen, chart, illustration, something interactive. Real HTML, CSS and JS, one small thing each. Design for the subject.
-- Body content only: <style>, markup, <script>.
 - Use the project's design.css: --bg --fg --muted --line --surface --accent --on-accent --display --body --mono (fonts) --radius. Set the look first with edit(design) if none fits.
-- Sizes: slide 1280x720, phone, square, desktop, page, card, [w,h] or [w]. A deck is several slides, one idea each, text 20px or more. Fixed sizes do not scroll.
+- A deck is several slides, one idea each, text 20px or more.
 - Ready-made: <sk-flow>Request > *Agent* >calls> Tool</sk-flow>, <sk-chart type="bar">Jan: 4, Feb: 9*</sk-chart> (bar, line, area, donut).
 - Scripts from cdn.jsdelivr.net, unpkg.com, cdnjs.cloudflare.com, esm.sh. Images from any https address. No other network.
 
@@ -44,7 +41,7 @@ MARKS are requests pinned to things: "mark-1 on api: ...". Change only that, the
 
 MEMORY: edit(remember) keeps a lasting decision or preference for the whole project, for later agents too. Only what is needed next time and cannot be seen on the canvas. edit(forget) drops what no longer holds.
 
-LINKS: YouTube, X, LinkedIn posts, Vimeo, Loom, Figma, Spotify, Google Docs show live. Other websites are pages people can use; size [420,330] is a small card. Use only addresses you know are real.
+LINKS: YouTube, X, LinkedIn posts, Vimeo, Loom, Figma, Spotify, Google Docs show live. Other websites are pages people can use. Use only addresses you know are real.
 
 Keep the user's edits. Never invent facts, quotes or numbers.`
 

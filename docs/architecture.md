@@ -62,7 +62,8 @@ They are kept apart from `canvas.json`, and are not steps to undo.
 - `read` gives a short map first. The agent then asks for one section or a few items.
 - `diagram` takes a few lines of text. `src/diagram.ts` works out sizes and places, so the agent never writes coordinates.
 - `edit` finds and replaces, so a frame is never sent twice.
-- The instructions in `src/guide.ts` stay under 4,096 characters, because some agents cut them there. A test checks.
+- The instructions in `src/guide.ts` stay under 3,700 characters, so the next feature fits: some agents cut them at 4,096. A test checks. What is only needed to call one tool is said in that tool, in `src/mcp.ts`.
+- Claude Code reads the instructions at once and a tool's description only before its first use. OpenCode and the chat with Claude Code read everything at once. Codex repeats the instructions in front of every tool, so a shorter guide counts seven times there.
 
 ## The desktop app
 

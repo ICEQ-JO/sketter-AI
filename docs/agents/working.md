@@ -38,3 +38,4 @@ Say what you checked, and what you could not. Windows and Mac run on GitHub when
 - **Every save sends the whole canvas.** Things that happen to many items at once have to go in one request.
 - **With less motion, every change on the page still takes 1 ms.** A browser test that reads a place right after a change gets the old one. `at` in `test/web/use.test.ts` waits until it stands still.
 - **A frame's size can change after it loads.** `Board.measure` moves what is below it.
+- **Text moved from the guide to a tool can change what agents do.** Without the diagram example in `src/guide.ts`, Claude Sonnet moved finished diagrams around by hand in 6 of 8 runs instead of 2 of 8, for twice the tokens. Two runs did not show it. Compare old and new with real runs, eight or more each.
