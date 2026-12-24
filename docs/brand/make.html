@@ -1,9 +1,10 @@
 <!doctype html><meta charset="utf-8"><title>Skitter artwork</title><!-- ?w=1600&h=640&dark=1&t=5 draws one picture. scripts/brand.mjs saves them all. -->
-<style>@font-face{font-family:J;src:url(../../site/public/jersey.woff2)}body{margin:0;overflow:hidden}canvas{position:absolute;inset:0;image-rendering:pixelated}main{position:absolute;left:6%;top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;font-family:J}h1{margin:0;font:400 calc(var(--k)*.36)/.76 J;display:flex;align-items:center;gap:.16em}h1 svg{height:.62em}p{margin:.42em 0 0;font:400 calc(var(--k)*.098)/.9 J}</style>
-<canvas></canvas><main><h1><svg viewBox="0 0 28 20"><path d="M2 14.500C5 6 7.500 2.500 9 4.500s-1.500 10 1 11 4.500-10 6.500-9.500-.5 7.500 2 8S23 8 26 5" fill="none" stroke-width="3.400" stroke-linecap="round" stroke-linejoin="round"/></svg>Skitter</h1><p>One canvas for you<br>and your agent</p></main>
-<script>
+<style>@font-face{font-family:J;src:url(../../site/public/jersey.woff2)}body{margin:0;overflow:hidden}canvas{position:absolute;inset:0;image-rendering:pixelated}main{position:absolute;left:6%;top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;font-family:J}h1{margin:0;font:400 calc(var(--k)*.36)/.76 J;display:flex;align-items:center;gap:.16em}h1 svg{height:.62em}p{margin:.42em 0 0;font:400 calc(var(--k)*.098)/.9 J}.x h1{display:none}.x main{bottom:32%}.x p{font-size:96px!important}</style>
+<canvas></canvas><main><h1><svg viewBox="0 0 32 32"><path/></svg>Skitter</h1><p>One canvas for you<br>and your agent</p></main>
+<script type="module">
+import { sun } from "../../scripts/logo.mjs"
 const q=new URLSearchParams(location.search),w=+(q.get('w')||1600),h=+(q.get('h')||640),dark=q.get('dark')==='1',t=+(q.get('t')||5),C=4,W=w/C,H=h/C,ink=dark?'#eef0f1':'#191c1e',hot=dark?'#ff6a47':'#f2411b',bg=dark?'#121314':'#f7f8f8'
-document.body.style.cssText=`background:${bg};color:${ink};--k:${Math.min(h,w*.35)}px`;document.querySelector('path').setAttribute('stroke',hot)
+document.body.style.cssText=`background:${bg};color:${ink};--k:${Math.min(h,w*.35)}px`;document.querySelector('path').setAttribute('fill',hot);document.querySelector('path').setAttribute('d',sun());if(q.get('x')==='1')document.body.className='x'
 let m=[[0]];while(m.length<8)m=[...m.map(r=>[...r.map(v=>v*4),...r.map(v=>v*4+2)]),...m.map(r=>[...r.map(v=>v*4+3),...r.map(v=>v*4+1)])];const B=m.flat().map(v=>(v+.5)/64)
 const c=document.querySelector('canvas');c.width=W;c.height=H;c.style.width=w+'px';c.style.height=h+'px';const g=c.getContext('2d')
 const sx=W*.79,sy=H*.43,r=H*.36

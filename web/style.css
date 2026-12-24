@@ -77,7 +77,7 @@ hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
 .home { --side: clamp(16px, 3.4vw, 56px); position: relative; height: 100%; overflow: hidden auto; scrollbar-gutter: stable; }
 .dunes { image-rendering: pixelated; pointer-events: none; }
 .tile { width: 18px; height: 18px; flex: none; border-radius: 2px; background: color-mix(in oklab, currentColor 20%, var(--panel)); }
-.mark { width: 30px; fill: none; stroke: var(--hot); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.mark { width: 32px; fill: var(--hot); }
 .newname { display: flex; gap: 6px; padding: 4px 0; min-width: 0; }
 .newname input { flex: 1; }
 button.update { background: var(--hot); color: #200803; font-weight: 600; } button.update:hover { filter: brightness(1.08); }

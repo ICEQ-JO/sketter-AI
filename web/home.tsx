@@ -7,6 +7,7 @@ import { post, type Where } from './api.ts'
 import { bounds, calm, type Rect } from './camera.ts'
 import { Connect } from './connect.tsx'
 import { AppMenu, Update } from './update.tsx'
+import { SUN } from './mark.ts'
 import { Print, Tile } from './dither.tsx'
 import { Examples, Scene } from './scene.tsx'
 import { Menu, type Action } from './panels.tsx'
@@ -292,4 +293,4 @@ export function Home({ info, refresh, open, say }: { info: Info; refresh: () => 
   )
 }
 
-export const Mark = () => <svg className="mark" viewBox="0 0 28 20" aria-hidden><path d="M2 14.5C5 6 7.5 2.5 9 4.5s-1.500 10 1 11 4.500-10 6.500-9.500-.5 7.500 2 8S23 8 26 5" /></svg>
+export const Mark = () => <svg className="mark" viewBox="0 0 32 32" shapeRendering="crispEdges" aria-hidden><path d={SUN} /></svg>
