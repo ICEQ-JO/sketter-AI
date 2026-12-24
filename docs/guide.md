@@ -87,7 +87,7 @@ Inside a sentence, a small icon says what a link leads to: a canvas, a note, a f
 
 A link never changes where it leads by itself:
 
-- Rename something and every link to it follows, on every canvas. Links that show their own words keep them.
+- Rename something and every link to it follows, on every canvas. Links that show their own words keep them. Links inside uploaded files are the exception: Skitter never changes your files, so those stay as written.
 - Make something new with a name that is already linked to, and those links still lead to the first one. They then say which one they mean, like `[[animals#Cell|Cell]]`.
 - Delete something and its links turn dashed. Bring it back and they work again.
 

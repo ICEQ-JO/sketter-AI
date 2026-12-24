@@ -849,7 +849,7 @@ dialog::backdrop { color: light-dark(#1a202466, #000b); background: var(--half) 
 .suggest small { flex-shrink: 0; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 450; color: var(--soft); }
 .kind { flex-shrink: 0; width: 16px; height: 16px; color: var(--soft); }
 /* The icon stands in the link's own padding, so a line never ends between it and its word. */
-.wl { position: relative; padding-left: 1.05em; } .wl > .kind { position: absolute; left: 0; top: 0.24em; width: 0.82em; height: 0.82em; color: inherit; opacity: 0.8; }
+.wl { position: relative; } .wl:has(> .kind), :is(.note, .text, .label) .wl { padding-left: 1.05em; } .wl > .kind { position: absolute; left: 0; top: 0.24em; width: 0.82em; height: 0.82em; color: inherit; opacity: 0.8; }
 .links-to { width: 320px; white-space: normal; line-height: 1.4; }
 .note.links-to { width: auto; }
 .linkcard { display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--panel); color: var(--ink); border-radius: var(--r); box-shadow: 0 0 0 1px var(--line), 0 6px 0 -3px var(--raise); font: 420 15px/1.4 'Onest Variable', sans-serif; letter-spacing: normal; text-align: left; }
