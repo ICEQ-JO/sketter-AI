@@ -106,6 +106,12 @@ export function sizeFor(text: string, size = 22, shape = 'round') {
   return { w: Math.max(130, Math.round(((w + 48) * roomy) / 10) * 10), h: Math.max(70, Math.round(((lines * size * 1.3 + 34) * roomy + head) / 10) * 10) }
 }
 
+/** Room for a heading. The page measures the real words later; until then nothing should land on them. */
+export function headSize(text: string, size = 52) {
+  const lines = text.split('\n').map((l) => l.length * 0.52)
+  return { w: Math.round(Math.min(26, Math.max(1, ...lines)) * size), h: Math.round(lines.reduce((n, l) => n + Math.max(1, Math.ceil(l / 25)), 0) * size * 1.16) }
+}
+
 export const CARD = 270
 export function cardSize(text: string) {
   const [name, ...rest] = text.split('\n')

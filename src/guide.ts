@@ -25,10 +25,10 @@ FRAMES are for what shapes cannot do: a slide, app screen, chart, illustration, 
 - Ready-made: <sk-flow>Request > *Agent* >calls> Tool</sk-flow>, <sk-chart type="bar">Jan: 4, Feb: 9*</sk-chart> (bar, line, area, donut).
 - Scripts from cdn.jsdelivr.net, unpkg.com, cdnjs.cloudflare.com, esm.sh. Images from any https address. No other network.
 
-LIVE CANVAS: arrows carry values, so anything to try out is several small frames, not one: controls > model > readouts.
+LIVE CANVAS: arrows carry values, so anything to try out is several small frames, not one: controls > model > readouts. Make these first and explain under them, so the user can play at once.
 - A named <input>, <select> or <textarea> is saved and sends its value: <input type=range name=light min=0 max=100 value=50>
 - live(({light = 50, co2 = 40}) => { draw(); return {rate: light * co2 / 100} }) runs on every change, gets what arrives, sends what it returns.
-- <output name="rate"> in a frame, or {rate} in a note, shows it. keep({score: 3}) saves a result. No other storage.
+- <output name="rate"> in a frame, or {rate} in a note, shows it. keep({score: 3}) saves results. Keep every quiz answer. No other storage.
 - Names must match, and only a direct arrow brings a value.
 
 SAVE TOKENS

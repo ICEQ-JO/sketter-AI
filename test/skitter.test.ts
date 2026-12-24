@@ -330,3 +330,26 @@ test('values are kept in their own file, and a new frame starts empty', async ()
   fs.writeFileSync(path.join(b.dir, 'values.json'), '{broken')
   assert.equal(new Store(b.store.dir).get('demo', 'main').snap.doc.items.length, 1)
 })
+
+test('new things leave room for headings, wires and sections', async () => {
+  const b = board()
+  const at = (id: string) => b.snap.doc.items.find((i) => i.id === id)!
+  const right = (id: string) => at(id).x + at(id).w
+  await write(b, [{ id: 'head', text: 'Student budget, one month at a time', big: true }, { id: 'how', text: 'Type your own numbers' }], undefined, false)
+  assert.ok(at('head').w > 800 && at('how').x >= right('head')) // the note is not on top of the words
+  await write(b, [{ id: 'in', html: '<input name=pay value=900>', near: 'head' }], undefined, false)
+  assert.ok(at('in').x === at('head').x && at('in').y > at('head').y + at('head').h) // under its heading
+  await write(b, [{ id: 'left', html: '<output name=pay></output>' }], ['in > left'], false)
+  assert.ok(at('left').y === at('in').y && at('left').x - right('in') >= 150) // beside what feeds it, with room for the value
+  await diagram(b, 'group Steps {\n  One | first\n  Two | second\n}', { title: 'Steps' })
+  await diagram(b, 'a > b', { title: 'After', near: 'two' })
+  const s = b.snap.doc.items.find((i) => i.type === 'section')!
+  for (const id of ['after-title', 'a', 'b']) assert.ok(at(id).x >= s.x + s.w || at(id).y >= s.y + s.h, id) // outside the section
+})
+
+test('frames with no values leave no file behind', async () => {
+  const b = board()
+  await write(b, [{ id: 'slide', html: '<h1>Hi</h1>' }], undefined, false)
+  b.hearLive({ slide: { set: {}, kept: {}, out: {} } }, 'page')
+  assert.equal(fs.existsSync(path.join(b.dir, 'values.json')), false)
+})

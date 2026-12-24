@@ -8,7 +8,7 @@ import { finder, linkName, linksIn, resolve, type Ref } from './wiki.ts'
 import { PRESETS } from './design.ts'
 import { arrange } from './diagram.ts'
 import { inside, route } from './geometry.ts'
-import { clean, tellValues, type Lives } from './live.ts'
+import { clean, empty, tellValues, type Lives } from './live.ts'
 import { loose } from './types.ts'
 import type { Arrow, ArrowStyle, By, Chat, Doc, End, Entry, Item, Op, Push, State, Tree } from './types.ts'
 
@@ -19,6 +19,8 @@ export const SLUG = /^[a-z0-9][a-z0-9-]{0,60}$/
 export const slug = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
 const hash = (s: string) => createHash('sha1').update(s).digest('hex').slice(0, 10)
 const GAP = 80
+const WIRED = 150 // between live frames, so the values on an arrow can be read
+const LIVE = /\blive\(|<(input|select|textarea|output)\b[^>]*\bname=/i
 
 export type Snap = { doc: Doc; html: Record<string, string> }
 type Side = { rev: number; seen: number; log: Entry[]; chats: Chat[] }
@@ -222,14 +224,15 @@ export class Board {
 
   private setLive(id: string, raw: unknown) {
     const v = SLUG.test(id) && clean(raw)
-    if (v) this.lives[id] = v
-    return !!v
+    if (!v || (!this.lives[id] && empty(v))) return false
+    this.lives[id] = v
+    return true
   }
   /** Values from the frames in an open page. They are kept beside the canvas and are not steps to undo. */
   hearLive(lives: Lives, from: string) {
     const ids = Object.keys(lives).filter((id) => this.snap.html[id] !== undefined && this.setLive(id, lives[id]))
     if (!ids.length) return
-    writeSafe(path.join(this.dir, 'values.json'), JSON.stringify(this.lives, null, 1))
+    writeSafe(path.join(this.dir, 'values.json'), JSON.stringify(Object.fromEntries(Object.entries(this.lives).filter(([, v]) => !empty(v))), null, 1))
     for (const l of this.listeners) l({ lives: Object.fromEntries(ids.map((id) => [id, this.lives[id]])), from })
   }
 
@@ -282,7 +285,7 @@ export class Board {
           const size = DEFAULT[o.item.type] ?? this.fail(`unknown type "${o.item.type}"`)
           const given = Object.fromEntries(Object.entries(o.item).filter(([, v]) => v !== undefined)) as Partial<Item>
           const item = { title: '', x: 0, y: 0, ...size, ...given, id: fresh(o.item.id || o.item.title || o.item.type) } as Item
-          if (given.x === undefined || given.y === undefined) Object.assign(item, this.spot(doc, item, o.near, batch))
+          if (given.x === undefined || given.y === undefined) Object.assign(item, this.spot(doc, item, o.near, batch, o.html && LIVE.test(o.html) ? WIRED : GAP))
           else if (o.free) Object.assign(item, clear(doc, item))
           item.x = Math.round(item.x)
           item.y = Math.round(item.y)
@@ -412,23 +415,28 @@ export class Board {
   }
 
   /** New things go beside what they relate to, or in a row under everything else. */
-  private spot(doc: Doc, item: Item, near: string | undefined, batch: Item[]) {
+  private spot(doc: Doc, item: Item, near: string | undefined, batch: Item[], gap = GAP) {
     const small = item.type === 'note' || item.type === 'text'
     if (near) {
-      const n = this.need(doc, near)
+      const it = this.need(doc, near)
+      const holds = (s: Item) => s.type === 'section' && s !== it && it.x >= s.x && it.y >= s.y && it.x + it.w <= s.x + s.w && it.y + it.h <= s.y + s.h
+      // A whole diagram goes beside the section, not into it.
+      const n = item.type === 'section' ? (doc.items.filter(holds).sort((a, b) => b.w * b.h - a.w * a.h)[0] ?? it) : it
       // To the right if there is room, or below when right would end up far away.
       const slide = (down: boolean) => {
-        const at = { x: down ? n.x : n.x + n.w + GAP, y: down ? n.y + n.h + GAP : n.y, w: item.w, h: item.h }
+        const at = { x: down ? n.x : n.x + n.w + gap, y: down ? n.y + n.h + gap : n.y, w: item.w, h: item.h }
         const from = down ? at.y : at.x
         for (let i = 0; i < 200; i++) {
-          const hit = doc.items.find((o) => o.type !== 'section' && o.type !== 'mark' && hits(o, at, 20))
+          const hit = doc.items.find((o) => o.type !== 'mark' && o !== n && !holds(o) && hits(o, at, 20))
           if (!hit) break
-          if (down) at.y = hit.y + hit.h + GAP
-          else at.x = hit.x + hit.w + GAP
+          if (down) at.y = hit.y + hit.h + gap
+          else at.x = hit.x + hit.w + gap
         }
         return { at: { x: at.x, y: at.y }, far: (down ? at.y : at.x) - from }
       }
       const [right, below] = [slide(false), slide(true)]
+      // What a heading is about goes under it.
+      if (n.type === 'text' && !small && below.far < 900) return below.at
       return right.far > 900 && below.far < right.far ? below.at : right.at
     }
     const things = doc.items.filter((i) => i.type !== 'mark')
@@ -437,7 +445,7 @@ export class Board {
     const left = Math.min(...things.map((i) => i.x))
     if (last) {
       const row = batch.filter((b) => b.y === last.y)
-      const x = last.x + last.w + GAP
+      const x = last.x + last.w + gap
       if (x + item.w - row[0].x <= 4400) return { x, y: last.y }
     }
     return { x: left, y: Math.max(...things.map((i) => i.y + i.h)) + (small ? GAP : GAP * 1.5) }

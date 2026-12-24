@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { PRESETS } from './design.ts'
-import { cardSize, idOf, layoutBoard, layoutFlow, parseDiagram, sizeFor } from './diagram.ts'
+import { cardSize, headSize, idOf, layoutBoard, layoutFlow, parseDiagram, sizeFor } from './diagram.ts'
 import { keep, textOf, toPdf, typeOf } from './files.ts'
 import { tellValues } from './live.ts'
 import { article, download, nameOf, preview, recognise } from './links.ts'
@@ -208,7 +208,7 @@ export async function diagram(b: Board, text: string, o: { title?: string; near?
     // Grow out of what it connects to, or take open space.
     const kin = o.near ?? d.links.map((l) => (have.has(l.from) && !have.has(l.to) ? l.from : have.has(l.to) && !have.has(l.from) ? l.to : '')).find(Boolean)
     const at = b.place({ w: w + pad * 2, h: h + pad * 2 + head }, kin)
-    if (o.title) ops.push({ op: 'add', item: { id: `${idOf(o.title)}-title`, type: 'text', text: o.title, x: at.x, y: at.y, w: Math.round(o.title.length * big * 0.55), h: Math.round(big * 1.3), size: big, auto: true, ...(o.clean && { font: 'clean' }) } })
+    if (o.title) ops.push({ op: 'add', item: { id: `${idOf(o.title)}-title`, type: 'text', text: o.title, x: at.x, y: at.y, ...headSize(o.title, big), size: big, auto: true, ...(o.clean && { font: 'clean' }) } })
     for (const g of groups) {
       if (!g.ids.length) continue
       const inside = boxes.filter((x) => g.ids.includes(x.id)).map((x) => ({ ...pos.get(x.id)!, w: x.w, h: x.h }))
@@ -227,8 +227,11 @@ export async function diagram(b: Board, text: string, o: { title?: string; near?
 
 export async function write(b: Board, items: WriteItem[], links: string[] | undefined, localFiles: boolean) {
   const ops: Op[] = []
+  const wires = arrows(links)
+  // Something new goes beside what an arrow ties it to.
+  const kin = (id?: string) => wires.flatMap((o) => (o.op === 'arrow' ? [[o.arrow.from, o.arrow.to], [o.arrow.to, o.arrow.from]] : [])).find(([me, other]) => me === id && b.snap.doc.items.some((o) => o.id === other))?.[1] as string | undefined
   for (const i of items) {
-    const place: Partial<Item> & { near?: string } = { id: i.id, title: i.title, near: i.near, x: i.x, y: i.y, ...sizeOf(i.size) }
+    const place: Partial<Item> & { near?: string } = { id: i.id, title: i.title, near: i.near ?? kin(i.id), x: i.x, y: i.y, ...sizeOf(i.size) }
     const exists = i.id && b.snap.doc.items.some((o) => o.id === i.id)
     if (i.html !== undefined) {
       if (exists) {
@@ -249,11 +252,11 @@ export async function write(b: Board, items: WriteItem[], links: string[] | unde
       ops.push(await fileOp(b, path.basename(file), fs.readFileSync(file), place))
     } else if (i.text !== undefined) {
       const { near, ...item } = place
-      ops.push({ op: 'add', item: { ...item, ...(item.h && { h: i.big ? 70 : 180 }), type: i.big ? 'text' : 'note', auto: true, text: i.text, color: i.color }, near })
+      ops.push({ op: 'add', item: { ...item, ...(i.big ? headSize(i.text) : item.h && { h: 180 }), type: i.big ? 'text' : 'note', auto: true, text: i.text, color: i.color }, near })
     } else throw new Oops('each item needs html, url, file or text')
   }
   const rev = b.side.rev
-  const touched = b.apply([...ops, ...arrows(links)], 'agent')
+  const touched = b.apply([...ops, ...wires], 'agent')
   return finish(b, touched, rev)
 }
 

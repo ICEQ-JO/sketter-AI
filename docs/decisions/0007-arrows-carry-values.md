@@ -6,4 +6,4 @@
 
 **The wall:** frames stay sandboxed, with no more network, files or access to the app than before. The page takes only plain names and values, up to 20,000 characters a frame, and passes them on as data. A frame can now receive what another frame sent, but only along an arrow. Frames could already load pictures from any https address, so a frame that is wired to another could put what it receives in such an address.
 
-**What it costs us:** 556 more characters in what agents read first. Values are not steps to undo. A change stops after 24 steps, so arrows in a circle cannot hang the page. A frame in a chain loads even when it is out of sight.
+**What it costs us:** 650 more characters in what agents read first. Values are not steps to undo. A change stops after 24 steps, so arrows in a circle cannot hang the page. A frame in a chain loads even when it is out of sight.

@@ -17,6 +17,9 @@ export function clean(raw: unknown): Live | null {
   return text.length > MOST ? null : JSON.parse(text)
 }
 
+/** Most frames have nothing to say. Those are not kept. */
+export const empty = (v: Live) => [v.set, v.kept, v.out].every((p) => !Object.keys(p).length)
+
 /** A plain line has no direction, so it carries nothing. An arrow with two heads carries both ways. */
 const pairs = (a: Arrow): [string, string][] =>
   typeof a.from !== 'string' || typeof a.to !== 'string' ? [] : [...((a.end ?? 'arrow') === 'arrow' ? [[a.from, a.to] as [string, string]] : []), ...(a.start === 'arrow' ? [[a.to, a.from] as [string, string]] : [])]

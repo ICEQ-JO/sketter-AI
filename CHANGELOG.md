@@ -5,6 +5,7 @@ What people will notice in each version. The newest is first.
 ## Next
 
 - Arrows between frames carry values. Move a slider and what it points to follows, and `{name}` in a note shows a value. What you set in a frame is saved.
+- Things agents add no longer land on headings or inside sections, and arrows with values get room to be read.
 - A new logo.
 
 ## 0.5.0, 24 December 2026
