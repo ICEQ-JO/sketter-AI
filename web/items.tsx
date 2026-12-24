@@ -4,12 +4,11 @@ import type { Item } from '../src/types.ts'
 import { measure, post, type Where } from './api.ts'
 import { fill } from '../src/live.ts'
 import { Ink, Shape } from './shapes.tsx'
-import { SHOT } from './util.ts'
+import { fileUrl, SHOT } from './util.ts'
 import { seconds } from '../src/wiki.ts'
 import { hasLinks, Pdf, rich, TextFile, useSpot, Video } from './docs.tsx'
 import { Suggest } from './suggest.tsx'
 
-const fileUrl = (w: Where, src: string) => (/^https?:/.test(src) ? src : `/files/${w.project}/${encodeURIComponent(src)}`)
 
 /** Loads the new version behind the old one, so edits never flash white. */
 function Frame({ item, where, v }: { item: Item; where: Where; v: string }) {
@@ -165,7 +164,8 @@ function Words({ item, where, got, editing, onDone }: { item: Item; where: Where
     })
     ro.observe(el)
     return () => ro.disconnect()
-  }, [item.auto, item.h, item.w, item.id, item.text, item.type, shape, grow, extra, where])
+    // `editing` too: starting to type puts a fresh element here, and the old one is no longer measured.
+  }, [item.auto, item.h, item.w, item.id, item.text, item.type, shape, grow, extra, where, editing])
   const font = item.font ?? (shape ? (item.clean ? 'clean' : 'hand') : 'clean')
   const size = item.size ?? (item.card ? 19 : shape ? 22 : item.type === 'note' ? 20 : 52)
   // While typing, links stay as written.
@@ -191,7 +191,7 @@ function Words({ item, where, got, editing, onDone }: { item: Item; where: Where
       {item.card && !editing && item.text?.includes('\n') ? <><b>{show(item.text.slice(0, item.text.indexOf('\n')))}</b><span>{show(item.text.slice(item.text.indexOf('\n') + 1))}</span></> : show(item.text)}
     </div>
   )
-  const list = editing && <Suggest field={ref} keys={suggest} />
+  const list = editing && <Suggest field={ref} keys={suggest} where={where} id={item.id} />
   return shape ? <><Shape i={item} /><div className={`words in-${item.shape ?? 'round'} ${item.fill === 'solid' ? 'on-solid' : ''}`}>{box}</div>{list}</> : <>{box}{list}</>
 }
 

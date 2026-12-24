@@ -79,11 +79,19 @@ Arrows between frames carry values. Ask for something you can try, such as "teac
 
 ## Linking
 
-Type `[[` in a note, box or heading and pick a name. `[[Name]]` links to that item, section or canvas, here or in another one. Add `#p3` for a PDF page or `#1:30` for a moment in a video, or write `[[Name|words to show]]`. It works in Markdown files and frames too, and frames can use `data-link="Name"` on a button.
+Type `[[` in a note, box or heading and pick from the list. It holds everything on all your canvases, and says what each thing is and where it is. `[[Name]]` links to that item, section or canvas. Add `#p3` for a PDF page or `#1:30` for a moment in a video, or write `[[Name|words to show]]`. It works in Markdown files and frames too, and frames can use `data-link="Name"` on a button.
 
-Rename something and every link to it follows, on every canvas. Links that show their own words keep them.
+Rest the pointer on a link to see what is there before you go. A dashed grey link leads to something that is not made yet. Click it, and a note with that name appears beside it.
 
-The number on the toolbar shows everything tied to the selected item: arrows, its links and what links back to it. Click it or press `B` for the Links panel: each link with the sentence it is in, and places that mention the name without linking it. **Link** turns a mention into a link. With nothing selected, the panel is about the whole canvas. `Shift` + `B` opens the link map of all your canvases.
+A link never changes where it leads by itself:
+
+- Rename something and every link to it follows, on every canvas. Links that show their own words keep them.
+- Make something new with a name that is already linked to, and those links still lead to the first one. They then say which one they mean, like `[[animals#Cell|Cell]]`.
+- Delete something and its links turn dashed. Bring it back and they work again.
+
+Select an item to see dotted lines to what it is linked with on this canvas.
+
+The number on the toolbar shows everything tied to the selected item: arrows, its links and what links back to it. Click it or press `B` for the Links panel: each link with the sentence it is in, and places that mention the name without linking it. **Link** turns a mention into a link. With nothing selected, the panel is about the whole canvas, with a list of what is not made yet. `Shift` + `B` opens the link map: this canvas and what it touches, this project, or everything.
 
 Press `F` to follow a link. `#project/canvas/item` in the address bar leads straight to one item. Agents read and write the same links.
 

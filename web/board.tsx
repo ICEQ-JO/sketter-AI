@@ -3,9 +3,9 @@ import { Waypoints, ArrowUpRight, ArrowLeft, ArrowRight, ChevronDown, Circle, Co
 import { areas, nameOf, spotOf } from '../src/areas.ts'
 import { deck as stopsOf } from '../src/deck.ts'
 import { inside as holds, route, SIDES, sidePoint, type P } from '../src/geometry.ts'
-import { findItem, linkName, linksIn, resolve, type Ref } from '../src/wiki.ts'
+import { linkName, linksIn, type Ref } from '../src/wiki.ts'
 import { goSpot } from './docs.tsx'
-import { setNames } from './suggest.tsx'
+import { PeekCard, setLeads } from './wl.tsx'
 import { arriving, carried } from '../src/live.ts'
 import { useLive } from './live.ts'
 import type { Arrow, Draft as Drawing, End, Item, Op, Push, ShapeKind, Side, State } from '../src/types.ts'
@@ -131,7 +131,8 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   live.current = { state, sel, inside, follow, step, at, tool }
 
   const save = useCallback((list: Op[]) => sendOps(where, list).then((r) => {
-    if (r?.links) say(`Renamed. ${r.links === 1 ? '1 link follows' : `${r.links} links follow`} the new name.`)
+    // A rename takes its links along. Something new with a name in use leaves them where they were.
+    if (r?.links) say(list.some((o) => o.op === 'set') ? `Renamed. ${r.links === 1 ? '1 link follows' : `${r.links} links follow`} the new name.` : `Something else has this name too. ${r.links === 1 ? '1 link still leads' : `${r.links} links still lead`} to the first one.`)
     return r
   }), [where, say])
   const run = useCallback((...list: Op[]) => save(list), [save])
@@ -545,14 +546,23 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     if (arrows) return out
     const me = find(id)
     for (const target of me ? linksIn(me) : []) {
-      const i = findItem(all, target.split('#')[0])
-      put(i?.id ?? target, `→ ${target.slice(0, 34)}`, () => void follow_(target), 'link')
+      const to = leadsTo[target]
+      const here = to?.id && to.project === where.project && to.canvas === where.canvas
+      put(here ? to.id! : target, `→ ${(to?.id ? to.name : target).slice(0, 34)}`, () => void follow_(target, id), to === null ? 'not made yet' : here || !to ? 'link' : pretty(to.canvas))
     }
     for (const r of back[id] ?? []) {
       const here = r.project === where.project && r.canvas === where.canvas
       put(here ? r.id! : `${r.project}/${r.canvas}/${r.id}`, `← ${r.name.slice(0, 34)}`, () => openRef(r), here ? 'link' : pretty(r.canvas))
     }
     return out
+  }
+  /** Things on this canvas that link to this one or are linked from it, with no arrow between. */
+  const kinOf = (id: string) => {
+    const me = find(id)
+    const mine = (r?: Ref | null) => (r?.id && r.id !== id && r.project === where.project && r.canvas === where.canvas ? [r.id] : [])
+    const near = new Set([...(back[id] ?? []).flatMap(mine), ...(me ? Object.entries(leadsTo).flatMap(([t, r]) => (linksIn(me).includes(t) ? mine(r) : [])) : [])])
+    for (const a of doc?.arrows ?? []) if (a.from === id || a.to === id) near.delete(String(a.from === id ? a.to : a.from))
+    return [...near].filter(find).slice(0, 40)
   }
   const linkMenu = (id: string, at: P) => {
     const list = tiesOf(id)
@@ -590,13 +600,24 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     if (r.at) sessionStorage.setItem('skitter-at', r.at)
     location.hash = `${r.project}/${r.canvas}`
   }
-  const follow_ = async (target: string) => {
+  /** `from` is the thing the link is written in, so what does not exist yet is made beside it. */
+  const follow_ = async (target: string, from?: string) => {
     leave()
-    const here = { project: where.project, canvas: where.canvas }
-    const near = resolve(target, here, [{ ...here, items: () => all }])
-    const to = near ?? (await fetch(`/api/resolve?${new URLSearchParams({ ...here, to: target })}`).then((x) => x.json(), () => null))?.to
+    const ask = (to: string) => fetch(`/api/resolve?${new URLSearchParams({ project: where.project, canvas: where.canvas, to })}`).then((x) => x.json(), () => null).then((r): Ref | null => r?.to ?? null)
+    const to = await ask(target)
     if (to) return openRef(to)
-    say(`Nothing is called “${target}” yet`, { name: 'Make a note', run: () => void add({ ...only(brush('note'), 'note'), type: 'note', id: nameFor('note', taken()), title: '', text: target.replace(/^.*#(?=[^#])/, ''), auto: true, w: 260, h: 180, ...middle({ w: 260, h: 180 }) }) })
+    // canvas#Name is made on that canvas. Anything else here.
+    const cut = target.lastIndexOf('#')
+    const there = cut > 0 ? await ask(target.slice(0, cut)) : null
+    const [on, name] = there && !there.id ? [{ project: there.project, canvas: there.canvas }, target.slice(cut + 1).trim()] : [where, target]
+    const away = on !== where && (on.project !== where.project || on.canvas !== where.canvas)
+    const r = await sendOps(on, [{ op: 'add', item: { ...only(brush('note'), 'note'), type: 'note', id: 'note', text: name, auto: true, w: 260, h: 110 }, near: away ? undefined : from }])
+    if (!r) return
+    if (away) return openRef({ ...on, id: r.ids[0], name })
+    say(`Made “${name}”`, { name: 'Undo', run: () => void post('undo', { ...where, rev: r.rev }) })
+    setSel(r.ids.slice(0, 1))
+    // Wait for it to arrive, then bring it into view if it is outside.
+    setTimeout(() => { const i = find(r.ids[0]); const v = cam.view(); if (i && (i.x < v.x || i.y < v.y || i.x + i.w > v.x + v.w || i.y + i.h > v.y + v.h)) visit(i) }, 80)
   }
   const links = useRef(follow_)
   links.current = follow_
@@ -606,17 +627,17 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     const on = (e: MouseEvent) => {
       const a = (e.target as Element).closest?.<HTMLElement>('[data-wl], [data-href]')
       if (!a || a.closest('[contenteditable]')) return
-      a.dataset.wl ? void links.current(a.dataset.wl) : openWeb(a.dataset.href!)
+      a.dataset.wl ? void links.current(a.dataset.wl, a.closest<HTMLElement>('[data-id]')?.dataset.id) : openWeb(a.dataset.href!)
     }
     document.addEventListener('click', on)
     return () => document.removeEventListener('click', on)
   }, [])
   // Who links here, from any canvas.
   const [back, setBack] = useState<Record<string, Ref[]>>({})
+  const [leadsTo, setLeadsTo] = useState<Record<string, Ref | null>>({}) // where each link here goes
   useEffect(() => {
-    if (state && !SHOT) fetch(`/api/links?${new URLSearchParams(where)}`).then((x) => x.json()).then((r) => setBack(r.back ?? {}), () => {})
+    if (state && !SHOT) fetch(`/api/links?${new URLSearchParams(where)}`).then((x) => x.json()).then((r) => (setBack(r.back ?? {}), setLeadsTo(r.out ?? {}), setLeads(r.out ?? {})), () => {})
   }, [state?.rev, where])
-  setNames(() => [...all.map(linkName), ...info.tree.flatMap((t) => t.canvases.map((c) => (t.project === where.project ? c.name : `${t.project}/${c.name}`)))])
 
   // ---------- marks: say what should change, right where it is ----------
 
@@ -821,7 +842,13 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
 
   // ---------- changing things ----------
 
-  const remove = (ids = sel) => ids.length && run({ op: 'del', ids })
+  const remove = async (ids = sel) => {
+    if (!ids.length) return
+    // Links from things that go too are not worth a word.
+    const lost = ids.flatMap((id) => (back[id] ?? []).filter((r) => !(r.project === where.project && r.canvas === where.canvas && ids.includes(r.id!)))).length
+    const r = await run({ op: 'del', ids })
+    if (r && lost) say(`Deleted. ${lost === 1 ? '1 link leads' : `${lost} links lead`} nowhere now.`, { name: 'Undo', run: () => void post('undo', { ...where, rev: r.rev }) })
+  }
   const group = () => run(...sel.filter(find).map((id): Op => ({ op: 'set', id, props: { group: `g${Date.now().toString(36)}` } })))
   const ungroup = () => run(...all.filter((i) => sel.includes(i.id) && i.group).map((i): Op => ({ op: 'set', id: i.id, props: { group: null as unknown as undefined } })))
   const linked = () => doc!.arrows.some((a) => sel.includes(a.from as string) && sel.includes(a.to as string))
@@ -1105,7 +1132,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       const alone = has && sel.length === 1
       // Too small to work with: the first click selects it, the next goes closer.
       if (!e.shiftKey && (use || has)) click = () => (use && item.w * cam.k >= USABLE ? enter(item, 'use') : use && alone ? (cam.fly(item, 84, 3), enter(item, 'use')) : setSel(family))
-      if (link) click = () => (link.dataset.wl ? void follow_(link.dataset.wl) : openWeb(link.dataset.href!))
+      if (link) click = () => (link.dataset.wl ? void follow_(link.dataset.wl, id) : openWeb(link.dataset.href!))
     } else {
       g = marquee(w0, e.shiftKey ? sel : [])
       if (!e.shiftKey) setSel([])
@@ -1257,7 +1284,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const selection: Action[] = [
     { name: 'Edit text', keys: one?.type === 'html' ? undefined : 'Enter', off: !one || !EDITS.has(one.type), run: () => one && enter(one, 'edit') },
     { name: 'Ask the agent about this', keys: '/', run: ask },
-    { name: 'Copy as [[link]]', off: !one, run: () => one && void navigator.clipboard.writeText(`[[${linkName(one)}]]`) },
+    { name: 'Copy as [[link]]', off: !one, run: () => one && void fetch(`/api/address?${new URLSearchParams({ project: where.project, canvas: where.canvas, id: one.id })}`).then((r) => r.json()).then((r) => r.link && navigator.clipboard.writeText(r.link)).then(() => say('Copied. Paste it in any note or box.'), () => say('Could not copy the link.')) },
     { name: 'What links to this', keys: 'B', off: !one, run: () => setLinksOn(true) },
     { name: 'Mark this', keys: 'C', off: !one, run: () => one && setDraft({ x: one.x + one.w, y: one.y, w: 4, h: 4, on: one.id, text: '' }) },
     { name: 'Cut', keys: keys('Ctrl X'), line: true, run: () => copy(true) },
@@ -1545,6 +1572,8 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
             {stroke && <path className="live-ink" style={{ '--c': `var(--c-${brush('ink').color ?? 'ink'})` } as React.CSSProperties} d={livePath(stroke, brush('ink').weight)} />}
           </svg>
           <div className="labels">{above.map((x) => x[1])}</div>
+          {/* What the selected thing is linked with on this canvas. An arrow says it already where there is one. */}
+          {one && !moving && !quiet && step === null && <svg className="lines kin">{kinOf(one.id).map((id) => { const r = route({ from: one.id, to: id, line: 'curve' }, get); return r && <path key={id} d={r.d} /> })}</svg>}
 
           <div className="over">
             {step === null && <Marks marks={marks.map((m) => ({ ...m, ...ride(m) }))} open={draft?.id} doing={working && !SHOT} done={ticked} onOpen={(m) => setDraft({ ...m, text: m.text ?? '' })} />}
@@ -1644,7 +1673,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
 
             {!small && <Minimap items={all} cam={cam} refresh={map} />}
 
-            {linksOn && !(pop === 'notes' || pop === 'look' || (pop && typeof pop === 'object')) && <LinksPanel where={where} id={one?.id} rev={state.rev} arrows={one ? tiesOf(one.id, true) : []} onGo={openRef} onFollow={(t) => void follow_(t)} onAll={() => setSel([])} onMap={() => setDialog('linkmap')} onClose={() => setLinksOn(false)} />}
+            {linksOn && !(pop === 'notes' || pop === 'look' || (pop && typeof pop === 'object')) && <LinksPanel where={where} id={one?.id} rev={state.rev} arrows={one ? tiesOf(one.id, true) : []} onGo={openRef} onFollow={(t, from) => void follow_(t, from ?? one?.id)} onAll={() => setSel([])} onMap={() => setDialog('linkmap')} onClose={() => setLinksOn(false)} />}
             {pop === 'notes' && <NotesPanel key={state.notes} notes={state.notes} onSave={(text) => post('notes', { ...where, text })} onClose={() => setPop(null)} />}
             {pop === 'look' && <LookPanel key={state.design} css={state.design} presets={info.presets} onSave={(css) => run({ op: 'design', css })} onClose={() => setPop(null)} />}
             {pop && typeof pop === 'object' && <CodePanel key={pop.code} id={pop.code} where={where} onSave={(html) => run({ op: 'html', id: pop.code, html })} onClose={() => setPop(null)} />}
@@ -1657,9 +1686,10 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       </div>
       <input ref={fileInput} type="file" multiple hidden onChange={(e) => (addFiles([...e.target.files!]), (e.target.value = ''))} />
       {!quiet && (
-        <ChatPanel where={where} chats={state.chats} ready={info.chat} docked={chatOn} setDocked={(v) => (setChatOn(v), localStorage.setItem('skitter-dock', v ? '1' : '0'))} width={dockW} setWidth={(w) => (setDockW(Math.round(w)), localStorage.setItem('skitter-dock-w', String(Math.round(w))))} goName={goName} onConnect={() => setDialog('connect')} marks={marks.map((m) => m.id)} blank={!all.length && !sketches.some((d) => d.items.length)} about={chosen.map((i) => ({ id: i.id, title: i.title || i.text?.slice(0, 30) || i.id }))} pick={pick} open={chat} setOpen={setChat}
+        <ChatPanel where={where} chats={state.chats} ready={info.chat} docked={chatOn} setDocked={(v) => (setChatOn(v), localStorage.setItem('skitter-dock', v ? '1' : '0'))} width={dockW} setWidth={(w) => (setDockW(Math.round(w)), localStorage.setItem('skitter-dock-w', String(Math.round(w))))} goName={goName} onConnect={() => setDialog('connect')} marks={marks.map((m) => m.id)} blank={!all.length && !sketches.some((d) => d.items.length)} about={chosen.map((i) => ({ id: i.id, title: linkName(i).slice(0, 40) }))} pick={pick} open={chat} setOpen={setChat}
           onDrop={(id) => (leave(), setSel(id ? sel.filter((s) => s !== id) : []))} onClearPick={() => setPick(null)} onGo={(id) => { const a = parts.find((x) => x.id === id) ?? find(id); if (a) visit(a) }} />
       )}
+      {!SHOT && <PeekCard where={where} off={!!inside || moving || step !== null} />}
       {menu && <Menu {...menu} onClose={() => setMenu(null)} />}
       {dialog === 'connect' && <Connect mcp={info.mcp} env={info.mcpEnv} dir={info.dir} brains={info.brains} onClose={() => setDialog(null)} />}
       {dialog === 'linkmap' && <LinkMap where={where} onGo={openRef} onClose={() => setDialog(null)} />}

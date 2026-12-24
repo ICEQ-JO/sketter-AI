@@ -1,4 +1,6 @@
 export const SHOT = new URLSearchParams(location.search).get('shot')
+/** The address of an uploaded file. */
+export const fileUrl = (w: { project: string }, src: string) => (/^https?:/.test(src) ? src : `/files/${w.project}/${encodeURIComponent(src)}`)
 export const pretty = (s: string) => s.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()).replace(/\b(ai|api|dns|ui|ux|css|html|mcp|sql|http)\b/gi, (w) => w.toUpperCase())
 export const slug = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
 export type Say = (text: string, action?: { name: string; run: () => void }) => void

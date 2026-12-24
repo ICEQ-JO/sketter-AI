@@ -1,4 +1,4 @@
-import { linked, linkMap, linkMention } from './backlinks.ts'
+import { address, linked, linkMap, linkMention, peek, picks } from './backlinks.ts'
 import { brains, join, joined, models } from './brains.ts'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -97,7 +97,10 @@ const server = http.createServer(async (req, res) => {
       }
       if (a === 'models') return json(await models(q.get('brain')).then((list) => ({ models: list }), (e) => ({ models: [], error: e.message })))
       if (a === 'joined') return json({ joined: joined(MINE) })
-      if (a === 'links') return json({ back: store.backlinks(q.get('project')!, q.get('canvas')!) })
+      if (a === 'links') return json({ back: store.backlinks(q.get('project')!, q.get('canvas')!), out: store.leads(q.get('project')!, q.get('canvas')!) })
+      if (a === 'picks') return json({ picks: picks(store.all(), store.links(), { project: q.get('project')!, canvas: q.get('canvas')! }, q.get('q') ?? '', q.get('not') || undefined) })
+      if (a === 'address') return json({ link: address(store.get(q.get('project')!, q.get('canvas')!), q.get('id') ?? '', store.all(), store.links().go) })
+      if (a === 'peek') return json({ peek: peek(store.resolve(q.get('project')!, q.get('canvas')!, q.get('to') ?? ''), store.all(), store.links()) })
       if (a === 'linked') return json(linked(store.get(q.get('project')!, q.get('canvas')!), q.get('id') || undefined, store.all(), store.links()))
       if (a === 'linkmap') return json(linkMap(store.all(), store.links()))
       if (a === 'resolve') return json({ to: store.resolve(q.get('project')!, q.get('canvas')!, q.get('to') ?? '') })
@@ -158,10 +161,13 @@ const server = http.createServer(async (req, res) => {
     switch (a) {
       case 'create': return json({ ok: true })
       case 'trash': return json({ token: store.trash(d.project, d.whole ? undefined : d.canvas) })
-      case 'ops': return json({ ids: board.apply(d.ops as Op[], 'user'), links: board.followed })
+      case 'ops': return json({ ids: board.apply(d.ops as Op[], 'user'), links: board.followed, rev: board.side.rev })
       case 'link-mention': return json({ ok: linkMention(board, String(d.id), store.get(d.to.project, d.to.canvas), d.to.id, store.links().go) })
       case 'live': board.hearLive(d.lives ?? {}, String(d.from)); return json({ ok: true })
-      case 'undo': board.undo(); return json({ ok: true })
+      case 'undo':
+        // The Undo in a message takes back that one change, not whatever came after it.
+        if (d.rev !== undefined && d.rev !== board.side.rev) throw new Oops('More has changed since. Use undo at the bottom left instead.')
+        board.undo(); return json({ ok: true })
       case 'redo': board.redo(); return json({ ok: true })
       case 'still': await agent.still(board, String(d.id)); return json({ ok: true })
       case 'reader': return json({ ids: await agent.reader(board, String(d.id)) })

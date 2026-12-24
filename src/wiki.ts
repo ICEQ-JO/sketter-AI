@@ -8,7 +8,7 @@ export const WIKI = /\[\[([^[\]\n|]+)(?:\|([^[\]\n]+))?\]\]/g
 export const bare = (s: string) => s.replace(/\.\w{1,5}$/, '')
 
 /** What an item is called: its title, else the first line written in it. */
-export const linkName = (i: Item) => (i.title || i.text?.split('\n').find((l) => l.trim())?.replace(WIKI, (_, t, l) => l ?? t).replace(/^#+\s*/, '') || i.id).trim().slice(0, 80)
+export const linkName = (i: Item) => (i.title || i.text?.split('\n').find((l) => l.trim())?.replace(WIKI, (_, t, l) => l ?? t).replace(/^#+\s*/, '').replace(/(\*\*|__|\*|`)(\S|\S.*?\S)\1/g, '$2') || i.id).trim().slice(0, 80)
 
 /** The part after #: a page ("p3") or a moment ("1:30"). */
 export const spotOf = (s?: string) => (s && /^(p\d+|(\d+:)?\d{1,2}:\d{2})$/.test(s) ? s : undefined)
@@ -16,17 +16,12 @@ export const spotOf = (s?: string) => (s && /^(p\d+|(\d+:)?\d{1,2}:\d{2})$/.test
 /** Seconds from "1:30" or "1:02:03". */
 export const seconds = (s: string) => s.split(':').reduce((t, n) => t * 60 + +n, 0)
 
-export const plain = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ')
-
-export function findItem(items: Item[], name: string): Item | undefined {
-  const n = plain(name)
-  const list = items.filter((i) => i.type !== 'mark' && i.type !== 'ink')
-  return list.find((i) => i.id.toLowerCase() === n) ?? list.find((i) => plain(linkName(i)) === n) ?? list.find((i) => plain(bare(linkName(i))) === n)
-}
+/** Two names are the same when they read the same: big or small letters, curly or straight quotes, bold or not. */
+export const plain = (s: string) => s.trim().slice(0, 80).normalize('NFC').toLowerCase().replace(/[‘’ʼ]/g, "'").replace(/[“”]/g, '"').replace(/\*\*|__|`/g, '').replace(/\s+/g, ' ').trim()
 
 type Book = { find: (name: string) => Item | undefined; names: Set<string> }
 
-/** findItem for many names at once: reads the items once. */
+/** Finds things by name: what they are called, then without a file ending, then by id. Reads the items once. */
 export function finder(items: Item[]): Book {
   const [ids, names, short] = [new Map<string, Item>(), new Map<string, Item>(), new Map<string, Item>()]
   const put = (m: Map<string, Item>, k: string, i: Item) => void (m.has(k) || m.set(k, i))
@@ -36,8 +31,9 @@ export function finder(items: Item[]): Book {
     put(names, plain(linkName(i)), i)
     put(short, plain(bare(linkName(i))), i)
   }
-  return { find: (name) => ids.get(plain(name)) ?? names.get(plain(name)) ?? short.get(plain(name)), names: new Set([...ids.keys(), ...names.keys(), ...short.keys()]) }
+  return { find: (name) => names.get(plain(name)) ?? short.get(plain(name)) ?? ids.get(plain(name)), names: new Set([...ids.keys(), ...names.keys(), ...short.keys()]) }
 }
+export const findItem = (items: Item[], name: string) => finder(items).find(name)
 
 /** Every link written in an item. A frame is read for its visible words and data-link attributes. */
 export function linksIn(i: Item, html?: string): string[] {
@@ -48,7 +44,7 @@ export function linksIn(i: Item, html?: string): string[] {
 }
 
 export type Place = { project: string; canvas: string }
-export type Ref = Place & { id?: string; at?: string; name: string }
+export type Ref = Place & { id?: string; at?: string; name: string; type?: string }
 type Canvas = Place & { items: () => Item[]; book?: Book }
 export type Go = (target: string, here: Place) => Ref | null
 
@@ -65,7 +61,7 @@ export function resolver(all: Canvas[]): Go {
   }
   const item = (c: Known | undefined, name: string): Ref | null => {
     const i = c?.book.find(name)
-    return i ? { project: c!.project, canvas: c!.canvas, id: i.id, at: undefined, name: linkName(i) } : null
+    return i ? { project: c!.project, canvas: c!.canvas, id: i.id, at: undefined, name: linkName(i), type: i.shape ?? i.type } : null
   }
   return function go(target, here): Ref | null {
     const near = (list: Known[] = []) => list.find((c) => c.project === here.project && c.canvas === here.canvas) ?? list.find((c) => c.project === here.project)
@@ -80,9 +76,13 @@ export function resolver(all: Canvas[]): Go {
     const [name, tail] = cut > 0 ? [target.slice(0, cut).trim(), target.slice(cut + 1).trim()] : [target.trim(), '']
     const at = spotOf(tail)
     if (at) { const to = go(name, here); return to?.id ? { ...to, at } : to }
-    // canvas#thing
-    if (tail && place(name)) return item(place(name), tail)
-    return (tail ? thing(target) : null) ?? thing(name)
+    if (!tail) return thing(name)
+    // canvas#thing, then a name with a # in it, then a heading in a file.
+    const whole = item(place(name), tail) ?? thing(target)
+    if (whole) return whole
+    const to = thing(name)
+    if (to?.type === 'file') return { ...to, at: tail }
+    return place(name) ? null : to
   }
 }
 

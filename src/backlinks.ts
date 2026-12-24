@@ -1,13 +1,13 @@
 // Links read backwards: what points at a thing, in which sentence, and how links keep up when names change.
 import { decode, eachText, encode, wordsOf } from './html.ts'
 import type { Board, Snap } from './store.ts'
-import type { Doc, Item } from './types.ts'
-import { bare, finder, linkName, linksIn, plain, resolver, spotOf, WIKI, type Go, type Place, type Ref } from './wiki.ts'
+import { inside } from './geometry.ts'
+import type { Item } from './types.ts'
+import { bare, finder, linkName, linksIn, plain, resolver, WIKI, type Go, type Place, type Ref } from './wiki.ts'
 
 /** One link: the item it is written in, the words between the brackets, and where it leads. */
 export type Link = Place & { id: string; name: string; target: string; to: Ref | null }
 export type Links = { go: Go; all: Link[]; back: Map<string, Map<string, Link[]>> }
-export type Renamed = { board: Board; id: string; was: string }
 /** Old words between the brackets, and the new ones. `label` is what to show when the new words are only an id. */
 export type Relink = Map<string, { to: string; label?: string; was?: string; now?: string }>
 export type Said = { before: string; link: string; after: string }
@@ -57,55 +57,49 @@ export class Web {
   }
 }
 
-// ---------- names that change ----------
-
-/** What is called something else than before. */
-export function renames(board: Board, before: Doc, after: Doc): Renamed[] {
-  if (before === after) return []
-  const old = new Map(before.items.map((i) => [i.id, i]))
-  return after.items.flatMap((i) => {
-    const o = old.get(i.id)
-    if (!o || i.type === 'mark' || i.type === 'ink' || (o.title === i.title && o.text === i.text)) return []
-    const was = linkName(o)
-    return was === linkName(i) ? [] : [{ board, id: i.id, was }]
-  })
-}
+// ---------- links that stay where they lead ----------
 
 const leads = (r: Ref | null, to: Place & { id?: string }) => !!r && r.project === to.project && r.canvas === to.canvas && r.id === to.id
 const fits = (s: string) => !!s.trim() && !/[[\]|\n#]/.test(s)
+/** Longer than this is a sentence, not a name. It can lead somewhere, but it should not be put into someone's text. */
+const LONG = 40
 
-/** The words that lead to a thing, as short as they can be. */
-function words(to: Place & { id: string }, name: string, here: Place, go: Go, tries: string[] = [], at = '') {
-  const { project, canvas, id } = to
+/** The words that lead to a thing or a canvas and to nothing else, as short as they can be. `label` is what to show when they do not read well. */
+export function words(to: Ref, here: Place, go: Go, tries: string[] = [], at = ''): { to: string; label?: string } | null {
+  const { project, canvas, id, name } = to
+  const works = (t: string) => leads(go(t + at, here), to)
+  if (!id) {
+    const t = [...tries, canvas, `${project}/${canvas}`].find(works)
+    return t === undefined ? null : { to: t + at }
+  }
   const by = (n: string) => [n, `${canvas}#${n}`, `${project}/${canvas}#${n}`]
-  const named = [...tries, ...(fits(name) ? by(name) : [])].find((t) => leads(go(t + at, here), to))
-  if (named) return { to: named + at }
-  const plainId = by(id).find((t) => leads(go(t + at, here), to))
-  return plainId ? { to: plainId + at, label: fits(name) ? name : undefined } : null
+  const named = [...tries, ...(fits(name) ? by(name) : [])].find(works)
+  if (named !== undefined) return { to: named + at, ...(named !== name && !tries.includes(named) && { label: name }) }
+  const plainId = by(id).find(works)
+  return plainId === undefined ? null : { to: plainId + at, ...(fits(name) && { label: name }) }
 }
 
-/** A thing was renamed. The new words for a link that called it by the old name, or null if it used something else, like its id. */
-export function renamedLink(target: string, was: string, now: string, to: Place & { id: string }, here: Place, go: Go) {
-  const cut = target.lastIndexOf('#')
-  const at = cut > 0 && spotOf(target.slice(cut + 1).trim()) ? target.slice(cut) : ''
-  const rest = at ? target.slice(0, cut) : target
+/** New words for a link, so it leads where it did before. `was` is what the thing was called, `to` is where it is now. */
+export function keep(target: string, was: Ref, to: Ref, here: Place, go: Go) {
+  const at = was.at && target.endsWith(`#${was.at}`) ? `#${was.at}` : ''
+  const rest = at ? target.slice(0, -at.length) : target
+  const there = leads(go(target, here), to)
+  if (!to.id) {
+    const next = there ? null : words(to, here, go, target.includes('/') ? [`${to.project}/${to.canvas}`] : [], at)
+    // Another canvas or thing took the short name, so this one needs its full one. It still reads the same.
+    return next && { ...next, ...(was.canvas === to.canvas && { label: rest.slice(rest.lastIndexOf('/') + 1) }) }
+  }
   const hash = rest.lastIndexOf('#')
-  const [place, name] = hash > 0 && plain(rest) !== plain(was) ? [rest.slice(0, hash + 1), rest.slice(hash + 1)] : ['', rest]
-  const [full, short] = [plain(name) === plain(was), plain(name) === plain(bare(was))]
-  // Links that fell back to an id keep it, and still show the name.
-  if (!full && !short) return plain(name) === to.id ? { to: target, was, now } : null
-  const next = words(to, now, here, go, fits(now) ? [...(full ? [] : [place + bare(now)]), place + now] : [], at)
-  return next && { ...next, was, now }
-}
-
-/** A canvas or project was renamed. New words for a link that no longer gets there. */
-export function movedLink(target: string, to: Ref, here: Place, go: Go) {
-  if (leads(go(target, here), to)) return null
-  const at = to.at ? `#${to.at}` : ''
-  if (to.id) return words({ ...to, id: to.id }, to.name, here, go, [], at)
-  const full = `${to.project}/${to.canvas}`
-  const next = (target.includes('/') ? [full] : [to.canvas, full]).find((t) => leads(go(t, here), to))
-  return next ? { to: next } : null
+  const [place, name] = hash > 0 && plain(rest) !== plain(was.name) ? [rest.slice(0, hash + 1), rest.slice(hash + 1)] : ['', rest]
+  const [full, short] = [plain(name) === plain(was.name), plain(name) === plain(bare(was.name))]
+  const same = was.name === to.name
+  if (there && (same || !(full || short))) return same ? null : { to: target, was: was.name, now: to.name }
+  const now = short && !full ? bare(to.name) : to.name
+  const next = words(to, here, go, same && place ? [] : fits(now) ? [place + now, ...(now === to.name ? [] : [place + to.name])] : [], at)
+  if (!next) return null
+  // A name that became a sentence leads there, but the text around the link keeps the word it had.
+  const label = same || (to.name.length > LONG && was.name.length <= LONG) ? (full || short ? name : next.label) : (next.label ?? (fits(to.name) || !fits(name) ? undefined : name))
+  return { to: next.to, ...(label !== undefined && plain(label) !== plain(next.to) && { label }), ...(!same && to.name.length <= LONG && { was: was.name, now: to.name }) }
 }
 
 const swap = (map: Relink, change: (s: string) => string = (s) => s) => (all: string, target: string, label?: string) => {
@@ -168,8 +162,10 @@ export type Linked = {
   back: From[]
   mentions: From[]
   out: { target: string; to: Ref | null }[]
-  /** For a whole canvas: what on it is linked to most. */
+  /** For a whole canvas: what on it is linked to most, which names lead nowhere yet, and which canvases it leads to. */
   most: { id: string; name: string; n: number }[]
+  missing: { target: string; from: { id: string; name: string }[] }[]
+  away: { project: string; canvas: string; n: number }[]
 }
 
 /** Everything about one thing's links, or a whole canvas's when there is no id. */
@@ -202,9 +198,20 @@ export function linked(board: Board, id: string | undefined, boards: Board[], li
         if (m) mentions.push({ project: b.project, canvas: b.canvas, id: i.id, name: linkName(i), type: i.shape ?? i.type, said: [said(text, m.at, m.words.length, m.words)] })
       }
   }
-  const out = links.all.filter((l) => l.project === board.project && l.canvas === board.canvas && l.id === id).map(({ target, to }) => ({ target, to }))
+  const mine = links.all.filter((l) => l.project === board.project && l.canvas === board.canvas)
+  const out = mine.filter((l) => l.id === id).map(({ target, to }) => ({ target, to }))
+  const [missing, away] = [new Map<string, Linked['missing'][number]>(), new Map<string, Linked['away'][number]>()]
+  for (const l of id ? [] : mine) {
+    if (!l.to) {
+      const row = missing.get(plain(l.target)) ?? missing.set(plain(l.target), { target: l.target, from: [] }).get(plain(l.target))!
+      row.from.push({ id: l.id, name: l.name })
+    } else if (l.to.project !== l.project || l.to.canvas !== l.canvas) {
+      const key = `${l.to.project}/${l.to.canvas}`
+      ;(away.get(key) ?? away.set(key, { project: l.to.project, canvas: l.to.canvas, n: 0 }).get(key)!).n++
+    }
+  }
   const most = id ? [] : [...(into ?? [])].filter(([k]) => k).map(([k, l]) => ({ id: k, name: linkName(board.need(board.snap.doc, k)), n: new Set(l.map((x) => `${x.project}/${x.canvas}/${x.id}`)).size })).sort((a, b) => b.n - a.n).slice(0, 12)
-  return { name, back: [...back.values()], mentions, out, most }
+  return { name, back: [...back.values()], mentions, out, most, missing: [...missing.values()], away: [...away.values()].sort((a, b) => b.n - a.n) }
 }
 
 /** Turn the first plain mention of a thing into a link. */
@@ -216,7 +223,7 @@ export function linkMention(from: Board, id: string, to: Board, target: string |
   const link = (text: string) => {
     const m = done ? null : mention(text, naming(name))
     if (!m) return null
-    const next = leads(go(m.words, from), { project: to.project, canvas: to.canvas, id: target }) ? { to: m.words } : goal ? words({ project: to.project, canvas: to.canvas, id: goal.id }, name, from, go) : { to: to.name }
+    const next = leads(go(m.words, from), { project: to.project, canvas: to.canvas, id: target }) ? { to: m.words } : words({ project: to.project, canvas: to.canvas, id: goal?.id, name: goal ? name : to.canvas }, from, go)
     if (!next) return null
     done = true
     return `${text.slice(0, m.at)}[[${next.to}${next.to === m.words ? '' : `|${m.words}`}]]${text.slice(m.at + m.words.length)}`
@@ -232,9 +239,74 @@ export function linkMention(from: Board, id: string, to: Board, target: string |
   return done
 }
 
+// ---------- choosing and peeking ----------
+
+export type Pick = Ref & { to: string; label?: string; color?: string; area?: string }
+
+/** What can be linked to, best first: what is on this canvas, then this project, then everywhere. */
+export function picks(boards: Board[], links: Links, here: Place, q: string, not?: string): Pick[] {
+  const want = plain(q)
+  const parts = want.split(' ').filter(Boolean)
+  const found: { rank: number; name: string; ref: Ref; item?: Item; board: Board }[] = []
+  const look = (name: string, ref: Ref, board: Board, item?: Item) => {
+    const n = plain(name)
+    if (!parts.every((w) => n.includes(w))) return
+    const match = !want ? 0 : n === want ? 0 : n.startsWith(want) ? 1 : new RegExp(`(^|[^\\p{L}\\p{N}])${want.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'u').test(n) ? 2 : 3
+    const far = ref.project !== here.project ? 2 : ref.canvas !== here.canvas ? 1 : 0
+    found.push({ rank: match * 4 + far, name, ref, item, board })
+  }
+  for (const b of boards) {
+    const at = { project: b.project, canvas: b.canvas }
+    if (b.project !== here.project || b.canvas !== here.canvas) look(b.canvas.replace(/-/g, ' '), { ...at, name: b.canvas, type: 'canvas' }, b)
+    for (const i of b.snap.doc.items) {
+      if (i.type === 'mark' || i.type === 'ink' || (i.id === not && b.project === here.project && b.canvas === here.canvas)) continue
+      const name = linkName(i)
+      if (name !== i.id) look(name, { ...at, id: i.id, name, type: i.shape ?? i.type }, b, i)
+    }
+  }
+  return found.sort((a, b) => a.rank - b.rank || (want ? a.name.length - b.name.length : 0)).slice(0, 8).flatMap(({ ref, item, board }) => {
+    const w = words(ref, here, links.go)
+    const area = item && board.snap.doc.items.find((s) => s !== item && s.type === 'section' && s.title && inside(s, item))?.title
+    return w ? [{ ...ref, ...w, color: item?.color, area }] : []
+  })
+}
+
+/** A link to copy, to paste on any canvas. When something else has the name too, it says which one. */
+export function address(board: Board, id: string, boards: Board[], go: Go) {
+  const name = linkName(board.need(board.snap.doc, id))
+  const alone = fits(name) && boards.flatMap((b) => [b.canvas.replace(/-/g, ' '), ...b.names().values()]).filter((n) => plain(n) === plain(name)).length === 1
+  if (alone) return `[[${name}]]`
+  const full = `${board.name}#${name}`
+  const to = fits(name) && leads(go(full, { project: '', canvas: '' }), { project: board.project, canvas: board.canvas, id }) ? full : `${board.name}#${id}`
+  return `[[${to}${fits(name) ? `|${name}` : ''}]]`
+}
+
+export type Peek = Ref & { text?: string; src?: string; color?: string; holds?: string[]; count?: number; links: number }
+
+/** A look at what a link leads to, without going there. */
+export function peek(to: Ref | null, boards: Board[], links: Links): Peek | null {
+  const b = to && boards.find((x) => x.project === to.project && x.canvas === to.canvas)
+  if (!to || !b) return null
+  const n = new Set(links.back.get(b.name)?.get(to.id ?? '')?.map((l) => `${l.project}/${l.canvas}/${l.id}`)).size
+  const { items } = b.snap.doc
+  const names = (list: Item[]) => [...new Set(list.filter((i) => i.type !== 'mark' && i.type !== 'ink' && linkName(i) !== i.id).map(linkName))]
+  if (!to.id) return { ...to, type: 'canvas', holds: names([...items.filter((i) => i.type === 'section'), ...items]).slice(0, 6), count: items.length, links: n }
+  const i = items.find((x) => x.id === to.id)!
+  if (i.type === 'section') {
+    const in_ = items.filter((x) => x !== i && x.type !== 'mark' && inside(i, x))
+    return { ...to, color: i.color, holds: names(in_).slice(0, 6), count: in_.length, links: n }
+  }
+  // Its name is already on the card, so the words start after it.
+  const text = textOf(i, b.snap.html[i.id]).replace(/\s*\n\s*/g, '\n').trim()
+  const first = text.split('\n')[0].replace(WIKI, (_, t, l) => l ?? t).replace(/^#+\s*/, '').trim()
+  const rest = (first === linkName(i) ? text.slice(text.indexOf('\n') < 0 ? text.length : text.indexOf('\n')) : text).trim()
+  const shown = rest.slice(0, 280).replace(WIKI, (_, t, l) => l ?? t)
+  return { ...to, color: i.color, links: n, ...(shown && { text: rest.length > 280 ? `${shown.replace(/\s\S*$/, '')}…` : shown }), ...(i.type === 'image' && { src: i.src }) }
+}
+
 /** Every canvas, the items on them that link or are linked to, and the lines between. For the link map. */
 export function linkMap(boards: Board[], links: Links) {
-  const dots = new Map<string, { project: string; canvas: string; id?: string; name: string; n: number }>()
+  const dots = new Map<string, { project: string; canvas: string; id?: string; name: string; n: number; missing?: boolean }>()
   const dot = (p: Place, id?: string, name = '') => {
     const key = `${p.project}/${p.canvas}/${id ?? ''}`
     return [key, dots.get(key) ?? dots.set(key, { project: p.project, canvas: p.canvas, id, name, n: 0 }).get(key)!] as const
@@ -242,7 +314,15 @@ export function linkMap(boards: Board[], links: Links) {
   for (const b of boards) dot(b, undefined, b.canvas)
   const lines = new Map<string, [string, string]>()
   for (const l of links.all) {
-    if (!l.to || (l.to.project === l.project && l.to.canvas === l.canvas && (l.to.id === l.id || !l.to.id))) continue
+    if (!l.to) {
+      // A name nothing has yet is a dot too: it is what there is left to make.
+      const [a] = dot(l, l.id, l.name)
+      const [b, to] = dot(l, `?${plain(l.target).replaceAll('/', ' ')}`, l.target)
+      to.missing = true
+      if (!lines.has(`${a} ${b}`)) to.n++, lines.set(`${a} ${b}`, [a, b])
+      continue
+    }
+    if ((l.to.project === l.project && l.to.canvas === l.canvas && (l.to.id === l.id || !l.to.id))) continue
     const [a] = dot(l, l.id, l.name)
     const [b, to] = dot(l.to, l.to.id, l.to.name)
     if (lines.has(`${a} ${b}`)) continue

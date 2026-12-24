@@ -2,6 +2,17 @@
 
 What people will notice in each version. The newest is first.
 
+## Next
+
+- `[[Links]]` are rebuilt. A link never changes where it leads by itself, also when something new gets the same name.
+- Typing `[[` finds things on every canvas, and shows what each one is and where it is.
+- Rest the pointer on a link to see what is there. A link to something that is not made yet is dashed and grey, and a click makes it, beside the note you are in.
+- Select an item to see dotted lines to what it is linked with. The Links panel lists what is not made yet.
+- The link map can show this canvas, this project or everything, and you can drag and zoom it.
+- Links in frames show as links, without their brackets.
+- You are told when you delete something other things link to.
+- Fixed: a new note had a shadow larger than itself, plain buttons in dark frames could not be read, and Undo in a message could take back a later change.
+
 ## 0.6.0, 24 December 2026
 
 Websites you can use on the canvas, frames that work together, links that keep up, and much faster full canvases.

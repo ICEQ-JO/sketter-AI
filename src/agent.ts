@@ -117,7 +117,8 @@ export const memory = (b: Board) => { const n = b.store.notes(b.project); return
 
 export async function read(b: Board, ids?: string[]) {
   if (!ids?.length) {
-    const said = b.snap.doc.items.flatMap((i) => linksIn(i, b.snap.html[i.id]).map((t) => `${i.id} -> [[${t}]]`))
+    const to = b.store.leads(b.project, b.canvas)
+    const said = b.snap.doc.items.flatMap((i) => linksIn(i, b.snap.html[i.id]).map((t) => `${i.id} -> [[${t}]]${to[t] ? '' : ' (nothing has this name)'}`))
     return join(memory(b), b.outline(), said.length ? `links: ${said.slice(0, 80).join('; ')}` : '', b.report(), b.news())
   }
   const out: string[] = []
@@ -322,7 +323,10 @@ async function finish(b: Board, touched: string[], rev: number) {
   const items = touched.map((id) => b.snap.doc.items.find((i) => i.id === id)).filter((i) => !!i)
   const clash = b.clashes(touched)
   const trouble = b.report(frames)
-  const state = join(trouble, clash.length ? `On top of each other: ${clash.slice(0, 6).join(', ')}${clash.length > 6 ? ` and ${clash.length - 6} more` : ''}` : frames.length && !trouble && b.listeners.size ? 'Checked in the browser: fits, no errors, nothing overlaps.' : '')
+  // Only when it happens, so it costs nothing otherwise.
+  const to = items.length ? b.store.leads(b.project, b.canvas) : {}
+  const lost = [...new Set(items.flatMap((i) => linksIn(i, b.snap.html[i.id])).filter((t) => !to[t]))]
+  const state = join(lost.length ? `Links to names nothing has yet: ${lost.slice(0, 6).map((t) => `[[${t}]]`).join(', ')}` : '', trouble, clash.length ? `On top of each other: ${clash.slice(0, 6).join(', ')}${clash.length > 6 ? ` and ${clash.length - 6} more` : ''}` : frames.length && !trouble && b.listeners.size ? 'Checked in the browser: fits, no errors, nothing overlaps.' : '')
   // Shapes from a diagram: names are enough, positions would only cost tokens.
   if (items.length > 6) return join(`ok: ${items.map((i) => i.id).join(', ')}`, state, b.news())
   return join(`ok: ${items.map((i) => `${i.id} @${i.x},${i.y} ${i.w}x${i.h}`).join(', ') || touched.join(', ')}`, state, b.news())
