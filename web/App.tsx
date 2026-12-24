@@ -10,11 +10,7 @@ import { moved, SHOT, type Say } from './util.ts'
 export type Info = { tree: Tree; chat: boolean; brains: BrainInfo[]; presets: Record<string, string>; mcp: string[]; mcpEnv: Record<string, string>; dir: string }
 
 const readHash = (): Where | null => {
-  let hash = ''
-  try {
-    hash = decodeURIComponent(location.hash.slice(1))
-  } catch {} // A broken address, such as #50%/x, leads home.
-  const [project, canvas, item] = hash.split('/')
+  const [project, canvas, item] = decodeURIComponent(location.hash.slice(1)).split('/')
   if (project && canvas && item) {
     sessionStorage.setItem('skitter-goto', item)
     history.replaceState(null, '', `#${project}/${canvas}`)
