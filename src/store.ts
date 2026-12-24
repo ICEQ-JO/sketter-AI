@@ -10,6 +10,7 @@ import { linkName, type Place, type Ref } from './wiki.ts'
 import { PRESETS } from './design.ts'
 import { arrange } from './diagram.ts'
 import { inside, route } from './geometry.ts'
+import { idOf, SLUG } from './names.ts'
 import { clean, empty, tellValues, type Lives } from './live.ts'
 import { loose } from './types.ts'
 import type { Arrow, ArrowStyle, By, Chat, Doc, Draft, End, Entry, Item, Op, Push, State, Sketch, Tree } from './types.ts'
@@ -17,8 +18,6 @@ import type { Arrow, ArrowStyle, By, Chat, Doc, Draft, End, Entry, Item, Op, Pus
 /** A problem worth telling the user or agent about. */
 export class Oops extends Error {}
 
-export const SLUG = /^[a-z0-9][a-z0-9-]{0,60}$/
-export const slug = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
 const hash = (s: string) => createHash('sha1').update(s).digest('hex').slice(0, 10)
 const GAP = 80
 const WIRED = 150 // between live frames, so the values on an arrow can be read
@@ -241,7 +240,7 @@ export class Board {
   }
   /** Names close to a wrong one. Listing everything on a big canvas would cost more than the mistake. */
   private like(doc: Doc, id: string) {
-    const words = id.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2)
+    const words = id.toLowerCase().split(/[^\p{L}\p{N}\p{M}]+/u).filter((w) => w.length > 2)
     const near = doc.items.filter((i) => words.some((w) => `${i.id} ${i.title} ${i.text ?? ''}`.toLowerCase().includes(w)))
     const list = near.length ? near : doc.items
     return list.length ? `${near.length ? 'Close to it' : 'Items'}: ${list.slice(0, 20).map((i) => i.id).join(', ')}${list.length > 20 ? ` and ${list.length - 20} more` : ''}` : 'The canvas is empty.'
@@ -258,7 +257,7 @@ export class Board {
     const log: Omit<Entry, 'rev' | 'by' | 'at'>[] = []
     const taken = () => new Set([...doc.items.map((i) => i.id), ...doc.arrows.map((a) => a.id), 'design'])
     const fresh = (want: string) => {
-      const base = slug(want) || 'item'
+      const base = idOf(want) || 'item'
       const t = taken()
       if (!t.has(base)) return base
       let n = 2
@@ -682,7 +681,9 @@ export class Store {
   }
 
   names() {
-    const dirs = (d: string) => fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory() && SLUG.test(e.name)).map((e) => e.name).sort()
+    // A Mac may list a name with its accents apart. Use the joined one wherever it opens the same folder.
+    const whole = (d: string, name: string) => (fs.existsSync(path.join(d, name.normalize('NFC'))) ? name.normalize('NFC') : name)
+    const dirs = (d: string) => fs.readdirSync(d, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => whole(d, e.name)).filter(SLUG.test).sort()
     return dirs(this.dir).map((project) => ({ project, canvases: dirs(path.join(this.dir, project)).filter((c) => fs.existsSync(path.join(this.dir, project, c, 'canvas.json'))) }))
   }
 
@@ -856,7 +857,7 @@ export class Store {
     return token
   }
   restore(token: string, project: string, canvas?: string) {
-    if (!/^\d+-[a-z0-9-]+$/.test(token) || !SLUG.test(project) || (canvas && !SLUG.test(canvas))) throw new Oops('That cannot be restored.')
+    if (!/^\d+-[\p{L}\p{N}\p{M}-]+$/u.test(token) || !SLUG.test(project) || (canvas && !SLUG.test(canvas))) throw new Oops('That cannot be restored.')
     const from = path.join(this.dir, '.trash', token)
     const to = path.join(this.dir, project, canvas ?? '')
     if (!fs.existsSync(from)) throw new Oops('That is no longer in the trash.')

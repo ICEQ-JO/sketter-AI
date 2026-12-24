@@ -15,7 +15,7 @@ export function Marks({ marks, open, doing, done, onOpen }: { marks: Item[]; onO
       {marks.map((m) => (
         <div key={m.id} className={`pin ${isArea(m) ? 'area' : ''} ${open === m.id ? 'open' : ''} ${doing ? 'doing' : ''}`} data-mark={m.id} style={{ left: m.x, top: m.y, ...(isArea(m) && { width: m.w, height: m.h }) }}>
           <button aria-label={`Mark ${markNo(m.id)}: ${m.text}`} aria-expanded={open === m.id} onClick={(e) => e.detail === 0 && onOpen(m)}><b>{markNo(m.id)}</b></button>
-          {open !== m.id && m.text && <span>{m.text}</span>}
+          {open !== m.id && m.text && <span dir="auto">{m.text}</span>}
         </div>
       ))}
       {done.map((m) => <div key={m.id} className="pin done" style={{ left: m.x, top: m.y }}><button tabIndex={-1} aria-hidden><Check /></button></div>)}
@@ -55,7 +55,7 @@ export function MarkCard({ draft, cam, n, chat, onSave, onSend, onRemove, onClos
         }}
       >
         {(draft.quote || draft.el) && <p>{draft.quote || draft.el}</p>}
-        <textarea ref={input} rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder="What should change here?" aria-label={`Mark ${n}`} />
+        <textarea ref={input} dir="auto" rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder="What should change here?" aria-label={`Mark ${n}`} />
         <div>
           {draft.id && <button type="button" className="icon" title="Remove mark" aria-label="Remove mark" onClick={onRemove}><Trash2 /></button>}
           <button className="keep" disabled={!text.trim()}>{draft.id ? 'Save' : 'Add mark'}</button>

@@ -181,7 +181,7 @@ function Words({ item, where, got, editing, onDone }: { item: Item; where: Where
   const box = (
     <div
       // A fresh element per text keeps React and contentEditable from fighting.
-      key={`${item.text}${editing}`} ref={ref} className={`${shape ? 'label' : item.type} ${item.card && shape ? 'card' : ''} ${to ? 'links-to' : ''} ${font}`} style={{ fontSize: size }} role={editing ? 'textbox' : undefined} aria-label={editing ? 'Text' : undefined}
+      key={`${item.text}${editing}`} ref={ref} dir="auto" className={`${shape ? 'label' : item.type} ${item.card && shape ? 'card' : ''} ${to ? 'links-to' : ''} ${font}`} style={{ fontSize: size }} role={editing ? 'textbox' : undefined} aria-label={editing ? 'Text' : undefined}
       contentEditable={editing ? 'plaintext-only' : undefined} suppressContentEditableWarning spellCheck={editing}
       onBlur={() => editing && onDone(ref.current!.innerText.replace(/\n$/, '').trim())}
       onKeyDown={(e) => {
@@ -239,7 +239,7 @@ function Tag({ item, editing, onDone }: { item: Item; editing: boolean; onDone: 
     getSelection()?.selectAllChildren(ref.current!)
   }, [editing])
   return (
-    <div className="tag" key={`${item.title}${editing}`} ref={ref} contentEditable={editing ? 'plaintext-only' : undefined} suppressContentEditableWarning role={editing ? 'textbox' : undefined} aria-label={editing ? 'Section name' : undefined}
+    <div className="tag" dir={item.src ? undefined : 'auto'} key={`${item.title}${editing}`} ref={ref} contentEditable={editing ? 'plaintext-only' : undefined} suppressContentEditableWarning role={editing ? 'textbox' : undefined} aria-label={editing ? 'Section name' : undefined}
       onBlur={() => editing && onDone(ref.current!.innerText.trim())}
       onKeyDown={(e) => {
         if (!editing) return
