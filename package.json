@@ -11,6 +11,7 @@
     "site": "vite -c site/vite.config.ts",
     "site:build": "vite build -c site/vite.config.ts",
     "test": "node --test test/*.test.ts",
+    "test:web": "node --test test/web/*.test.ts",
     "check": "tsc --noEmit",
     "speed": "node scripts/speed.mjs",
     "build:package": "vite build --logLevel warn && node scripts/pack.mjs",
