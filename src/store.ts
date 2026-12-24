@@ -717,7 +717,7 @@ export class Board {
       return 'grown'
     }
     if (!me.auto || !Number.isFinite(h)) return
-    h = Math.max(me.type === 'html' ? 80 : 20, Math.min(12000, Math.round(h)))
+    h = Math.max(me.type === 'html' ? 80 : 20, Math.min(me.type === 'html' ? 12000 : 100_000, Math.round(h)))
     if (Math.abs(me.h - h) < 3) return
     const clear = doc.items.filter((o) => o !== me && !hits(me, o)).map((o) => o.id)
     me.h = h

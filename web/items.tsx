@@ -8,6 +8,7 @@ import { fileUrl, SHOT } from './util.ts'
 import { lone, seconds } from '../src/wiki.ts'
 import { hasLinks, Pdf, rich, TextFile, useSpot, Video } from './docs.tsx'
 import { Suggest } from './suggest.tsx'
+import { useTyping } from './typing.ts'
 import { LinkCard } from './wl.tsx'
 
 
@@ -143,16 +144,11 @@ function Web({ item, where, live }: { item: Item; where: Where; live: boolean })
 const PAD: Partial<Record<string, number>> = { diamond: 0.5, triangle: 0.5, ellipse: 0.72, hexagon: 0.74, cloud: 0.7 }
 
 /** Text you can edit in place: notes, headings, and labels inside shapes. */
-function Words({ item, where, got, editing, onDone }: { item: Item; where: Where; got?: string; editing: boolean; onDone: (text: string | null) => void }) {
-  const ref = useRef<HTMLDivElement>(null)
+function Words({ item, where, got, editing, onDone }: { item: Item; where: Where; got?: string; editing: boolean; onDone: Typed }) {
+  const { ref, text, key } = useTyping<HTMLDivElement>(item.text ?? '', editing, onDone)
   const shape = item.type === 'shape'
   const grow = 1 / (PAD[item.shape ?? ''] ?? 1)
   const extra = item.shape === 'person' ? 110 : item.shape === 'cylinder' ? 44 : 20
-  useLayoutEffect(() => {
-    if (!editing) return
-    ref.current!.focus()
-    getSelection()?.selectAllChildren(ref.current!)
-  }, [editing])
   useEffect(() => {
     const el = ref.current!
     const ro = new ResizeObserver(() => {
@@ -180,10 +176,9 @@ function Words({ item, where, got, editing, onDone }: { item: Item; where: Where
   const to = item.card && !shape && !editing ? lone(item.text) : undefined
   const box = (
     <div
-      // A fresh element per text keeps React and contentEditable from fighting.
-      key={`${item.text}${editing}`} ref={ref} className={`${shape ? 'label' : item.type} ${item.card && shape ? 'card' : ''} ${to ? 'links-to' : ''} ${font}`} style={{ fontSize: size }} role={editing ? 'textbox' : undefined} aria-label={editing ? 'Text' : undefined}
+      // A fresh element per text keeps React and contentEditable from fighting. While typing it stays.
+      key={key} ref={ref} className={`${shape ? 'label' : item.type} ${item.card && shape ? 'card' : ''} ${to ? 'links-to' : ''} ${font}`} style={{ fontSize: size }} role={editing ? 'textbox' : undefined} aria-label={editing ? 'Text' : undefined}
       contentEditable={editing ? 'plaintext-only' : undefined} suppressContentEditableWarning spellCheck={editing}
-      onBlur={() => editing && onDone(ref.current!.innerText.replace(/\n$/, '').trim())}
       onKeyDown={(e) => {
         if (editing && suggest.current?.(e)) return
         if (!editing || (e.key === 'Tab' && shape)) return // Tab goes on to the next box
@@ -191,7 +186,7 @@ function Words({ item, where, got, editing, onDone }: { item: Item; where: Where
         if (e.key === 'Escape' || (e.key === 'Enter' && (e.ctrlKey || e.metaKey))) e.preventDefault(), e.currentTarget.blur()
       }}
     >
-      {to ? <LinkCard to={to} where={where} h={item.type === 'text' ? item.h : item.h - 36} /> : item.card && shape && !editing && item.text?.includes('\n') ? <><b>{show(item.text.slice(0, item.text.indexOf('\n')))}</b><span>{show(item.text.slice(item.text.indexOf('\n') + 1))}</span></> : show(item.text)}
+      {to ? <LinkCard to={to} where={where} h={item.type === 'text' ? item.h : item.h - 36} /> : item.card && shape && !editing && item.text?.includes('\n') ? <><b>{show(item.text.slice(0, item.text.indexOf('\n')))}</b><span>{show(item.text.slice(item.text.indexOf('\n') + 1))}</span></> : show(text)}
     </div>
   )
   const list = editing && <Suggest field={ref} keys={suggest} where={where} id={item.id} />
@@ -207,7 +202,7 @@ function YouTube({ item, live, woken }: { item: Item; live: boolean; woken: bool
   return <iframe key={at?.n} src={src} title={item.title} allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen" referrerPolicy="strict-origin-when-cross-origin" />
 }
 
-function Body({ item, where, v, got, editing, awake, onDone }: { item: Item; where: Where; v: string; got?: string; editing: boolean; awake: Awake; onDone: (t: string | null) => void }) {
+function Body({ item, where, v, got, editing, awake, onDone }: { item: Item; where: Where; v: string; got?: string; editing: boolean; awake: Awake; onDone: Typed }) {
   const live = awake > 0
   const src = item.src ?? ''
   switch (item.type) {
@@ -231,30 +226,27 @@ function Body({ item, where, v, got, editing, awake, onDone }: { item: Item; whe
   }
 }
 
-function Tag({ item, editing, onDone }: { item: Item; editing: boolean; onDone: (t: string) => void }) {
-  const ref = useRef<HTMLDivElement>(null)
-  useLayoutEffect(() => {
-    if (!editing) return
-    ref.current!.focus()
-    getSelection()?.selectAllChildren(ref.current!)
-  }, [editing])
+function Tag({ item, editing, onDone }: { item: Item; editing: boolean; onDone: Typed }) {
+  const { ref, text, key } = useTyping<HTMLDivElement>(item.title, editing, onDone)
   return (
-    <div className="tag" key={`${item.title}${editing}`} ref={ref} contentEditable={editing ? 'plaintext-only' : undefined} suppressContentEditableWarning role={editing ? 'textbox' : undefined} aria-label={editing ? 'Section name' : undefined}
-      onBlur={() => editing && onDone(ref.current!.innerText.trim())}
+    <div className="tag" key={key} ref={ref} contentEditable={editing ? 'plaintext-only' : undefined} suppressContentEditableWarning role={editing ? 'textbox' : undefined} aria-label={editing ? 'Section name' : undefined}
       onKeyDown={(e) => {
         if (!editing) return
         e.stopPropagation()
         if (e.key === 'Enter' || e.key === 'Escape') e.preventDefault(), e.currentTarget.blur()
       }}
-    >{item.title || (item.type === 'section' ? 'Section' : item.id)}</div>
+    >{text || (item.type === 'section' ? 'Section' : item.id)}</div>
   )
 }
+
+/** What someone typed, or null if they changed nothing, and what was there when they began. */
+type Typed = (typed: string | null, was: string) => void
 
 /** 0: a still. 1: loaded to be shown, as in a presentation. 2: the person opened it. */
 export type Awake = 0 | 1 | 2
 
 /** got: the values its arrows bring, for {names} in its text. wired: part of a chain, so it runs even out of sight. holes: its controls, which work without opening it first. */
-type Props = { item: Item; where: Where; v: string; got?: string; wired?: boolean; holes?: string; cls: string; awake: Awake; n?: number; inside: boolean; editing: boolean; onDone: (id: string, text: string | null) => void }
+type Props = { item: Item; where: Where; v: string; got?: string; wired?: boolean; holes?: string; cls: string; awake: Awake; n?: number; inside: boolean; editing: boolean; onDone: (id: string, field: 'text' | 'title', typed: string | null, was: string) => void }
 
 export const DRAWN = new Set(['shape', 'ink', 'note', 'text', 'section'])
 
@@ -272,9 +264,9 @@ export const ItemView = memo(function ItemView({ item, where, v, got, wired, hol
   const color = item.color || (item.type === 'note' ? 'yellow' : item.type === 'section' ? 'gray' : 'ink')
   return (
     <div ref={ref} className={`item is-${item.type} ${cls} ${inside ? 'inside' : ''}`} data-id={item.id} style={{ left: item.x, top: item.y, width: item.w, height: item.h, '--c': `var(--c-${color})`, '--n': n } as React.CSSProperties}>
-      {(!light || item.type === 'section') && <Tag item={item} editing={editing && item.type === 'section'} onDone={(t) => onDone(item.id, t)} />}
+      {(!light || item.type === 'section') && <Tag item={item} editing={editing && item.type === 'section'} onDone={(t, was) => onDone(item.id, 'title', t, was)} />}
       {item.type === 'section' && ['t', 'r', 'b', 'l'].map((s) => <i key={s} className={`edge ${s}`} />)}
-      <div className="body">{(near || light || wired) && <Body item={item} where={where} v={v} got={got} editing={editing} awake={awake} onDone={(t) => onDone(item.id, t)} />}</div>
+      <div className="body">{(near || light || wired) && <Body item={item} where={where} v={v} got={got} editing={editing} awake={awake} onDone={(t, was) => onDone(item.id, 'text', t, was)} />}</div>
       {!inside && !editing && item.type !== 'section' && <div className="shield" style={holes ? { clipPath: `path(evenodd, "M-9 -9H${item.w + 9}V${item.h + 9}H-9Z${holes}")` } : undefined} />}
     </div>
   )

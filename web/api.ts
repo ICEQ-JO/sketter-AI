@@ -8,7 +8,7 @@ export async function post<T = Record<string, unknown>>(action: string, data: ob
   const r = await fetch(`/api/${action}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-skitter': '1' }, body: JSON.stringify(data) }).catch(() => null)
   const j = await r?.json().catch(() => null)
   if (r?.ok) return j as T
-  const why = j?.error ?? 'Skitter is not running. Start it with npm start.'
+  const why = j?.error ?? 'Cannot reach Skitter. Check that it is still running.'
   if (typeof quiet === 'function') quiet(why)
   else if (!quiet) onError(why)
   return null
@@ -29,7 +29,7 @@ export function measure(where: Where, m: { id: string; h: number; w?: number }) 
   sizes.get(key)!.list.set(m.id, m)
 }
 
-export const ops = (w: Where, list: Op[]) => post<{ ids: string[]; links?: number; rev: number }>('ops', { ...w, ops: list })
+export const ops = (w: Where, list: Op[], quiet?: (why: string) => void) => post<{ ids: string[]; links?: number; rev: number }>('ops', { ...w, ops: list }, quiet)
 
 export async function upload(w: Where, f: File, at: { x: number; y: number }, size?: { w: number; h: number }) {
   const q = new URLSearchParams({ ...w, name: f.name, x: String(Math.round(at.x)), y: String(Math.round(at.y)), ...(size && { w: String(size.w), h: String(size.h) }) })
