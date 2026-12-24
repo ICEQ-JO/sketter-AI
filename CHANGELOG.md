@@ -2,7 +2,7 @@
 
 What people will notice in each version. The newest is first.
 
-## 0.6.1, 24 December 2026
+## Next
 
 - Presenting goes topic by topic, and says which topic and section you are in.
 - Present turns the canvas into the plan of your talk: every stop is numbered, a line shows the way, and a strip below holds all of them. Choose slides, everything or what you selected, and click where to start.
@@ -15,6 +15,9 @@ What people will notice in each version. The newest is first.
 - `G` shows all slides as pictures. A click goes on, `B` makes the screen dark, and the talk has an end.
 - Fixed: a frame as high as its window kept growing, and older slides were pushed out of their deck by it.
 - Fixed: `Esc` with the list open ended the talk, and keys pressed quickly were lost.
+
+## 0.6.1, 24 December 2026
+
 - `[[Links]]` are rebuilt. A link never changes where it leads by itself, also when something new gets the same name.
 - Typing `[[` lists what is on this canvas, then each of your other canvases with what is on it. What you are about to link to lights up.
 - A link that stands on its own is a card: a small picture of what it leads to, with its name and where it is. Links inside a sentence have an icon that says what they lead to.
