@@ -25,7 +25,7 @@ What people will notice in each version. The newest is first.
 - Fixed: deleting a canvas while an agent was working there could keep you from getting it back.
 - Fixed: words you were typing were lost when an agent changed the same thing, or when Skitter was not running. They now stay on screen until they are saved.
 - Fixed: long pasted text and long project notes were cut short.
-- Fixed: a seventh canvas in another tab did not open, and a broken address stopped the page.
+- Fixed: a seventh canvas in another tab did not open.
 - Fixed: a page whose canvas was renamed or deleted, or that lost Skitter, now says so.
 
 ## 0.6.0, 24 December 2026
