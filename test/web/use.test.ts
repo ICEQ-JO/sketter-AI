@@ -64,7 +64,8 @@ const one = (canvas: string, id: string) => saved(canvas).items.find((i) => i.id
 const place = ({ x, y, w, h }: Item) => [x, y, w, h]
 
 const box = (id: string, x: number, y: number, more: Partial<Item> = {}): Op => ({ op: 'add', item: { id, type: 'shape', shape: 'round', text: id, x, y, w: 180, h: 90, ...more } })
-const frame = (id: string, x: number, html: string, [w, h] = [1280, 720]): Op => ({ op: 'add', item: { id, type: 'html', title: id, x, y: 0, w, h }, html })
+/** It keeps its size. One that fits its content shrinks a moment after it loads, and a click on its middle can miss. */
+const frame = (id: string, x: number, html: string, [w, h] = [1280, 720]): Op => ({ op: 'add', item: { id, type: 'html', title: id, x, y: 0, w, h, auto: false }, html })
 
 // ---------- a person ----------
 
@@ -181,7 +182,7 @@ after(async () => {
 describe('a person', { concurrency: 4 }, () => {
   // ---------- drawing ----------
 
-  use('draws a box, types in it, drags it, and takes it back', 'box', [], async ({ page, see, gone, says, at, drag, press, pick, count }) => {
+  use('draws a box, types in it, drags it, and takes it back', 'box', [], async ({ page, see, gone, says, at, drag, press, pick, count, click }) => {
     await see('.hello')
     await pick('r', 'shape')
     await drag({ x: 400, y: 300 }, { x: 620, y: 420 }, () => see('.marquee.shape'))
@@ -209,7 +210,7 @@ describe('a person', { concurrency: 4 }, () => {
     // The buttons do the same: the drag, the words, and the box itself.
     for (const left of [1, 1, 0]) {
       const { rev } = JSON.parse(file('box', '.local.json'))
-      await page.click('[aria-label="Undo"]')
+      await click('[aria-label="Undo"]')
       await soon(() => assert.ok(JSON.parse(file('box', '.local.json')).rev > rev))
       await soon(async () => assert.equal(await count('.item'), left))
     }
@@ -495,7 +496,7 @@ describe('a person', { concurrency: 4 }, () => {
   // ---------- presenting ----------
 
   const slide = (n: number) => frame(`s${n}`, n * 1500, `<h1>Slide ${n}</h1>`)
-  use('plans a talk, presents it, and comes back', 'talk', [slide(1), slide(2), slide(3)], async ({ page, see, gone, says, press, count, at, view }) => {
+  use('plans a talk, presents it, and comes back', 'talk', [slide(1), slide(2), slide(3)], async ({ page, see, gone, says, click, press, count, at, view }) => {
     await see('[data-id=s3]')
     await see('.world:not(.moving)')
     const was = await view()
@@ -506,14 +507,14 @@ describe('a person', { concurrency: 4 }, () => {
     await gone('.plan')
     await soon(async () => assert.deepEqual(await view(), was))
     // Leave one out, and take it back in.
-    await page.click('.top.right button:last-child')
+    await click('.top.right button:last-child')
     await see('.plan')
-    await page.click('.plan [aria-label="Leave out s2"]')
+    await click('.plan [aria-label="Leave out s2"]')
     await soon(() => assert.equal(one('talk', 's2').skip, true))
     await soon(async () => assert.equal(await count('.plan li.in'), 2))
-    await page.click('.plan .rest button')
+    await click('.plan .rest button')
     await see('.plan [aria-label="Put in s2"]')
-    await page.click('.plan [aria-label="Put in s2"]')
+    await click('.plan [aria-label="Put in s2"]')
     await soon(async () => assert.equal(await count('.plan li.in'), 3))
     assert.ok(!one('talk', 's2').skip)
 
