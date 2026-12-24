@@ -16,6 +16,13 @@ What people will notice in each version. The newest is first.
 - Fixed: `Ctrl F` did not find words inside frames and files on the canvas you are on.
 - Fixed: a new note had a shadow larger than itself, plain buttons in dark frames could not be read, and Undo in a message could take back a later change.
 - Fixed: a text that is only a link could lead to itself, and a heading that got taller kept its old outline.
+- Changes made to a canvas by other programs, such as git, show up by themselves and are never written over. You can undo them.
+- One broken file no longer stops every canvas. The canvas it belongs to says what is wrong, and nothing in it is changed.
+- Fixed: what could not be saved, for example on a full disk, was gone after a restart. Skitter now tells you and keeps trying.
+- Fixed: "Undo all of this" also took back what you did while the agent was working.
+- Fixed: deleting a canvas while an agent was working there could keep you from getting it back.
+- Fixed: long project notes were cut short when you edited them.
+- Fixed: a page whose canvas was renamed or deleted, or that lost Skitter, now says so.
 
 ## 0.6.0, 24 December 2026
 
