@@ -621,6 +621,26 @@ describe('a person', { concurrency: 4 }, () => {
     await soon(() => assert.equal(file('text', 'card.html'), '<h1>New title</h1><p>New words</p>'))
   })
 
+  use('keeps what is typed in a frame while an earlier change to it is saved', 'typing', [frame('card', 0, '<h1>Old title</h1><p>Old words</p>', [640, 400])], async ({ page, see, gone, click, inside }) => {
+    let f = await inside('card')
+    await click('[data-id=card] .tag')
+    await see('.ui.bar button')
+    await page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.ui.bar button')].find((b) => b.innerText === 'Edit text')!.click())
+    await f.waitForSelector('html.sk-editing')
+    for (const [el, text] of [['h1', 'New title'], ['p', 'Quite a few new words, typed at an ordinary speed']]) {
+      await (await f.$(el))!.click()
+      await f.waitForSelector(`${el}[contenteditable]`)
+      await f.$eval(el, (e) => getSelection()!.selectAllChildren(e))
+      await page.keyboard.type(text, { delay: 25 })
+    }
+    await soon(() => assert.match(file('typing', 'card.html'), /New title/))
+    await page.mouse.click(300, 750)
+    await gone('[data-id=card].inside')
+    await soon(() => assert.equal(file('typing', 'card.html'), '<h1>New title</h1><p>Quite a few new words, typed at an ordinary speed</p>'))
+    await soon(async () => assert.match((await (f = await inside('card')).$eval('p', (e) => e.textContent!)), /ordinary speed/))
+    await see('.board.tool-select')
+  })
+
   // ---------- getting there ----------
 
   use('gets home from an address that makes no sense', '', [], async ({ page, see }) => {

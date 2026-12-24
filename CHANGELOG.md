@@ -16,6 +16,7 @@ What people will notice in each version. The newest is first.
 - Fixed: a frame as high as its window kept growing, and older slides were pushed out of their deck by it.
 - Fixed: forms inside a frame did nothing when sent, with the button or with Enter.
 - Fixed: `Esc` with the list open ended the talk, and keys pressed quickly were lost.
+- Fixed: words typed in a frame right after another change to its text were lost, and the last keys worked as shortcuts instead.
 - Fixed: a broken address opens the home page instead of an error.
 
 ## 0.6.1, 24 December 2026

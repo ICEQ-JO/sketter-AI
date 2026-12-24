@@ -91,6 +91,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const [sel, setSel] = useState<string[]>([])
   const [inside, setInside] = useState<{ id: string; mode: 'use' | 'edit' } | null>(null)
   const [pick, setPick] = useState<Pick | null>(null)
+  const [typingIn, setTypingIn] = useState('') // the frame whose words are being typed
   const [move, setMove] = useState<Record<string, Partial<Item>>>({}) // live drag, before it is saved
   const [moveArrow, setMoveArrow] = useState<Record<string, Partial<Arrow>>>({})
   const [guides, setGuides] = useState<Rect[]>([])
@@ -304,8 +305,11 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       const f = [...document.querySelectorAll<HTMLIFrameElement>('[data-frame]')].find((x) => x.contentWindow === e.source)
       const id = f?.dataset.frame
       const item = live.current.state?.doc.items.find((i) => i.id === id)
-      if (!f || !id || !item || !f.dataset.current) return
+      if (!f || !id || !item) return
       const d = e.data
+      // These two also count from a frame whose next version is loading already. That one waits until the words are in.
+      if (d.sk === 'typing') return setTypingIn(d.on === true && live.current.inside?.id === id && live.current.inside.mode === 'edit' ? id : '')
+      if (!f.dataset.current && d.sk !== 'text') return
       // A frame's script can send any of these by itself, so each counts only when the person is really there.
       // It can call click() and take the focus, but it cannot make a real click or key press.
       const mode = live.current.inside?.id === id ? live.current.inside.mode : null
@@ -322,7 +326,11 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       } else if (d.sk === 'error') {
         seen.current.set(id, { ...seen.current.get(id), error: `script error: ${d.message}` })
         report(id)
-      } else if (d.sk === 'live' || d.sk === 'hello' || d.sk === 'spots') wires.current.hear(id, d)
+      } else if (d.sk === 'live' || d.sk === 'hello' || d.sk === 'spots') {
+        // Editing text reloads the frame; switch the fresh copy back to edit mode.
+        if (d.sk === 'hello' && mode === 'edit') tell(id, true)
+        wires.current.hear(id, d)
+      }
       else if (d.sk === 'text') {
         if (writing.current.id === id && Date.now() < writing.current.until && [d.find, d.replace].every((s) => typeof s === 'string' && s.length <= 20_000)) run({ op: 'replace', id, find: d.find, replace: d.replace, nth: d.nth })
       } else if (d.sk === 'at') asked.current.get(d.n)?.(d)
@@ -395,6 +403,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     if (mode === 'use') wake(item.id)
     setSel([item.id])
     setInside({ id: item.id, mode })
+    setTypingIn('')
     if (item.type === 'html' && mode === 'edit') tell(item.id, true)
   }, [tell])
   /** A page that was clicked has the keys. Take them back. Our own frames pass them on by themselves. */
@@ -415,12 +424,6 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   useEffect(() => {
     if (inside?.mode === 'use' && (sel.length !== 1 || sel[0] !== inside.id)) setInside(null)
   }, [sel, inside])
-  // Editing text reloads the frame; switch the fresh copy back to edit mode.
-  useEffect(() => {
-    if (inside?.mode !== 'edit' || !state?.v[inside.id]) return
-    const t = setTimeout(() => tell(inside.id, true), 450)
-    return () => clearTimeout(t)
-  }, [inside, state?.v, tell])
 
   // ---------- camera ----------
 
@@ -1688,7 +1691,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const [under, above] = [doc.arrows.filter(tied).map(drawArrow), doc.arrows.filter((a) => !tied(a)).map(drawArrow)]
   const wired = wire && route({ ...wire, ...(wire.id && { ...doc.arrows.find((a) => a.id === wire.id), ...wire }) }, get)
   const view = (i: Item) => (
-    <ItemView key={i.id} item={i} where={where} v={state.v[i.id] ?? ''} onDone={done} n={Math.max(0, born.indexOf(i.id))}
+    <ItemView key={i.id} item={i} where={where} v={state.v[i.id] ?? ''} held={typingIn === i.id && inside?.id === i.id} onDone={done} n={Math.max(0, born.indexOf(i.id))}
       got={i.type !== 'html' && i.text?.includes('{') ? JSON.stringify(arriving(doc, lives, i.id)) : undefined} holes={tool === 'select' && !moving && !wire && !box ? holes[i.id] : undefined} wired={soon.has(i.id) || !!lives[i.id] || (i.type === 'html' && !!Object.keys(arriving(doc, lives, i.id)).length)}
       cls={`${sel.includes(i.id) && !quiet ? 'on' : ''} ${flash.includes(i.id) ? 'flash' : ''} ${born.includes(i.id) && !SHOT ? 'born' : ''} ${showing?.has(i.id) ? 'showing' : ''} ${cased && !cased.has(i.id) ? 'spare' : ''} ${wire?.to === i.id || wire?.from === i.id ? 'target' : ''} ${rubbed.includes(i.id) ? 'rubbed' : ''} ${glow.length ? (glow.includes(i.id) ? 'glow' : 'dim') : ''}`}
       inside={(inside?.id === i.id || !!showing?.has(i.id)) && !DRAWN.has(i.type)} editing={inside?.id === i.id && inside.mode === 'edit'} awake={awake.includes(i.id) ? 2 : step !== null && (sleeps(i) || (showing?.has(i.id) && opens(i))) ? 1 : 0} />
