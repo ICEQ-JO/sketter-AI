@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import { BlockList } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
-import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell, utilityProcess } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, session, shell, utilityProcess } from 'electron'
 import updater from 'electron-updater'
 
 const PORT = Number(process.env.SKITTER_PORT ?? 4747)
@@ -127,6 +127,44 @@ async function shoot({ url, w, h, max, outside: web, tall }) {
   }
 }
 
+/** Websites on the canvas are pages of their own, like tabs in a browser. They keep their own logins and can reach neither Skitter nor this network. */
+const WEB = 'persist:web'
+const known = new Map()
+function reachable(url) {
+  const { protocol, hostname } = new URL(url)
+  const key = `${protocol}//${hostname}`
+  const was = known.get(key)
+  if (was && Date.now() - was.at < 30_000) return was.ok
+  const ok = isPublic(url).catch(() => false)
+  if (known.size > 2000) known.clear()
+  known.set(key, { ok, at: Date.now() })
+  return ok
+}
+function websites() {
+  const web = session.fromPartition(WEB)
+  // Sites turn away browsers they do not know, so this one gives only the name of its engine.
+  web.setUserAgent(web.getUserAgent().replace(/ (?!Mozilla|AppleWebKit|Chrome|Safari)[\w.-]+\/[\d.]+(?= |$)/g, ''))
+  web.webRequest.onBeforeRequest((r, done) => /^(data|blob):/.test(r.url) ? done({}) : reachable(r.url).then((ok) => done({ cancel: !ok }), () => done({ cancel: true })))
+  const fine = (what) => what === 'fullscreen' || what === 'clipboard-sanitized-write'
+  web.setPermissionRequestHandler((_, what, done) => done(fine(what)))
+  web.setPermissionCheckHandler((_, what) => fine(what))
+  app.on('web-contents-created', (_, page) => {
+    if (page.session !== web) return
+    let used = 0
+    page.on('input-event', (_, i) => { if (/^(mouseDown|mouseUp|rawKeyDown|keyDown)$/.test(i.type)) used = Date.now() })
+    page.on('before-input-event', (_, i) => { if (i.type === 'keyDown' && i.key === 'Escape') letGo() })
+    // Sign-in windows open here, so the site hears back. Other new tabs go to the browser, and only after a click.
+    page.setWindowOpenHandler(({ url, disposition }) => {
+      if (Date.now() - used > 2000 || !/^(https?:|about:blank)/.test(url)) return { action: 'deny' }
+      if (disposition === 'new-window') return { action: 'allow', overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } } }
+      outside(url)
+      return { action: 'deny' }
+    })
+  })
+}
+/** Escape pressed inside a page never reaches the canvas by itself. */
+const letGo = () => win?.webContents.executeJavaScript("dispatchEvent(new Event('skitter:leave'))").catch(() => {})
+
 const outside = (url) => /^(https?|mailto):/.test(url) && shell.openExternal(url)
 
 /** No title bar: Skitter runs to the top, with the system's own buttons over it in matching colours. */
@@ -135,8 +173,15 @@ const buttons = (dark = settings.dark ?? nativeTheme.shouldUseDarkColors) => ({ 
 function show() {
   if (win) return win.isMinimized() && win.restore(), win.show(), win.focus()
   const { width = 1360, height = 860, x, y, full } = settings.window ?? {}
-  win = new BrowserWindow({ width, height, x, y, minWidth: 420, minHeight: 480, title: 'Skitter', titleBarStyle: 'hidden', titleBarOverlay: mac || buttons(), ...(mac && { trafficLightPosition: { x: 18, y: 15 } }), icon: path.join(import.meta.dirname, 'icon.png'), autoHideMenuBar: true, backgroundColor: settings.dark ?? nativeTheme.shouldUseDarkColors ? '#121314' : '#f7f8f8', webPreferences: { sandbox: true, spellcheck: false, preload: path.join(import.meta.dirname, 'preload.cjs'), additionalArguments: [`--skitter=${BASE}`] } })
+  win = new BrowserWindow({ width, height, x, y, minWidth: 420, minHeight: 480, title: 'Skitter', titleBarStyle: 'hidden', titleBarOverlay: mac || buttons(), ...(mac && { trafficLightPosition: { x: 18, y: 15 } }), icon: path.join(import.meta.dirname, 'icon.png'), autoHideMenuBar: true, backgroundColor: settings.dark ?? nativeTheme.shouldUseDarkColors ? '#121314' : '#f7f8f8', webPreferences: { sandbox: true, webviewTag: true, spellcheck: false, preload: path.join(import.meta.dirname, 'preload.cjs'), additionalArguments: [`--skitter=${BASE}`] } })
   if (full) win.maximize()
+  win.webContents.on('will-attach-webview', (e, prefs, params) => {
+    if (params.partition !== WEB || !/^https?:/.test(params.src)) return e.preventDefault()
+    delete prefs.preload
+    delete prefs.additionalArguments
+    Object.assign(prefs, { nodeIntegration: false, nodeIntegrationInSubFrames: false, contextIsolation: true, sandbox: true, webSecurity: true, webviewTag: false })
+  })
+  win.webContents.on('before-input-event', (_, i) => { if (i.type === 'keyDown' && i.key === 'Escape' && win.webContents.focusedFrame?.parent) letGo() })
   win.webContents.setWindowOpenHandler(({ url }) => (outside(url), { action: 'deny' }))
   win.webContents.on('will-navigate', (e) => { if (!e.url.startsWith(`${BASE}/`)) e.preventDefault(), outside(e.url) })
   win.on('close', () => save({ window: { ...win.getNormalBounds(), full: win.isMaximized() } }))
@@ -235,6 +280,7 @@ else {
     fs.mkdirSync(home, { recursive: true })
     fs.writeFileSync(script, fs.readFileSync(path.join(import.meta.dirname, 'lib', 'mcp.js')))
     menu()
+    websites()
     updates()
     if (!(await serve())) return app.quit()
     if (process.argv.includes(HIDDEN)) {

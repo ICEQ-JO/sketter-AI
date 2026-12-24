@@ -38,6 +38,13 @@ function Docx({ url, title }: { url: string; title: string }) {
   return <iframe ref={ref} src="/viewer.html" title={title} sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" />
 }
 
+/** The desktop app shows any website. A browser shows only those that allow it. */
+export const APP = !!customElements.get('webview')
+export const isPage = (i: Item) => i.type === 'web' && !!(i.meta?.live || i.meta?.page)
+export const opens = (i: Item) => isPage(i) && (APP || !!i.meta?.frameable)
+type Webview = HTMLElement & { goBack(): void; reload(): void; getURL(): string }
+export const webview = (id: string) => document.querySelector<Webview>(`webview[data-site="${CSS.escape(id)}"]`)
+
 /** Outside pages and players. Only the ones in use are loaded, so a canvas full of them stays light. */
 export const sleeps = (i: Item) => i.type === 'youtube' || i.type === 'embed' || (i.type === 'web' && !!i.meta?.live)
 /** A player keeps running once started. Pages go back to sleep when others are opened. */
@@ -67,11 +74,41 @@ function Still({ item, where, note }: { item: Item; where: Where; note: string }
   )
 }
 
+/** The page itself, over its picture until it has something to show. */
+function Site({ item, where }: { item: Item; where: Where }) {
+  const ref = useRef<HTMLElement>(null)
+  const [ready, setReady] = useState(false)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    const el = ref.current
+    if (!el || !APP) return
+    const ok = () => setReady(true)
+    // -3 is a page that was left before it finished.
+    const bad = (e: Event) => { const x = e as Event & { errorCode: number; isMainFrame: boolean }; if (x.isMainFrame && x.errorCode !== -3) setFailed(true) }
+    const start = () => setFailed(false)
+    el.addEventListener('dom-ready', ok)
+    el.addEventListener('did-fail-load', bad)
+    el.addEventListener('did-start-loading', start)
+    return () => (el.removeEventListener('dom-ready', ok), el.removeEventListener('did-fail-load', bad), el.removeEventListener('did-start-loading', start))
+  }, [])
+  const cls = `site ${ready && !failed ? 'ready' : ''}`
+  return (
+    <>
+      <Still item={item} where={where} note="" />
+      {APP
+        ? <webview ref={ref as never} className={cls} src={item.src} data-site={item.id} partition="persist:web" allowpopups={'true' as never} />
+        : <iframe className={cls} src={item.src} title={item.title} onLoad={() => setReady(true)} sandbox="allow-scripts allow-same-origin allow-forms allow-popups" referrerPolicy="no-referrer" />}
+      {!ready && !failed && <p className="site-note">Loading…</p>}
+      {failed && <p className="site-note">This page could not be loaded.</p>}
+    </>
+  )
+}
+
 function Web({ item, where, live }: { item: Item; where: Where; live: boolean }) {
   const m = item.meta ?? {}
   const [broken, setBroken] = useState(false)
-  if (m.live && live) return <iframe src={item.src} title={item.title} sandbox="allow-scripts allow-same-origin allow-forms allow-popups" referrerPolicy="no-referrer" />
-  if (m.live || m.page) return <Still item={item} where={where} note={m.live ? 'Click to load it.' : ''} />
+  if (live && opens(item)) return <Site item={item} where={where} />
+  if (isPage(item)) return <Still item={item} where={where} note={opens(item) ? 'Click to use it.' : ''} />
   return (
     <div className="web">
       {!item.meta ? <div className="initial loading" /> : m.image && !broken ? <img src={m.image} alt="" referrerPolicy="no-referrer" onError={() => setBroken(true)} /> : <div className="initial">{(m.title ?? item.title)[0]?.toUpperCase()}</div>}

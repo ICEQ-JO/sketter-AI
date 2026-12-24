@@ -5,6 +5,9 @@ What people will notice in each version. The newest is first.
 ## Next
 
 - A new logo.
+- Websites work on the canvas. Click one to scroll it, follow its links and fill in its forms. In the desktop app this includes sites that refuse to be shown inside another page.
+- Point at a video, post, page or document to see that you can click it. When it is small, a second click goes closer.
+- `Esc` leaves a website in the desktop app, also while you are typing in it.
 
 ## 0.5.0, 24 December 2026
 

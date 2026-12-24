@@ -37,7 +37,7 @@ MARKS are requests pinned to things: "mark-1 on api: ...". Change only that, the
 
 MEMORY: edit(remember) keeps a lasting decision or preference for the whole project, for you and later agents. Only what someone will need next time and cannot see on the canvas. edit(forget) drops what no longer holds.
 
-LINKS: YouTube, X, LinkedIn posts, Vimeo, Loom, Figma, Spotify, Google Docs show live. Only use addresses you know are real.
+LINKS: YouTube, X, LinkedIn posts, Vimeo, Loom, Figma, Spotify, Google Docs show live. Any other website is a page of 1200x760 the user can click and use; for a small preview card give size [420,330]. Only use addresses you know are real.
 
 Keep the user's edits. Never invent facts, quotes or numbers.`
 

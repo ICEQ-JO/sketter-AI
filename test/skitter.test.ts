@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { diagram, edit, read, write } from '../src/agent.ts'
+import { diagram, edit, linkOp, read, write } from '../src/agent.ts'
 import { areas } from '../src/areas.ts'
 import { parseDiagram } from '../src/diagram.ts'
 import { inside, route } from '../src/geometry.ts'
@@ -258,6 +258,15 @@ test('[[links]] are found, followed and counted backwards', async () => {
 test('the reader keeps the words and drops the rest', () => {
   const md = article('<body><nav>Menu</nav><article><h2>Title</h2><p>One <a href="https://a.example/x">link</a> &amp; more.</p><ul><li>item</li></ul><pre><code>a &lt; b\n  c</code></pre><script>bad()</script></article><footer>end</footer></body>')
   assert.equal(md, '## Title\n\nOne [link](https://a.example/x) & more.\n\n- item\n\n```\na < b\n  c\n```')
+})
+
+test('a website shows as itself, or as a card when small', async () => {
+  const add = async (more: object, url = 'https://example.com/post') => ((await linkOp(url, more, false)) as { item: Item }).item
+  const page = await add({})
+  assert.deepEqual([page.w, page.h, page.meta?.page], [1200, 760, true])
+  const card = await add({ w: 420, h: 330 })
+  assert.deepEqual([card.w, card.meta], [420, undefined])
+  assert.equal((await add({}, 'https://www.linkedin.com/in/someone')).meta?.page, undefined)
 })
 
 test('more links show live', () => {

@@ -78,7 +78,7 @@ The number on the toolbar shows everything tied to the selected item: arrows, it
 - **Shapes and arrows**: hand-drawn or clean, nine shapes, five fills. Arrows connect to anything, including frames, videos and files.
 - **Sections**: move a section and its contents move too. When you present, each section is a slide.
 - **Frames**: anything HTML, CSS and JavaScript can draw. Each runs sandboxed, away from the app and your files.
-- **Links**: YouTube, X, LinkedIn posts, Vimeo, Loom, Figma, Spotify, SoundCloud, TikTok, Instagram, Reddit, Google Maps, Google Docs, CodePen. A PDF link becomes the PDF. Other pages become preview cards, and **Reader** keeps a copy of their words beside them. **Whole page** shows a picture of a site that blocks embedding, which you can scroll. Videos, embeds and live pages load only when you click them, so many of them stay light.
+- **Links**: YouTube, X, LinkedIn posts, Vimeo, Loom, Figma, Spotify, SoundCloud, TikTok, Instagram, Reddit, Google Maps, Google Docs, CodePen. A PDF link becomes the PDF. Any other website is a page you click and use: scroll it, follow its links, fill in its forms. **Card** makes it small, and **Reader** keeps a copy of its words beside it. Many sites refuse to be shown inside another page. The desktop app opens them anyway, and in a browser you get a picture that scrolls. Videos, embeds and websites load only when you click them, so many of them stay light.
 - **Files**: PDF with selectable text, DOCX, images, video, audio, HTML, Markdown, CSV tables, text and code. PPTX and XLSX need LibreOffice installed. Search looks inside them.
 - **Notes, text and pen drawings.**
 
