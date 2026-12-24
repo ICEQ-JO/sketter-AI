@@ -16,7 +16,7 @@
 <script type="module" src="/src/main.tsx"></script>
 </head>
 <body>
-<a class="skip" href="#run">Skip to install</a>
+<a class="skip" href="#run">Skip to download</a>
 <canvas id="sky" aria-hidden="true"></canvas>
 
 <header class="bar">
@@ -38,7 +38,7 @@
     <div class="hero">
       <h1>One canvas for you and your agent</h1>
       <p>Draw it, drop it in, or ask for it. Your agent works beside you, sees what you change and remembers what you decide.</p>
-      <div class="acts"><a class="solid" href="#connect">Give it to your agent</a><a class="line" href="#run">Run it yourself</a><a class="line" href="#film" data-play>Watch the film</a></div>
+      <div class="acts"><a class="solid" href="#run" data-get>Download</a><a class="line" href="#connect">Give it to your agent</a><a class="line" href="#film" data-play>Watch the film</a></div>
       <p class="hint" id="hint">Scroll to fly. Drag to look around.</p>
     </div>
   </section>
@@ -103,16 +103,17 @@
     </div>
   </section>
 
-  <section class="stop" id="run" data-name="Run it">
+  <section class="stop" id="run" data-name="Download">
     <div class="split">
       <div class="say">
-        <h2>Yours, on your computer</h2>
-        <p>Free, MIT licensed, no account. You need Node 22.18 or newer.</p>
-        <div class="code"><pre id="c1">git clone https://github.com/ICEQ-JO/sketter-AI.git
-cd sketter-AI
-npm install
-npm start</pre><button type="button" data-copy="c1">Copy</button></div>
-        <p>That opens it at localhost:4747. <a href="#connect">Or let your agent do all of this</a></p>
+        <h2>Download it, open it</h2>
+        <p>Free, MIT licensed, no account. It runs on your computer.</p>
+        <ul id="gets">
+          <li data-os="win"><b>Windows</b><span><a class="line" href="https://github.com/ICEQ-JO/sketter-AI/releases/latest/download/Skitter-win-x64.exe">Download</a></span><small>If Windows warns you: More info, then Run anyway.</small></li>
+          <li data-os="mac"><b>Mac</b><span><a class="line" href="https://github.com/ICEQ-JO/sketter-AI/releases/latest/download/Skitter-mac-arm64.dmg">Apple chip</a><a class="line" href="https://github.com/ICEQ-JO/sketter-AI/releases/latest/download/Skitter-mac-x64.dmg">Intel</a></span><small>If the Mac blocks it: System Settings, Privacy &amp; Security, Open Anyway.</small></li>
+          <li data-os="linux"><b>Linux</b><span><a class="line" href="https://github.com/ICEQ-JO/sketter-AI/releases/latest/download/Skitter-linux-x86_64.AppImage">AppImage</a><a class="line" href="https://github.com/ICEQ-JO/sketter-AI/releases/latest/download/Skitter-linux-amd64.deb">.deb</a></span><small>AppImage: right-click, Properties, allow it to run.</small></li>
+        </ul>
+        <p class="fine">Skitter has no paid signing certificate yet, so your computer may warn you the first time. The code is open: <a href="https://github.com/ICEQ-JO/sketter-AI">read it</a> or <a href="https://github.com/ICEQ-JO/sketter-AI#run-it-from-the-code">run it from the code</a>.</p>
       </div>
       <div class="files">
         <p>Everything you make is a plain file.</p>
@@ -148,7 +149,7 @@ npm start</pre><button type="button" data-copy="c1">Copy</button></div>
 <section id="all" data-name="All of it">
   <h2>All of that was one canvas</h2>
   <p>Now make yours. If you like it, a star helps other people find it.</p>
-  <div class="acts"><a class="solid" href="https://github.com/ICEQ-JO/sketter-AI"><svg class="star" viewBox="0 0 16 16" aria-hidden="true"><path d="m8 .8 2.200 4.700 5 .7-3.600 3.600.9 5.100L8 12.500l-4.500 2.400.9-5.100L.8 6.200l5-.7z" /></svg>Star it on GitHub</a><a class="line" href="#connect">Get Skitter</a><a class="line" href="#top">Fly again</a></div>
+  <div class="acts"><a class="solid" href="#run" data-get>Download</a><a class="line" href="https://github.com/ICEQ-JO/sketter-AI"><svg class="star" viewBox="0 0 16 16" aria-hidden="true"><path d="m8 .8 2.200 4.700 5 .7-3.600 3.600.9 5.100L8 12.500l-4.500 2.400.9-5.100L.8 6.200l5-.7z" /></svg>Star it on GitHub</a><a class="line" href="#top">Fly again</a></div>
   <p class="fine">Click any part to go back to it. Photos and archive film: NASA.</p>
 </section>
 <div id="run-way" aria-hidden="true"></div>
