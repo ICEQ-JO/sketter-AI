@@ -61,7 +61,7 @@ export function Suggest({ field, keys, where, id }: { field: RefObject<HTMLDivEl
       range.setStart(now.node, Math.max(0, now.from - 2))
       range.setEnd(now.node, now.to)
       const b = range.getClientRects()[0] ?? el.getBoundingClientRect()
-      setPlace({ left: Math.max(8, Math.min(b.left, innerWidth - Math.min(388, innerWidth - 16))), ...(b.bottom + 330 > innerHeight && b.top > innerHeight / 2 ? { bottom: innerHeight - b.top + 8 } : { top: b.bottom + 8 }) })
+      setPlace({ left: Math.max(8, Math.min(b.left, innerWidth - 8 - Math.min(380, innerWidth - 16))), ...(b.bottom + 330 > innerHeight && b.top > innerHeight / 2 ? { bottom: innerHeight - b.top + 8 } : { top: b.bottom + 8 }) })
     }
     const go = () => void look()
     el.addEventListener('input', go)
