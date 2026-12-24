@@ -11,9 +11,10 @@ import { useLive } from './live.ts'
 import type { Arrow, Draft as Drawing, End, Item, Op, Push, ShapeKind, Side, State } from '../src/types.ts'
 import type { Info } from './App.tsx'
 import { brainNow } from './brain.tsx'
-import { ops as sendOps, post, upload, type Where } from './api.ts'
+import { measure, ops as sendOps, post, upload, type Where } from './api.ts'
 import { bounds, Camera, type Rect } from './camera.ts'
 import { ChatPanel } from './chat.tsx'
+import { Cull } from './cull.ts'
 import { Connect } from './connect.tsx'
 import { Dunes } from './dither.tsx'
 import { NewName } from './home.tsx'
@@ -24,7 +25,7 @@ import { Update } from './update.tsx'
 import { CodePanel, NotesPanel, Help, InsertMenu, lookOf, LookPanel, Menu, Palette, SHAPE_ICONS, StyleBar, type Action, type Look } from './panels.tsx'
 import { Presenting, walk, type At } from './present.tsx'
 import { MapPanel, placeAt, Signs, type Saved } from './places.tsx'
-import { ArrowView, inkPath } from './shapes.tsx'
+import { ArrowLabel, ArrowView, inkPath } from './shapes.tsx'
 import { Edges, Navigator, step as stepHunt, type Hunt, type Stop } from './nav.tsx'
 import { cameFrom, flipTheme, keys, pretty, SHOT, type Say } from './util.ts'
 
@@ -259,7 +260,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       if (e.origin === 'https://platform.twitter.com') {
         const call = e.data?.['twttr.embed']
         const f = [...document.querySelectorAll<HTMLIFrameElement>('[data-embed]')].find((x) => x.contentWindow === e.source)
-        if (call?.method === 'twttr.private.resize' && f) post('measure', { ...where, id: f.dataset.embed, h: call.params?.[0]?.height }, true)
+        if (call?.method === 'twttr.private.resize' && f) measure(where, { id: f.dataset.embed!, h: call.params?.[0]?.height })
         return
       }
       if (!e.data?.sk) return
@@ -269,7 +270,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       if (!f || !id || !item || !f.dataset.current) return
       const d = e.data
       if (d.sk === 'size') {
-        if (item.auto && Math.abs(d.h - item.h) > 3) post('measure', { ...where, id, h: d.h }, true)
+        if (item.auto && Math.abs(d.h - item.h) > 3) measure(where, { id, h: d.h })
         const s = seen.current.get(id) ?? {}
         s.fit = d.wide > 6 ? `content is ${d.wide}px wider than the frame` : d.over > 6 && (!item.auto || Math.abs(d.h - item.h) <= 3) ? `content is ${d.over}px taller than the ${item.w}x${item.h} frame, so the bottom is cut off` : undefined
         seen.current.set(id, s)
@@ -369,6 +370,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   // Where you have been, so there is always a way back.
   const trail = useRef<{ list: Stop[]; at: number }>({ list: [], at: -1 })
   const edges = useRef(() => {})
+  const cull = useMemo(() => new Cull(cam), [cam])
   const resting = useRef(0)
   const settled = useRef(() => {})
   const barAt = useRef<Rect | null>(null)
@@ -401,6 +403,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       map.current()
       signs.current()
       edges.current()
+      cull.check()
       clearTimeout(resting.current)
       resting.current = window.setTimeout(() => settled.current(), 450)
     }
@@ -446,6 +449,11 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
 
 
   const all = useMemo(() => (doc?.items ?? []).filter((i) => i.type !== 'mark'), [doc?.items])
+  useLayoutEffect(() => {
+    if (SHOT || !doc) return
+    cull.set(all, doc.arrows, inside ? [...sel, inside.id] : sel)
+  }, [cull, all, doc?.arrows, sel, inside, ready])
+  useEffect(() => cull.stop, [cull])
   const marks = useMemo(() => (doc?.items ?? []).filter((i) => i.type === 'mark'), [doc?.items])
   const find = (id: string) => live.current.state?.doc.items.find((i) => i.id === id)
   const hit = (i: Rect, p: P, pad = 0) => p.x >= i.x - pad && p.x <= i.x + i.w + pad && p.y >= i.y - pad && p.y <= i.y + i.h + pad
@@ -1422,15 +1430,20 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const dots = dotted && !quiet && !tiny(get(dotted)) ? get(dotted) : undefined
   const drawn = !!one && DRAWN.has(one.type)
 
-  const drawArrow = (a: Arrow) => {
-    if (wire?.id === a.id || (showing && ![a.from, a.to].every((e) => typeof e === 'string' && showing.has(e)))) return null
+  const drawArrow = (a: Arrow): [ReactNode, ReactNode] => {
+    if (wire?.id === a.id || (showing && ![a.from, a.to].every((e) => typeof e === 'string' && showing.has(e)))) return [null, null]
     const live = moveArrow[a.id] ? { ...a, ...moveArrow[a.id] } : a
     const r = route(live, get)
-    return r && (
-      <ArrowView key={a.id} a={live} r={r} on={sel.includes(a.id) && !quiet} flash={flash.includes(a.id)} editing={inside?.id === a.id} fade={rubbed.includes(a.id)} born={born.indexOf(a.id)} carries={carried(live, lives)} flowing={flowing.includes(a.from as string)}
-        onLabel={(label) => (setInside(null), label !== (a.label ?? '') && run({ op: 'set-arrow', id: a.id, props: { label } }))} />
-    )
+    if (!r) return [null, null]
+    const carries = carried(live, lives)
+    const all = { a: live, r, editing: inside?.id === a.id, fade: rubbed.includes(a.id), born: born.indexOf(a.id), carries }
+    return [
+      <ArrowView key={a.id} {...all} on={sel.includes(a.id) && !quiet} flash={flash.includes(a.id)} flowing={flowing.includes(a.from as string)} />,
+      <ArrowLabel key={a.id} {...all} onLabel={(label) => (setInside(null), label !== (a.label ?? '') && run({ op: 'set-arrow', id: a.id, props: { label } }))} />,
+    ]
   }
+  const tied = (a: Arrow) => typeof a.from === 'string' && typeof a.to === 'string'
+  const [under, above] = [doc.arrows.filter(tied).map(drawArrow), doc.arrows.filter((a) => !tied(a)).map(drawArrow)]
   const wired = wire && route({ ...wire, ...(wire.id && { ...doc.arrows.find((a) => a.id === wire.id), ...wire }) }, get)
   const view = (i: Item) => (
     <ItemView key={i.id} item={i} where={where} v={state.v[i.id] ?? ''} onDone={done} n={Math.max(0, born.indexOf(i.id))}
@@ -1471,20 +1484,23 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
         {!quiet && !small && <Edges parts={parts} cam={cam} refresh={edges} onGo={visit} />}
         <div className="world" ref={world}>
           {items.filter((i) => i.type === 'section').map(view)}
-          <svg className="lines">{doc.arrows.filter((a) => typeof a.from === 'string' && typeof a.to === 'string').map(drawArrow)}</svg>
+          <svg className="lines">{under.map((x) => x[0])}</svg>
+          <div className="labels">{under.map((x) => x[1])}</div>
           {items.filter((i) => i.type !== 'section').map(view)}
           {!SHOT && step === null && sketches.map((d) => (
             <div key={d.chat} className="sketches">
               {d.items.filter((i) => i.type === 'section').map(view)}
-              <svg className="lines">{d.arrows.map((a) => { const r = route(a, get); return r && <ArrowView key={a.id} a={a} r={r} on={false} flash={false} editing={false} onLabel={() => {}} /> })}</svg>
+              <svg className="lines">{d.arrows.map((a) => { const r = route(a, get); return r && <ArrowView key={a.id} a={a} r={r} /> })}</svg>
+              <div className="labels">{d.arrows.map((a) => { const r = route(a, get); return r && <ArrowLabel key={a.id} a={a} r={r} /> })}</div>
               {d.items.filter((i) => i.type !== 'section').map((i) => (i.type === 'html' ? <Sketch key={i.id} item={i} html={d.html[i.id] ?? ''} code={!!d.code?.includes(i.id)} project={where.project} /> : !items.some((o) => o.id === i.id) && view(i)))}
             </div>
           ))}
           <svg className="lines">
-            {doc.arrows.filter((a) => typeof a.from !== 'string' || typeof a.to !== 'string').map(drawArrow)}
+            {above.map((x) => x[0])}
             {wired && <ArrowView a={{ ...only(brush('arrow'), 'arrow'), ...(wire!.id && doc.arrows.find((a) => a.id === wire!.id)), ...wire!, id: 'draft' }} r={wired} />}
             {stroke && <path className="live-ink" style={{ '--c': `var(--c-${brush('ink').color ?? 'ink'})` } as React.CSSProperties} d={livePath(stroke, brush('ink').weight)} />}
           </svg>
+          <div className="labels">{above.map((x) => x[1])}</div>
 
           <div className="over">
             {step === null && <Marks marks={marks.map((m) => ({ ...m, ...ride(m) }))} open={draft?.id} doing={working && !SHOT} done={ticked} onOpen={(m) => setDraft({ ...m, text: m.text ?? '' })} />}

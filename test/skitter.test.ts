@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { outside } from '../web/cull.ts'
 import { diagram, edit, read, write } from '../src/agent.ts'
 import { areas } from '../src/areas.ts'
 import { deck } from '../src/deck.ts'
@@ -413,4 +414,26 @@ test('a note an agent resizes keeps fitting its text', async () => {
   assert.equal(of('idea').w, 760)
   assert.equal(of('idea').auto, true)
   assert.equal(of('pic').auto, false)
+})
+
+test('only what is out of sight is hidden, and never what still has work to do', () => {
+  const thing = (id: string, x: number, more = {}) => ({ id, type: 'shape' as const, title: '', x, y: 0, w: 100, h: 100, ...more })
+  const items = [thing('here', 0), thing('edge', 990), thing('far', 5000), thing('page', 5000, { type: 'html' }), thing('live', 5000, { type: 'note', text: '{rate} a day' }), thing('held', 5000)]
+  const arrows = [{ id: 'across', from: 'here', to: 'far' }, { id: 'away', from: 'far', to: 'page' }, { id: 'loose', from: { x: 9000, y: 0 }, to: 'far' }, { id: 'dragged', from: 'held', to: 'far' }]
+  const off = outside(items, arrows, { x: 0, y: 0, w: 1000, h: 800 }, (id) => id === 'held')
+  assert.deepEqual([...off].sort(), ['away', 'far', 'loose'])
+})
+
+test('sizes measured together are saved and sent once', async () => {
+  const b = board()
+  await write(b, [{ id: 'one', text: 'One', x: 0, y: 0 }, { id: 'under', text: 'Two', x: 0, y: 200 }, { id: 'aside', text: 'Three', x: 900, y: 0 }], undefined, false)
+  let sent = 0
+  b.listeners.add(() => sent++)
+  b.measureAll([{ id: 'one', h: 400 }, { id: 'aside', h: 90 }, { id: 'gone', h: 90 }])
+  const of = (id: string) => b.snap.doc.items.find((i) => i.id === id)!
+  assert.equal(sent, 1)
+  assert.deepEqual([of('one').h, of('aside').h], [400, 90])
+  assert.ok(of('under').y >= 400) // still pushed clear
+  b.measureAll([{ id: 'one', h: 400 }])
+  assert.equal(sent, 1) // nothing new, nothing sent
 })

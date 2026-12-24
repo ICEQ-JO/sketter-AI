@@ -32,10 +32,9 @@ export class Camera {
     const b = this.box()
     const [tx, ty] = [b.width / 2 - this.x * this.k, b.height / 2 - this.y * this.k]
     this.world.style.transform = `translate(${tx}px, ${ty}px) scale(${this.k})`
-    // Resizing every label on a very full canvas is slow, so there it waits until the zoom ends.
-    const full = this.world.childElementCount > 250
-    if (!full) this.ik()
-    else (this.world.lastElementChild as HTMLElement).style.setProperty('--ik', String(1 / this.k))
+    // The handles always keep their size. Resizing every name restyles the whole canvas, so they follow in steps too small to notice, and on a very full canvas when the zoom ends.
+    ;(this.world.lastElementChild as HTMLElement).style.setProperty('--ik', String(1 / this.k))
+    if (Math.abs(Math.log(this.k / (this.scale || 1e-9))) > 0.12 && this.world.childElementCount < 250) this.ik()
     let step = 24 * this.k
     while (step < 14) step *= 4
     while (step > 60) step /= 2

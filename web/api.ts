@@ -14,6 +14,21 @@ export async function post<T = Record<string, unknown>>(action: string, data: ob
   return null
 }
 
+/** Sizes the browser found. They go together, because a new diagram measures all of its boxes at the same moment. */
+const sizes = new Map<string, { where: Where; list: Map<string, { id: string; h: number; w?: number }> }>()
+export function measure(where: Where, m: { id: string; h: number; w?: number }) {
+  const key = `${where.project}/${where.canvas}`
+  if (!sizes.has(key)) {
+    sizes.set(key, { where, list: new Map() })
+    setTimeout(() => {
+      const list = [...sizes.get(key)!.list.values()]
+      sizes.delete(key)
+      post('measure', { project: where.project, canvas: where.canvas, list }, true)
+    }, 40)
+  }
+  sizes.get(key)!.list.set(m.id, m)
+}
+
 export const ops = (w: Where, list: Op[]) => post<{ ids: string[] }>('ops', { ...w, ops: list })
 
 export async function upload(w: Where, f: File, at: { x: number; y: number }, size?: { w: number; h: number }) {

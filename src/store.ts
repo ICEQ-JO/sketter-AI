@@ -470,32 +470,36 @@ export class Board {
     throw new Oops(`Not applied. ${clash.every((e) => e.by === 'user') ? 'The user' : 'Someone'} edited this after you last looked.\n${news}\nRead it again, keep their change, and resend.`)
   }
 
-  /** The browser measured a frame. Grow it, and push down whatever it now covers. */
   measure(id: string, h: number, w?: number) {
-    const item = this.snap.doc.items.find((i) => i.id === id)
-    if (item?.type === 'shape' && h > item.h && h < 4000) {
-      // Shapes only ever grow, to fit their text.
-      const before = this.snap
-      const doc = structuredClone(before.doc)
-      doc.items.find((i) => i.id === id)!.h = Math.ceil(h)
-      this.snap = { ...before, doc }
-      this.save(before)
-      return this.push('user', [])
-    }
-    if (item?.type === 'text' && w && Number.isFinite(w) && Math.abs(w - item.w) > 2) {
-      const before = this.snap
-      const doc = structuredClone(before.doc)
-      Object.assign(doc.items.find((i) => i.id === id)!, { w: Math.ceil(w), h: Math.ceil(h) })
-      this.snap = { ...before, doc }
-      this.save(before)
-      return this.push('user', [])
-    }
-    if (!item?.auto || !Number.isFinite(h)) return
-    h = Math.max(item.type === 'html' ? 80 : 20, Math.min(12000, Math.round(h)))
-    if (Math.abs(item.h - h) < 3) return
+    this.measureAll([{ id, h, w }])
+  }
+  /** What the browser measured, all at once: a new diagram measures every box, and each save sends the whole canvas. */
+  measureAll(list: { id: string; h: number; w?: number }[]) {
     const before = this.snap
     const doc = structuredClone(before.doc)
-    const me = doc.items.find((i) => i.id === id)!
+    const grown = list.map((m) => this.fit(doc, m.id, m.h, m.w))
+    if (!grown.some(Boolean)) return
+    if (grown.includes('pushed')) tether(before.doc, doc, false)
+    this.snap = { ...before, doc }
+    this.save(before)
+    this.push('user', [])
+  }
+  /** Give one thing its measured size, and push down whatever it now covers. */
+  private fit(doc: Doc, id: string, h: number, w?: number): 'grown' | 'pushed' | undefined {
+    const me = doc.items.find((i) => i.id === id)
+    if (!me) return
+    if (me.type === 'shape' && h > me.h && h < 4000) {
+      // Shapes only ever grow, to fit their text.
+      me.h = Math.ceil(h)
+      return 'grown'
+    }
+    if (me.type === 'text' && w && Number.isFinite(w) && Math.abs(w - me.w) > 2) {
+      Object.assign(me, { w: Math.ceil(w), h: Math.ceil(h) })
+      return 'grown'
+    }
+    if (!me.auto || !Number.isFinite(h)) return
+    h = Math.max(me.type === 'html' ? 80 : 20, Math.min(12000, Math.round(h)))
+    if (Math.abs(me.h - h) < 3) return
     const clear = doc.items.filter((o) => o !== me && !hits(me, o)).map((o) => o.id)
     me.h = h
     const queue = [me]
@@ -507,10 +511,7 @@ export class Board {
           queue.push(o)
         }
     }
-    tether(before.doc, doc, false)
-    this.snap = { ...before, doc }
-    this.save(before)
-    this.push('user', [])
+    return 'pushed'
   }
 
   /** Take back everything since a moment, as one step that can itself be undone. */
