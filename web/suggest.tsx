@@ -59,7 +59,8 @@ export function Suggest({ field, keys, where, id }: { field: RefObject<HTMLDivEl
     el.addEventListener('input', go)
     return () => ((asked = -1), el.removeEventListener('input', go))
   }, [where, id])
-  useEffect(() => list.current?.children[at]?.scrollIntoView({ block: 'nearest' }), [at])
+  // In newer browsers scrollIntoView returns a promise, and React would try to run it as the clean-up.
+  useEffect(() => void list.current?.children[at]?.scrollIntoView({ block: 'nearest' }), [at])
   keys.current = (e) => {
     if (!found.length || !/^(Arrow(Up|Down)|Enter|Tab|Escape)$/.test(e.key)) return false
     e.preventDefault()

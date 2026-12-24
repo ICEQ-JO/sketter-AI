@@ -264,8 +264,10 @@ export function picks(boards: Board[], links: Links, here: Place, q: string, not
       if (name !== i.id) look(name, { ...at, id: i.id, name, type: i.shape ?? i.type }, b, i)
     }
   }
-  return found.sort((a, b) => a.rank - b.rank || (want ? a.name.length - b.name.length : 0)).slice(0, 8).flatMap(({ ref, item, board }) => {
+  return found.sort((a, b) => a.rank - b.rank || (want ? a.name.length - b.name.length : 0)).slice(0, 60).flatMap(({ ref, item, board }) => {
     const w = words(ref, here, links.go)
+    // A note that starts with a sentence is linked by its first words, not by all of them.
+    if (w && ref.id && ref.name.length > LONG && fits(ref.name)) w.label = `${ref.name.slice(0, 28).replace(/\s+\S*$/, '')}…`
     const area = item && board.snap.doc.items.find((s) => s !== item && s.type === 'section' && s.title && inside(s, item))?.title
     return w ? [{ ...ref, ...w, color: item?.color, area }] : []
   })

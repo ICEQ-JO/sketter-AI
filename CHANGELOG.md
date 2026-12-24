@@ -11,6 +11,7 @@ What people will notice in each version. The newest is first.
 - The link map can show this canvas, this project or everything, and you can drag and zoom it.
 - Links in frames show as links, without their brackets.
 - You are told when you delete something other things link to.
+- If something breaks, you get a message and a way back instead of an empty page.
 - Fixed: `Ctrl F` did not find words inside frames and files on the canvas you are on.
 - Fixed: a new note had a shadow larger than itself, plain buttons in dark frames could not be read, and Undo in a message could take back a later change.
 

@@ -388,6 +388,8 @@ test('the list to link to starts close by, and tells twins apart', () => {
   assert.equal(address(store.get('demo', 'other'), 'x', store.all(), store.links().go), '[[demo/other#Cell|Cell]]')
   const see = (name: string) => peek(store.resolve('demo', 'main', name), store.all(), store.links())
   assert.deepEqual([see('Biology')?.holds, see('other')?.count, see('nope')], [['Cell'], 2, null])
+  add('main', 'long', 'Plants make food out of light, water and the air around them')
+  assert.deepEqual(list('plants').map((p) => p.label), ['Plants make food out of…'])
 })
 
 test('links read backwards come with their sentence, and plain mentions can be linked', async () => {
