@@ -14,6 +14,7 @@ What people will notice in each version. The newest is first.
 - One slide turns into the next at once, with no empty screen in between, and the edges of the screen take the slide's color.
 - `G` shows all slides as pictures. A click goes on, `B` makes the screen dark, and the talk has an end.
 - Fixed: a frame as high as its window kept growing, and older slides were pushed out of their deck by it.
+- Fixed: forms inside a frame did nothing when sent, with the button or with Enter.
 - Fixed: `Esc` with the list open ended the talk, and keys pressed quickly were lost.
 
 ## 0.6.1, 24 December 2026
