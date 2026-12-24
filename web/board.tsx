@@ -578,6 +578,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     const i = a ?? all.find((x) => x.type === 'section' && (x.title.toLowerCase() === n || bare(x.title) === n)) ?? all.find((x) => (x.title || x.text?.split('\n')[0] || '').toLowerCase() === n) ?? parts.find((x) => starts(x.name)) ?? all.find((x) => x.type === 'section' && (starts(x.title) || starts(bare(x.title))))
     return i && (() => visit(i))
   }
+  const within = (q: string): Promise<string[]> => fetch(`/api/search?${new URLSearchParams({ q, project: where.project, canvas: where.canvas })}`).then((x) => x.json()).then((r) => r.found.map((f: { id: string }) => f.id), () => [])
   const elsewhere = async (q: string): Promise<Action[]> => {
     const r: { found: { project: string; canvas: string; id: string; text: string; area?: string }[] } = await fetch(`/api/search?q=${encodeURIComponent(q)}`).then((x) => x.json(), () => ({ found: [] }))
     return r.found.filter((f) => f.project !== where.project || f.canvas !== where.canvas).slice(0, 30).map((f) => ({ name: f.text, group: `${pretty(f.canvas)}${f.area ? `, ${f.area}` : ''}`, run: () => openRef({ ...f, name: f.text }) }))
@@ -1635,7 +1636,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
               <button onClick={boardMenu} aria-haspopup="menu"><span>{pretty(where.project)}</span><b>{pretty(where.canvas)}</b><ChevronDown /></button>
             </div>
             <Navigator parts={parts} items={all} here={here} trail={trail.current.list} at={trail.current.at} canBack={trail.current.at > 0 || cameFrom()} canForward={trail.current.at < trail.current.list.length - 1} onBack={() => jump(-1)} onForward={() => jump(1)} onStop={(n) => jump(n - trail.current.at)}
-              saved={saved} onView={(v) => cam.to(v)} onSave={saveView} open={seeking} setOpen={setSeeking} hunt={hunt} setHunt={setHunt} onGo={visit} onAll={() => fit()} mapOn={mapOn} setMap={setMapOn} elsewhere={elsewhere} cam={cam} keyName={keys} />
+              saved={saved} onView={(v) => cam.to(v)} onSave={saveView} open={seeking} setOpen={setSeeking} hunt={hunt} setHunt={setHunt} onGo={visit} onAll={() => fit()} mapOn={mapOn} setMap={setMapOn} elsewhere={elsewhere} inside={within} cam={cam} keyName={keys} />
             {lost && !sketches.length && <button className="ui lost" onClick={() => (setLost(false), trail.current.at > 0 ? jump(-1) : fit())}><ArrowLeft />Nothing here. Back to your work</button>}
             {mapOn && <MapPanel list={parts} items={all} saved={saved} at={{ area: here.area ?? undefined, section: here.section }} onGo={visit} onView={(v) => cam.to(v)} onSave={saveView} onForget={(n) => keep(saved.filter((_, i) => i !== n))} onClose={() => setMapOn(false)} />}
             {(pop === 'rename' || pop === 'canvas') && (

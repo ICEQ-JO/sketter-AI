@@ -774,12 +774,13 @@ export class Store {
   }
 
   /** Find words anywhere: in every canvas, box, note, frame and thread title. */
-  search(q: string) {
+  search(q: string, only?: Place) {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean)
     if (!words.length) return []
     const out: { project: string; canvas: string; id: string; text: string; type: string; area?: string }[] = []
     for (const { project, canvases } of this.names())
       for (const canvas of canvases) {
+        if (only && (project !== only.project || canvas !== only.canvas)) continue
         const { doc, html } = this.get(project, canvas).snap
         const parts = areas(doc.items)
         const sections = doc.items.filter((i) => i.type === 'section')
@@ -795,10 +796,10 @@ export class Store {
           const at = Math.max(0, low.indexOf(words[0]) - 24)
           const home = sections.find((s) => s !== i && inside(s, i)) ?? i
           out.push({ project, canvas, id: i.id, type: i.shape ?? i.type, text: `${at ? '…' : ''}${text.slice(at, at + 90)}`, area: home !== i ? home.title : parts.find((p) => p.rest.includes(i))?.name || undefined })
-          if (++n >= 12) break
+          if (++n >= (only ? 80 : 12)) break
         }
       }
-    return out.slice(0, 60)
+    return out.slice(0, 80)
   }
 
   rename(project: string, canvas: string | undefined, to: string) {

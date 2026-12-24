@@ -140,6 +140,7 @@ export function LinkMap({ where, onGo, onClose }: { where: Where; onGo: (r: Ref)
   const [, draw] = useState(0)
   useEffect(() => {
     ref.current!.showModal()
+    ref.current!.focus() // or the first button looks chosen
     fetch('/api/linkmap').then((r) => r.json()).then(setRaw, () => {})
   }, [])
   const data = useMemo(() => {
@@ -210,7 +211,7 @@ export function LinkMap({ where, onGo, onClose }: { where: Where; onGo: (r: Ref)
     return [{ d, y }]
   })
   return (
-    <dialog className="linkmap" ref={ref} aria-label="Link map" onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}>
+    <dialog className="linkmap" tabIndex={-1} ref={ref} aria-label="Link map" onClose={onClose} onClick={(e) => e.target === ref.current && onClose()}>
       <header>
         <h2>Link map</h2>
         <p>{projects.length > 1 && projects.filter((p) => data?.dots.some((d) => d.project === p)).slice(0, 8).map((p) => <span key={p} style={hue(p)}>{pretty(p)}</span>)}</p>

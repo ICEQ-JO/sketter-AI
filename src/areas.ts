@@ -1,5 +1,6 @@
 import { inside, type Rect } from './geometry.ts'
 import { loose, type Item } from './types.ts'
+import { WIKI } from './wiki.ts'
 
 /** A named part of a canvas: a big heading and everything gathered under it, or a slide and what stands beside it. */
 export type Area = { id: string; name: string; x: number; y: number; w: number; h: number; sections: Item[]; rest: Item[]; slide?: Item }
@@ -11,7 +12,7 @@ export const around = (box: Rect[]): Rect => {
 const row = (a: Item, b: Item) => (Math.abs(a.y - b.y) < 120 ? a.x - b.x : a.y - b.y)
 const split = (list: Item[]) => ({ sections: list.filter((i) => i.type === 'section').sort(row), rest: list.filter((i) => i.type !== 'section').sort(row) })
 export const heading = (i: Item) => i.type === 'text' && (i.size ?? 52) >= 36 && !!i.text?.trim()
-export const nameOf = (i: Item) => (i.title || i.text?.split('\n')[0] || i.id).trim()
+export const nameOf = (i: Item) => (i.title || i.text?.split('\n')[0].replace(WIKI, (_, t, l) => l ?? t) || i.id).trim()
 
 /** Where to go for a part: the slide itself, not the long row beside it. */
 export const spotOf = (a: Area): Rect => a.slide ?? a

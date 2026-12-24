@@ -909,6 +909,7 @@ webview.site { display: flex; }
 .links .add svg { width: 14px; }
 
 .linkmap { width: min(1240px, calc(100vw - 32px)); height: min(800px, calc(100dvh - 32px)); max-width: none; max-height: none; overflow: hidden; }
+.linkmap:focus { outline: none; }
 .linkmap[open] { display: flex; flex-direction: column; }
 .linkmap header { display: flex; align-items: center; gap: 14px; padding: 14px 14px 10px 20px; }
 .linkmap h2 { font: 400 26px/1 var(--pixel); letter-spacing: 0; white-space: nowrap; }

@@ -22,7 +22,7 @@ type Props = {
   parts: Area[]; items: Item[]; here: { area?: string; section?: string }; trail: Stop[]; at: number; canBack: boolean; canForward: boolean
   onBack: () => void; onForward: () => void; onStop: (n: number) => void; saved: Saved[]; onView: (v: View) => void; onSave: () => void
   open: boolean; setOpen: (on: boolean) => void; hunt: Hunt | null; setHunt: (h: Hunt | null) => void; onGo: (r: Rect) => void; onAll: () => void
-  mapOn: boolean; setMap: (on: boolean) => void; elsewhere: (q: string) => Promise<Action[]>; cam: Camera; keyName: (k: string) => string
+  mapOn: boolean; setMap: (on: boolean) => void; elsewhere: (q: string) => Promise<Action[]>; inside: (q: string) => Promise<string[]>; cam: Camera; keyName: (k: string) => string
 }
 
 /** Back, forward, where you are, and where you could go. Works like the address bar of a browser. */
@@ -34,7 +34,12 @@ export function Navigator(p: Props) {
   const input = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
   const from = useRef<View | null>(null) // where you were before looking around
-  const found = useMemo(() => seek(items, q), [q, items])
+  // Words in frames and files are on the server. They come after what is written on the canvas itself.
+  const [deep, setDeep] = useState<{ q: string; ids: string[] }>({ q: '', ids: [] })
+  const found = useMemo(() => {
+    const near = seek(items, q)
+    return deep.q === q ? [...near, ...items.filter((i) => deep.ids.includes(i.id) && !near.includes(i))].slice(0, 80) : near
+  }, [q, items, deep])
   const sections = useMemo(() => items.filter((i) => i.type === 'section'), [items])
   const area = parts.find((a) => a.id === here.area && a.name)
   const section = sections.find((s) => s.id === here.section)
@@ -50,7 +55,7 @@ export function Navigator(p: Props) {
   useEffect(() => {
     if (!open || q.trim().length < 2) return setMore([])
     let gone = false
-    const t = setTimeout(() => p.elsewhere(q).then((r) => !gone && setMore(r.slice(0, 8))), 140)
+    const t = setTimeout(() => (p.inside(q).then((ids) => !gone && setDeep({ q, ids })), p.elsewhere(q).then((r) => !gone && setMore(r.slice(0, 8)))), 140)
     return () => ((gone = true), clearTimeout(t))
   }, [q, open])
   useEffect(() => void list.current?.querySelector('.now')?.scrollIntoView({ block: 'nearest' }), [n])

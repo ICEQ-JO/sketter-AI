@@ -363,6 +363,15 @@ test('names are found however they are typed', () => {
   assert.deepEqual(['cell wall', "ohm's law", long, 'c# basics', 'API', 'gateway', 'Notes#Parts', 'nothing'].map(to), ['n0', 'n1', 'n2', 'n3', 'other', 'api', 'doc Parts', null])
 })
 
+test('searching one canvas finds words in its frames too', async () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const a = store.get('demo', 'main', true)
+  await write(a, [{ id: 'quiz', title: 'Quiz', html: '<p>It is often called <b>light</b>-independent</p>' }], undefined, false)
+  store.get('demo', 'other', true).apply([{ op: 'add', item: { type: 'note', text: 'independent' } }], 'user')
+  assert.deepEqual(store.search('independent', { project: 'demo', canvas: 'main' }).map((f) => f.id), ['quiz'])
+  assert.equal(store.search('independent').length, 2)
+})
+
 test('the list to link to starts close by, and tells twins apart', () => {
   const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
   const add = (canvas: string, id: string, text: string) => store.get('demo', canvas, true).apply([{ op: 'add', item: { id, type: 'note', text, x: canvas === 'main' ? 20 : 0, y: 20 } }], 'user')

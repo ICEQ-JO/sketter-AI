@@ -93,7 +93,7 @@ const server = http.createServer(async (req, res) => {
       if (a === 'tree') return json({ tree: store.tree(), chat: chat.available(), brains: brains(), presets: PRESETS, mcp: MCP, mcpEnv: LINK?.env ?? {}, dir: store.dir })
       if (a === 'search') {
         await store.index()
-        return json({ found: store.search(q.get('q') ?? '') })
+        return json({ found: store.search(q.get('q') ?? '', q.has('canvas') ? { project: q.get('project')!, canvas: q.get('canvas')! } : undefined) })
       }
       if (a === 'models') return json(await models(q.get('brain')).then((list) => ({ models: list }), (e) => ({ models: [], error: e.message })))
       if (a === 'joined') return json({ joined: joined(MINE) })
