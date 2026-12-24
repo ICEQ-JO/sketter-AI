@@ -18,7 +18,7 @@ One small server runs on your computer. The page and every agent talk to it, so 
 1. A person drags a box. The page sends an **op**, such as `{ op: 'set', id, props }`, to `/api/ops`.
 2. `Board.apply` in `src/store.ts` checks the whole list of ops and applies all of it or none of it.
 3. It writes the changed files, adds an entry to the log and raises the revision number.
-4. Every open page hears about it through `/api/events` and redraws.
+4. Every open page hears about it through `/api/events` (`web/updates.ts`) and redraws.
 5. The next time an agent reads or edits, the reply starts with what changed since it last looked.
 
 An agent's edit takes the same road. `src/agent.ts` turns its request into ops first. If the person changed something the agent has not seen, the agent's edit to it is refused and it is told why. That rule keeps an agent from undoing someone's work.
@@ -62,7 +62,8 @@ They are kept apart from `canvas.json`, and are not steps to undo.
 - `read` gives a short map first. The agent then asks for one section or a few items.
 - `diagram` takes a few lines of text. `src/diagram.ts` works out sizes and places, so the agent never writes coordinates.
 - `edit` finds and replaces, so a frame is never sent twice.
-- The instructions in `src/guide.ts` stay under 4,096 characters, because some agents cut them there. A test checks.
+- The instructions in `src/guide.ts` stay under 3,700 characters, so the next feature fits: some agents cut them at 4,096. A test checks. What is only needed to call one tool is said in that tool, in `src/mcp.ts`.
+- Claude Code reads the instructions at once and a tool's description only before its first use. OpenCode and the chat with Claude Code read everything at once. Codex repeats the instructions in front of every tool, so a shorter guide counts seven times there.
 
 ## The desktop app
 

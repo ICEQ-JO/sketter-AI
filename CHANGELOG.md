@@ -2,13 +2,13 @@
 
 What people will notice in each version. The newest is first.
 
-## Next
+## 0.7.0, 25 December 2026
 
 - Presenting goes topic by topic, and says which topic and section you are in.
 - Present turns the canvas into the plan of your talk: every stop is numbered, a line shows the way, and a strip below holds all of them. Choose slides, everything or what you selected, and click where to start.
+- In that plan, drag to change the order, leave things out and put them back.
 - A chart as wide as a slide is no longer taken for one.
 - Long and wide diagrams can be read: after the whole, the talk goes along them up close.
-- In that plan, drag to change the order, leave things out and put them back.
 - Agents know about presenting, and can choose what is in the talk and in which order. They are also told the right version of Skitter.
 - Websites are live while you present, and a click in a video, post or document no longer stops the arrow keys and clicker.
 - One slide turns into the next at once, with no empty screen in between, and the edges of the screen take the slide's color.
@@ -16,6 +16,7 @@ What people will notice in each version. The newest is first.
 - Fixed: a frame as high as its window kept growing, and older slides were pushed out of their deck by it.
 - Fixed: forms inside a frame did nothing when sent, with the button or with Enter.
 - Fixed: `Esc` with the list open ended the talk, and keys pressed quickly were lost.
+- Fixed: words typed in a frame right after another change to its text were lost, and the last keys worked as shortcuts instead.
 - Fixed: a broken address opens the home page instead of an error.
 
 ## 0.6.1, 24 December 2026

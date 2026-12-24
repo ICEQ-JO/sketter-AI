@@ -13,6 +13,7 @@ Before you start, read [docs/agents/working.md](docs/agents/working.md). Use the
 | `npm install`, `npm start` | Build and open at localhost:4747. `SKITTER_PORT` and `SKITTER_DIR` pick another port and folder |
 | `npm run serve` and `npm run dev` | The server and a live page, for work on the look |
 | `npm run check`, `npm test` | Types and tests. Run both before you finish |
+| `npm run test:web` | After a build: uses the canvas in a real browser like a person would, on a throwaway copy |
 | `npm run speed` | After a build: checks that moving around a full canvas is still smooth |
 | `node scripts/look.mjs` | After a build: opens a throwaway copy and saves pictures in light, dark and phone size |
 | `npm run site` | The landing page |
@@ -29,6 +30,8 @@ Before you start, read [docs/agents/working.md](docs/agents/working.md). Use the
 | `src/diagram.ts`, `src/areas.ts`, `src/deck.ts`, `src/wiki.ts` | Text to diagram, parts of a canvas, what presenting shows, `[[links]]` |
 | `src/frame.js`, `src/links.ts`, `src/files.ts`, `src/shot.ts` | Inside frames, web links, documents, screenshots |
 | `web/board.tsx`, `web/home.tsx` | The canvas and the home page |
+| `web/pointer.ts` | The tools you draw and drag with |
+| `web/updates.ts` | What an open canvas hears from the server, and whether it is still there |
 | `desktop/`, `site/`, `test/` | The app, the landing page, the tests |
 
 ## Rules

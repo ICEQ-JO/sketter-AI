@@ -51,7 +51,7 @@ const server = new McpServer({ name: 'skitter', version: about.version }, { inst
 const canvas = z.string().describe('"project/canvas"')
 const ids = z.array(z.string()).optional()
 const look = { readOnlyHint: true }
-const arrows = z.array(z.string()).optional().describe('"from > to" or "from > to: label", by id')
+const arrows = z.array(z.string()).optional().describe('"from > to" or "from > to: label (dashed red)", by id')
 
 server.registerTool('list', { description: 'List projects and their canvases.', annotations: look }, () => call('list'))
 server.registerTool('read', { description: 'Without ids: a short outline, or a map if the canvas is big. With ids: what is in a section, the full HTML of a frame, or the text of a PDF or document. id "design" is the project design.css.', inputSchema: { canvas, ids }, annotations: look }, (a) => call('read', a))
@@ -65,11 +65,11 @@ server.registerTool(
         z.object({
           id: z.string().optional().describe('short name, like "hero"'),
           title: z.string().optional(),
-          url: z.string().optional().describe('video, post, image or page'),
+          url: z.string().optional().describe('video, post, image or page. size [420,330] makes a page a small card'),
           file: z.string().optional().describe('path to a local image, PDF, DOCX, PPTX, video...'),
-          size: z.union([z.string(), z.array(z.number())]).optional().describe('slide, phone, square, desktop, page, card, [w] or [w,h]'),
+          size: z.union([z.string(), z.array(z.number())]).optional().describe('slide (1280x720), phone, square, desktop, page, card, [w] or [w,h]. Fixed sizes do not scroll'),
           near: z.string().optional().describe('id to place it beside'),
-          html: z.string().optional(),
+          html: z.string().optional().describe('body content only: <style>, markup, <script>'),
           big: z.boolean().optional().describe('text as a canvas heading, not a note'),
           text: z.string().optional().describe('sticky note'),
           x: z.number().optional(),
@@ -87,7 +87,7 @@ server.registerTool(
     description: 'Draw a diagram as native shapes the user can move, edit and rewire. Laid out for you. Reuse names of items already on the canvas to link to or restyle them.',
     inputSchema: {
       canvas,
-      text: z.string().describe('one node, arrow or group per line'),
+      text: z.string().describe(`one node, arrow or group per line. Style goes in "(…)". Shapes: ${SHAPES.join(' ')}. Colors: ${COLORS.join(' ')}. Fills: ${FILLS.join(' ')}. Lines: dashed dotted thick curve straight elbow`),
       title: z.string().optional(),
       near: z.string().optional(),
       clean: z.boolean().optional().describe('straight lines instead of hand-drawn'),

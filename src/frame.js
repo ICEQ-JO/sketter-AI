@@ -299,6 +299,7 @@
       if (now.length === before.length && now[i].data !== b.data) send('text', { find: b.data, replace: now[i].data, nth: b.nth })
       else if (now.length < before.length && i === 0) send('text', { find: b.data, replace: el.textContent, nth: b.nth })
     })
+    send('typing', { on: false })
   }
   addEventListener('message', (e) => {
     if (e.source !== parent) return
@@ -375,6 +376,7 @@
       const all = texts(document.body)
       before = texts(el).map((n) => ({ data: n.data, nth: all.slice(0, all.indexOf(n)).filter((o) => o.data.includes(n.data)).length }))
       live = el
+      send('typing', { on: true })
       el.setAttribute('contenteditable', 'plaintext-only')
       el.focus()
     }
