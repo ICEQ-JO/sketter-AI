@@ -1,8 +1,8 @@
 export const SHOT = new URLSearchParams(location.search).get('shot')
 /** The address of an uploaded file. */
 export const fileUrl = (w: { project: string }, src: string) => (/^https?:/.test(src) ? src : `/files/${w.project}/${encodeURIComponent(src)}`)
-export const pretty = (s: string) => s.replace(/-/g, ' ').replace(/^./, (c) => c.toUpperCase()).replace(/\b(ai|api|dns|ui|ux|css|html|mcp|sql|http)\b/gi, (w) => w.toUpperCase())
-export const slug = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
+// Georgian is left alone: its capitals are a second alphabet that many fonts do not have.
+export const pretty = (s: string) => s.replace(/-/g, ' ').replace(/^(?!\p{Script=Georgian})./u, (c) => c.toUpperCase()).replace(/(?<![\p{L}\p{N}_])(ai|api|dns|ui|ux|css|html|mcp|sql|http)(?![\p{L}\p{M}\p{N}_])/giu, (w) => w.toUpperCase())
 export type Say = (text: string, action?: { name: string; run: () => void }) => void
 export const flipTheme = () => {
   const d = document.documentElement

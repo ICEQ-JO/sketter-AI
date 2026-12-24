@@ -73,7 +73,7 @@ hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
 .pixel { font-family: var(--pixel); font-weight: 400 !important; letter-spacing: 0 !important; line-height: 1 !important; }
 
 .nothing { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; padding: 24px; }
-.nothing p { color: var(--soft); }
+.nothing p { max-width: 60ch; color: var(--soft); overflow-wrap: anywhere; }
 
 /* ---------- home ---------- */
 .home { --side: clamp(16px, 3.4vw, 56px); position: relative; height: 100%; overflow: hidden auto; scrollbar-gutter: stable; }
@@ -235,7 +235,7 @@ g.born { animation-name: born-line; animation-timing-function: ease-out; }
 .words { position: absolute; inset: 0; display: grid; place-items: center; }
 .label { width: 100%; padding: 4px 12px; text-align: center; line-height: 1.28; color: var(--ink); white-space: pre-wrap; overflow-wrap: break-word; text-wrap: balance; outline: none; min-height: 1.3em; font-weight: 500; }
 .label[contenteditable] { text-wrap: wrap; }
-.label.card { text-align: left; padding: 8px 16px; text-wrap: wrap; }
+.label.card { text-align: start; padding: 8px 16px; text-wrap: wrap; }
 .card b { display: block; font-weight: 600; line-height: 1.3; }
 .card span { display: block; font-family: 'Onest Variable', sans-serif; font-size: 0.79em; line-height: 1.38; color: color-mix(in oklab, currentColor 78%, transparent); }
 .label.hand { font-weight: 450; }
@@ -267,6 +267,8 @@ g.born { animation-name: born-line; animation-timing-function: ease-out; }
 .is-note .body::after { content: ''; position: absolute; left: 8px; right: -8px; top: 8px; bottom: -8px; z-index: -1; color: color-mix(in oklab, var(--c) 46%, var(--ink)); background: var(--dot) 0 0 / 4px 4px; opacity: 0.55; }
 .text { width: max-content; max-width: 26em; min-width: 8px; min-height: 1.15em; color: var(--c); line-height: 1.15; white-space: pre-wrap; overflow-wrap: anywhere; outline: none; }
 .text.clean { font-weight: 620; letter-spacing: -0.025em; }
+/* Space between letters pulls joined scripts, such as Arabic, apart. */
+.text:dir(rtl) { letter-spacing: 0; }
 .media { width: 100%; height: 100%; object-fit: contain; display: block; }
 .pdf { height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 12px; background: var(--raise); }
 .quiet { padding: 20px; color: var(--soft); }
@@ -457,6 +459,10 @@ dialog::backdrop { color: light-dark(#1a202466, #000b); background: var(--half) 
 .help dl div { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; }
 .help dd { white-space: nowrap; }
 
+.unsaved { position: fixed; top: 68px; left: 50%; translate: -50% 0; z-index: 60; width: min(460px, calc(100vw - 24px)); padding: 14px; background: var(--panel); border-radius: var(--r); box-shadow: var(--float); display: flex; flex-direction: column; gap: 10px; }
+.unsaved textarea { resize: vertical; font: 12.5px/1.55 var(--mono); }
+.unsaved div { display: flex; gap: 6px; }
+.side-panel p.bad { color: var(--c-red); }
 .toast { position: fixed; bottom: 92px; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: 10px; max-width: min(560px, 90%); padding: 10px 16px; border-radius: 5px; background: var(--ink); color: var(--panel); z-index: 50; animation: rise 0.2s var(--out); --from: -50%; }
 .toast button { min-height: 28px; margin: -4px -8px -4px 0; text-decoration: underline; text-underline-offset: 3px; }
 .toast button:hover:not(:disabled) { background: color-mix(in oklab, var(--panel) 16%, transparent); }
@@ -570,7 +576,7 @@ dialog::backdrop { color: light-dark(#1a202466, #000b); background: var(--half) 
 .md { display: flex; flex-direction: column; gap: 10px; line-height: 1.55; font-size: 14.5px; }
 .md p { white-space: pre-wrap; text-wrap: pretty; }
 .md h3 { font-size: 15.5px; padding-top: 6px; }
-.md :is(ul, ol) { padding-left: 20px; display: flex; flex-direction: column; gap: 5px; }
+.md :is(ul, ol) { padding-inline-start: 20px; display: flex; flex-direction: column; gap: 5px; }
 .md li::marker { color: var(--soft); }
 .md b { font-weight: 620; }
 .md a { color: var(--hot-text); text-underline-offset: 3px; }
@@ -580,7 +586,7 @@ dialog::backdrop { color: light-dark(#1a202466, #000b); background: var(--half) 
 .jump:hover:not(:disabled) { background: var(--hot-tint); }
 .table { overflow-x: auto; }
 .table table { width: 100%; border-collapse: collapse; font-size: 13.5px; line-height: 1.45; }
-.table :is(th, td) { padding: 8px 14px 8px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: break-word; }
+.table :is(th, td) { padding: 8px 14px 8px 0; text-align: start; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: break-word; }
 .table th { color: var(--soft); font-weight: 500; }
 .table td:first-child { min-width: 96px; }
 .msg summary { display: inline-flex; align-items: center; gap: 4px; color: var(--soft); font-size: 13px; cursor: pointer; list-style: none; border-radius: 3px; }

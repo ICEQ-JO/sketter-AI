@@ -3,6 +3,7 @@ import { ArrowUp, ChevronDown, MapPin, MousePointerClick, Presentation, Route, W
 import type { Sketch, Tree } from '../src/types.ts'
 import type { Info } from './App.tsx'
 import { BrainPicker, brainNow } from './brain.tsx'
+import { slug } from '../src/names.ts'
 import { post, type Where } from './api.ts'
 import { calm } from './camera.ts'
 import { Connect } from './connect.tsx'
@@ -12,16 +13,19 @@ import { Tile } from './dither.tsx'
 import { Thumb } from './thumb.tsx'
 import { Examples, Scene } from './scene.tsx'
 import { Menu, type Action } from './panels.tsx'
-import { ago, flipTheme, keys, pretty, slug, type Say } from './util.ts'
+import { ago, flipTheme, keys, pretty, type Say } from './util.ts'
 
 export function NewName({ label, value, button = 'Create', onName, onCancel }: { label: string; value?: string; button?: string; onName: (n: string) => void; onCancel?: () => void }) {
   return (
     <form className="newname" onSubmit={(e) => {
       e.preventDefault()
       const v = new FormData(e.currentTarget).get('name') as string
-      if (slug(v)) onName(slug(v))
+      if (slug(v)) return onName(slug(v))
+      const input = e.currentTarget.elements.namedItem('name') as HTMLInputElement
+      input.setCustomValidity('Use at least one letter or number.')
+      input.reportValidity()
     }}>
-      <input name="name" autoFocus defaultValue={value} maxLength={40} placeholder={label} aria-label={label} onFocus={(e) => e.target.select()} onKeyDown={(e) => {
+      <input name="name" dir="auto" onInput={(e) => e.currentTarget.setCustomValidity('')} autoFocus defaultValue={value} maxLength={40} placeholder={label} aria-label={label} onFocus={(e) => e.target.select()} onKeyDown={(e) => {
         e.stopPropagation()
         if (e.key === 'Escape') onCancel?.()
       }} onBlur={(e) => !e.target.value && onCancel?.()} />
@@ -122,7 +126,7 @@ export function Home({ info, refresh, open, say }: { info: Info; refresh: () => 
     ] })
   }
   const goto = (id: string) => () => sessionStorage.setItem('skitter-goto', id)
-  const facts = (c: Card) => <>{!shown && <><Tile name={c.project} />{pretty(c.project)}, </>}{!c.count ? (shown ? 'Empty' : 'empty') : shown ? ago(c.at).replace(/^./, (x) => x.toUpperCase()) : ago(c.at).toLowerCase()}{!!c.marks && <em title="Marks waiting for the agent"><MapPin />{c.marks}</em>}</>
+  const facts = (c: Card) => <>{!shown && <><Tile name={c.project} />{pretty(c.project)}, </>}{c.broken ? <em title={c.broken}>needs repair</em> : !c.count ? (shown ? 'Empty' : 'empty') : shown ? ago(c.at).replace(/^./, (x) => x.toUpperCase()) : ago(c.at).toLowerCase()}{!!c.marks && <em title="Marks waiting for the agent"><MapPin />{c.marks}</em>}</>
   const renaming = (c: Card) => <NewName label="Canvas name" value={pretty(c.name)} button="Rename" onCancel={() => setNaming(null)} onName={(n) => rename(c.project, c.name, n)} />
   const card = (c: Card) => {
     const id = `${c.project}/${c.name}`
@@ -146,7 +150,7 @@ export function Home({ info, refresh, open, say }: { info: Info; refresh: () => 
       <i className="grab" aria-hidden />
       <header className="head-bar">
         <h1><Mark />Skitter</h1>
-        <label className="find"><Search aria-hidden /><input ref={find} value={q} placeholder="Search" aria-label="Search everything" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => {
+        <label className="find"><Search aria-hidden /><input ref={find} dir="auto" value={q} placeholder="Search" aria-label="Search everything" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => {
           if (e.key === 'Escape') setQ(''), e.currentTarget.blur()
           if (e.key === 'Enter') document.querySelector<HTMLElement>('.results li a')?.click()
         }} />{q ? <button className="icon" aria-label="Clear search" onClick={() => setQ('')}><X /></button> : <kbd>{keys('Ctrl K')}</kbd>}</label>
@@ -162,7 +166,7 @@ export function Home({ info, refresh, open, say }: { info: Info; refresh: () => 
           {groups.map(([id, list]) => (
             <div key={id}>
               <h3><a href={`#${id}`}>{pretty(id.split('/')[1])}</a><span>{pretty(id.split('/')[0])}</span></h3>
-              <ul>{list.map((f) => <li key={f.id}><a href={`#${id}`} onClick={() => sessionStorage.setItem('skitter-goto', f.id)}><span>{f.text}</span>{f.area && <small>{f.area}</small>}</a></li>)}</ul>
+              <ul>{list.map((f) => <li key={f.id}><a href={`#${id}`} onClick={() => sessionStorage.setItem('skitter-goto', f.id)}><span dir="auto">{f.text}</span>{f.area && <small>{f.area}</small>}</a></li>)}</ul>
             </div>
           ))}
         </section>
@@ -176,7 +180,7 @@ export function Home({ info, refresh, open, say }: { info: Info; refresh: () => 
               <form onSubmit={(e) => (e.preventDefault(), start())} onFocus={() => setTyping(true)} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setTyping(false)}>
                 <div className="ask">
                   {!idea && <Examples list={make === null ? MAKE.map((m) => m[1]) : [MAKE[make][1]]} />}
-                  <textarea ref={say2} rows={1} value={idea} disabled={starting} aria-label="What to make" onChange={(e) => setIdea(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && (e.preventDefault(), start())} />
+                  <textarea ref={say2} dir="auto" rows={1} value={idea} disabled={starting} aria-label="What to make" onChange={(e) => setIdea(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && (e.preventDefault(), start())} />
                 </div>
                 <div className="how">
                   {!shown && projects.length > 1 && <label className="into" title="The project it goes in"><Tile name={into} /><select aria-label="Project" value={into} onChange={(e) => setTarget(e.target.value)}>{projects.map((t) => <option key={t.project} value={t.project}>{pretty(t.project)}</option>)}</select><ChevronDown aria-hidden /></label>}

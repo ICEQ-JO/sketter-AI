@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import { fileBase } from './names.ts'
 import type { ItemType } from './types.ts'
 
 const run = promisify(execFile)
@@ -28,7 +29,7 @@ export function typeOf(file: string): ItemType {
 export function keep(dir: string, name: string, data: Buffer) {
   fs.mkdirSync(dir, { recursive: true })
   const ext = path.extname(name).toLowerCase().replace(/[^.a-z0-9]/g, '')
-  const base = path.basename(name, path.extname(name)).replace(/[^\w-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'file'
+  const base = fileBase(path.basename(name, path.extname(name))) || 'file'
   let file = base + ext
   for (let n = 2; fs.existsSync(path.join(dir, file)); n++) file = `${base}-${n}${ext}`
   fs.writeFileSync(path.join(dir, file), data)

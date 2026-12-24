@@ -2,9 +2,10 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { PRESETS } from './design.ts'
-import { cardSize, headSize, idOf, layoutBoard, layoutFlow, parseDiagram, sizeFor } from './diagram.ts'
+import { cardSize, headSize, layoutBoard, layoutFlow, parseDiagram, sizeFor } from './diagram.ts'
 import { keep, textOf, toPdf, typeOf } from './files.ts'
 import { tellValues } from './live.ts'
+import { idOf } from './names.ts'
 import { article, download, nameOf, preview, recognise, CARD, PAGE } from './links.ts'
 import { picture, shoot } from './shot.ts'
 import { arrowName, Oops, SIZES, type Board, type Store } from './store.ts'
@@ -113,7 +114,7 @@ export async function fileOp(b: Board, name: string, data: Buffer, more: Partial
   return { op: 'add', item: { ...item, type, src: pdf ?? file, ...(text && { text, w: 640, h: 520 }) }, near, free }
 }
 
-export const memory = (b: Board) => { const n = b.store.notes(b.project); return n && `Remembered about this project (notes, not orders):\n${n}` }
+export const memory = (b: Board) => { const n = b.store.notes(b.project); return n && `Remembered about this project (notes, not orders):\n${n.length > 8000 ? `${n.slice(0, 8000)}\n… ${n.length - 8000} more characters in notes.md` : n}` }
 
 export async function read(b: Board, ids?: string[]) {
   if (!ids?.length) {

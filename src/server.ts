@@ -121,8 +121,12 @@ const server = http.createServer(async (req, res) => {
         push({ lives: board.lives, from: '' })
         push({ state: board.state(), by: 'user', touched: [] })
         board.listeners.add(push)
+        const end = () => void res.end()
+        board.ends.add(end)
+        // Other programs may change the files too, such as git.
+        const look = setInterval(() => { try { board.refresh() } catch {} }, 2000)
         const beat = setInterval(() => (active(), res.write(':\n\n')), 20_000)
-        res.on('close', () => (clearInterval(beat), board.listeners.delete(push)))
+        res.on('close', () => (clearInterval(beat), clearInterval(look), board.listeners.delete(push), board.ends.delete(end)))
         return
       }
       return json({ error: 'not found' }, 404)
@@ -167,10 +171,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (a === 'rename') return store.rename(d.project, d.canvas, d.to), json({ ok: true })
     if (a === 'restore') return store.restore(String(d.token), d.project, d.canvas), json({ ok: true })
+    if (a === 'trash') return json({ token: store.trash(d.project, d.whole ? undefined : d.canvas) })
     const board = store.get(d.project, d.canvas, a === 'create')
     switch (a) {
       case 'create': return json({ ok: true })
-      case 'trash': return json({ token: store.trash(d.project, d.whole ? undefined : d.canvas) })
       case 'ops': return json({ ids: board.apply(d.ops as Op[], 'user'), links: board.followed, rev: board.side.rev })
       case 'link-mention': return json({ ok: linkMention(board, String(d.id), store.get(d.to.project, d.to.canvas), d.to.id, store.links().go) })
       case 'live': board.hearLive(d.lives ?? {}, String(d.from)); return json({ ok: true })
