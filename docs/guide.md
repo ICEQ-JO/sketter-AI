@@ -67,6 +67,16 @@ app > hit
 hit > db: no (dashed red)
 ```
 
+## A canvas that runs
+
+Arrows between frames carry values. Ask for something you can try, such as "teach me photosynthesis", and the agent draws controls, a model and readouts, joined by arrows. Move a slider and everything after it follows.
+
+- Sliders, boxes and answers work right away. Drag the frame by any other part.
+- The value is written on the arrow, or how many values when there are several. Delete the arrow and the frame goes back to its own starting value. Draw it from somewhere else and it takes that value.
+- An arrow from a single control can be labelled with another name. A CO₂ slider with an arrow labelled `light` drives `light`.
+- `{rate}` in a note or shape shows the value called `rate`, if an arrow brings it.
+- What you set or answer is saved, and agents can read it.
+
 ## Linking
 
 Type `[[` in a note, box or heading and pick a name. `[[Name]]` links to that item, section or canvas, here or in another one. Add `#p3` for a PDF page or `#1:30` for a moment in a video, or write `[[Name|words to show]]`. It works in Markdown files and frames too, and frames can use `data-link="Name"` on a button.
@@ -76,7 +86,7 @@ The number on the toolbar shows everything tied to the selected item: arrows, it
 ## What can go on a canvas
 
 - **Shapes and arrows**: hand-drawn or clean, nine shapes, five fills. Arrows connect to anything, including frames, videos and files.
-- **Sections**: move a section and its contents move too. When you present, each section is a slide.
+- **Sections**: move a section and its contents move too. See [Presenting](#presenting).
 - **Frames**: anything HTML, CSS and JavaScript can draw. Each runs sandboxed, away from the app and your files.
 - **Links**: YouTube, X, LinkedIn posts, Vimeo, Loom, Figma, Spotify, SoundCloud, TikTok, Instagram, Reddit, Google Maps, Google Docs, CodePen. A PDF link becomes the PDF. Other pages become preview cards, and **Reader** keeps a copy of their words beside them. **Whole page** shows a picture of a site that blocks embedding, which you can scroll. Videos, embeds and live pages load only when you click them, so many of them stay light.
 - **Files**: PDF with selectable text, DOCX, images, video, audio, HTML, Markdown, CSV tables, text and code. PPTX and XLSX need LibreOffice installed. Search looks inside them.
@@ -109,7 +119,16 @@ Press `?` in the app for all of them. The ones worth learning first:
 - `R` box, `D` decision, `A` arrow, `P` pen, `T` text, `S` section.
 - `Ctrl` + arrow key adds the next box, already linked. `Tab` does it while you type.
 - Drag a dot on any side to connect. Drop it on empty space to make a new box there.
-- `0` shows everything, `Shift+P` presents, `/` goes to the chat, `C` marks something for the agent.
+- `0` shows everything, `Shift+P` presents (see [Presenting](#presenting)), `/` goes to the chat, `C` marks something for the agent.
+
+### Presenting
+
+Press `Shift+P`, or select something first to start there.
+
+- Two or more slides on the canvas are the talk, in reading order. Without slides, each stop is a section, a diagram, a frame, or a set of frames that share values.
+- `→` and `←` go from slide to slide. `↓` looks closer at what stands beside the slide: an article, a post, a diagram. `↑` comes back.
+- `G` lists all slides. A number and `Enter` goes to one. On a phone, swipe.
+- Sliders and buttons work while you present, and an agent can keep working on the canvas.
 
 ### Finding your way
 

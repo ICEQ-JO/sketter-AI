@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Bookmark, ChevronRight, X } from 'lucide-react'
-import { nameOf, type Area } from '../src/areas.ts'
+import { nameOf, spotOf, type Area } from '../src/areas.ts'
 import { inside } from '../src/geometry.ts'
 import type { Item } from '../src/types.ts'
 import type { Camera, Rect } from './camera.ts'
@@ -21,6 +21,8 @@ export function placeAt(list: Area[], v: Rect): { area?: Area; section?: Item } 
   return { area, section: sections.find((s) => inside(s, c)) ?? sections[0] }
 }
 
+const KIND: Partial<Record<Item['type'], string>> = { html: 'frame', web: 'page', x: 'post', linkedin: 'post', youtube: 'video', docx: 'document', pdf: 'PDF', text: '', shape: '' }
+
 type Props = {
   list: Area[]; items: Item[]; saved: Saved[]; at: { area?: string; section?: string }; onGo: (r: Rect) => void
   onView: (v: View) => void; onSave: () => void; onForget: (n: number) => void; onClose: () => void
@@ -31,7 +33,7 @@ export function MapPanel({ list, items, saved, at, onGo, onView, onSave, onForge
   const [shut, setShut] = useState<Record<string, boolean>>({})
   const box = useRef<HTMLDivElement>(null)
   useEffect(() => void box.current?.querySelector('.now')?.scrollIntoView({ block: 'nearest' }), [at.area, at.section])
-  const loose = (i: Item) => <li key={i.id}><button onClick={() => onGo(i)}><span>{nameOf(i)}</span><small>{i.type === 'html' ? 'frame' : i.type}</small></button></li>
+  const loose = (i: Item) => <li key={i.id}><button onClick={() => onGo(i)}><span>{nameOf(i)}</span><small>{KIND[i.type] ?? i.type}</small></button></li>
   return (
     <aside className="ui map" aria-label="Map of this canvas">
       <header><h2>Map</h2><button className="icon" aria-label="Close map" onClick={onClose}><X /></button></header>
@@ -46,10 +48,10 @@ export function MapPanel({ list, items, saved, at, onGo, onView, onSave, onForge
                   {a.name && (
                     <h3 className={here && !at.section ? 'now' : ''}>
                       {!!(a.sections.length + a.rest.length) && <button className="icon" aria-label={open ? `Fold ${a.name}` : `Unfold ${a.name}`} aria-expanded={open} onClick={() => setShut({ ...shut, [a.id]: open })}><ChevronRight /></button>}
-                      <button onClick={() => onGo(a)}><span>{a.name}</span>{k < 9 && <kbd>{k + 1}</kbd>}</button>
+                      <button onClick={() => onGo(spotOf(a))}><span>{a.name}</span>{k < 9 && <kbd>{k + 1}</kbd>}</button>
                     </h3>
                   )}
-                  {open && <ul>{a.sections.map((s) => <li key={s.id}><button className={at.section === s.id ? 'now' : ''} onClick={() => onGo(s)}><span>{s.title || 'Section'}</span></button></li>)}{(a.sections.length ? a.rest.filter((i) => i.type !== 'shape') : a.rest).slice(0, 60).map(loose)}</ul>}
+                  {open && <ul>{a.sections.map((s) => <li key={s.id}><button className={at.section === s.id ? 'now' : ''} onClick={() => onGo(s)}><span>{s.title || 'Section'}</span></button></li>)}{(a.sections.length || a.rest.some((i) => i.type !== 'shape') ? a.rest.filter((i) => i.type !== 'shape') : a.rest).slice(0, 60).map(loose)}</ul>}
                 </section>
               )
             })}
@@ -65,7 +67,7 @@ export function MapPanel({ list, items, saved, at, onGo, onView, onSave, onForge
 export function Signs({ list, cam, refresh, onGo }: { list: Area[]; cam: Camera; refresh: React.RefObject<() => void>; onGo: (r: Rect) => void }) {
   const box = useRef<HTMLDivElement>(null)
   const ground = useRef<HTMLDivElement>(null)
-  const signs = useMemo(() => [...list.filter((a) => a.name).map((a) => ({ id: a.id, name: a.name, r: a as Rect, big: true })), ...list.flatMap((a) => a.sections.map((s) => ({ id: s.id, name: s.title || 'Section', r: s as Rect, big: false })))], [list])
+  const signs = useMemo(() => [...list.filter((a) => a.name).map((a) => ({ id: a.id, name: a.name, r: a as Rect, to: spotOf(a), big: true })), ...list.flatMap((a) => a.sections.map((s) => ({ id: s.id, name: s.title || 'Section', r: s as Rect, to: s as Rect, big: false })))], [list])
   const many = list.filter((a) => a.name).length > 1
   const place = () => {
     const el = box.current
@@ -83,17 +85,22 @@ export function Signs({ list, cam, refresh, onGo }: { list: Area[]; cam: Camera;
       const b = el.children[n] as HTMLElement
       const p = cam.toScreen(s.r.x, s.r.y)
       const [w, h] = [s.r.w * cam.k, s.r.h * cam.k]
+      // Rows close together leave little room, and a name should not cover the row above.
+      const above = s.big ? Math.min(...signs.filter((o) => o.big && o !== s && o.r.y + o.r.h <= s.r.y && o.r.x < s.r.x + s.r.w && o.r.x + o.r.w > s.r.x).map((o) => (s.r.y - o.r.y - o.r.h) * cam.k)) : 99
+      const pad = Math.min(14, Math.max(3, above * 0.18))
       if (s.big && many) {
         const f = ground.current!.children[g++] as HTMLElement
-        f.style.cssText = `transform:translate(${p.x - 14}px,${p.y - 14}px);width:${w + 28}px;height:${h + 28}px`
+        f.style.cssText = `transform:translate(${p.x - pad}px,${p.y - pad}px);width:${w + pad * 2}px;height:${h + pad * 2}px`
       }
-      const tall = s.big ? 30 : 20
-      const full = s.name.length * (s.big ? 11.5 : 7.4) + 16
+      const tight = above < 58
+      const tall = s.big && !tight ? 30 : 20
+      b.classList.toggle('tight', tight)
+      const full = s.name.length * (s.big && !tight ? 11.5 : 7.4) + 16
       let room = s.big ? Math.max(w + 28, full) : w
       // Names may run past their area, unless that would cover the next one.
       if (s.big && signs.some((o) => o.big && o !== s && Math.abs((o.r.y - s.r.y) * cam.k) < 30 && o.r.x > s.r.x && (o.r.x - s.r.x) * cam.k < room + 8)) room = Math.max(w + 14, 90)
       const wide = Math.min(room, full)
-      const at = { x: s.big ? p.x - 14 : p.x, y: s.big ? p.y - 14 - tall : p.y - tall, w: wide, h: tall }
+      const at = { x: s.big ? p.x - pad : p.x, y: s.big ? p.y - pad - tall : p.y - tall, w: wide, h: tall }
       const show = p.x < W && p.y < H && p.x + w > 0 && p.y + h > 0 && (s.big || w > 56) && !taken.some((t) => t.x < at.x + at.w && t.x + t.w > at.x && t.y < at.y + at.h && t.y + t.h > at.y)
       b.style.cssText = show ? `transform:translate(${Math.round(at.x)}px,${Math.round(at.y)}px);max-width:${room}px` : 'display:none'
       if (show) taken.push(at)
@@ -101,10 +108,12 @@ export function Signs({ list, cam, refresh, onGo }: { list: Area[]; cam: Camera;
   }
   refresh.current = place
   useLayoutEffect(place)
+  // While presenting there are no signs, so the boxes need their words back.
+  useLayoutEffect(() => () => (cam.world?.classList.remove('far', 'faint'), void (refresh.current = () => {})), [cam, refresh])
   return (
     <>
       <div className="grounds" ref={ground} aria-hidden>{many && signs.filter((s) => s.big).map((s) => <i key={s.id} />)}</div>
-      <div className="signs" ref={box}>{signs.map((s) => <button key={s.id} className={`ui ${s.big ? 'big' : ''}`} tabIndex={-1} onClick={() => onGo(s.r)}>{s.name}</button>)}</div>
+      <div className="signs" ref={box}>{signs.map((s) => <button key={s.id} className={`ui ${s.big ? 'big' : ''}`} tabIndex={-1} onClick={() => onGo(s.to)}>{s.name}</button>)}</div>
     </>
   )
 }

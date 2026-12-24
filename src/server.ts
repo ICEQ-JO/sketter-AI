@@ -8,6 +8,7 @@ import * as chat from './chat.ts'
 import { active, LINK } from './desktop.ts'
 import { PRESETS } from './design.ts'
 import { MIME } from './files.ts'
+import { arriving } from './live.ts'
 import { closeBrowser } from './shot.ts'
 import { agentOf, Oops, Store } from './store.ts'
 import type { Item, Op } from './types.ts'
@@ -69,7 +70,15 @@ const server = http.createServer(async (req, res) => {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': FRAME_CSP, 'cache-control': 'no-store' })
       const design = store.design(a).replace(/<\/style/gi, '')
       // design.css goes first so its @import lines are valid.
-      return res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${design}</style><style>@layer base{${FRAME_CSS}}</style><script>${FRAME_JS}</script></head><body>${html}</body></html>`)
+      // Its values come with it, so it opens as it was left, also in a picture of it.
+      const began = JSON.stringify({ ...board.lives[c], got: arriving(board.snap.doc, board.lives, c) }).replace(/</g, '\\u003c')
+      return res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${design}</style><style>@layer base{${FRAME_CSS}}</style><script>window.skBegan=${began}</script><script>${FRAME_JS}</script></head><body>${html}</body></html>`)
+    }
+    if (root === 'draft') {
+      if (!store.names().some((t) => t.project === a)) return json({ error: 'not found' }, 404)
+      // A frame that is still being written. The same walls, and its script tags do not run yet.
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': FRAME_CSP, 'cache-control': 'no-store' })
+      return res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${store.design(a).replace(/<\/style/gi, '')}</style><style>@layer base{${FRAME_CSS}}</style><script>${FRAME_JS}</script></head><body><script>addEventListener('message', (e) => { if (e.source === parent && typeof e.data?.draft === 'string') document.body.innerHTML = e.data.draft }); parent.postMessage({ sk: 'draft' }, '*')</script></body></html>`)
     }
     if (root === 'files') return file(path.join(store.assets(a), path.basename(b)), req, res, true)
     if (root !== 'api') {
@@ -93,6 +102,7 @@ const server = http.createServer(async (req, res) => {
         const board = store.get(q.get('project')!, q.get('canvas')!)
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' })
         const push = (p: unknown) => void res.write(`data: ${JSON.stringify(p)}\n\n`)
+        push({ lives: board.lives, from: '' })
         push({ state: board.state(), by: 'user', touched: [] })
         board.listeners.add(push)
         const beat = setInterval(() => (active(), res.write(':\n\n')), 20_000)
@@ -146,6 +156,7 @@ const server = http.createServer(async (req, res) => {
       case 'create': return json({ ok: true })
       case 'trash': return json({ token: store.trash(d.project, d.whole ? undefined : d.canvas) })
       case 'ops': return json({ ids: board.apply(d.ops as Op[], 'user') })
+      case 'live': board.hearLive(d.lives ?? {}, String(d.from)); return json({ ok: true })
       case 'undo': board.undo(); return json({ ok: true })
       case 'redo': board.redo(); return json({ ok: true })
       case 'still': await agent.still(board, String(d.id)); return json({ ok: true })

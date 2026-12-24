@@ -4,6 +4,15 @@ What people will notice in each version. The newest is first.
 
 ## Next
 
+- Arrows between frames carry values. Move a slider and what it points to follows, and `{name}` in a note shows a value. What you set in a frame is saved.
+- Things agents add no longer land on headings or inside sections, and arrows with values get room to be read.
+- Presenting shows your slides, also when there are diagrams beside them. Press down to look closer at what stands next to a slide, and G for a list. Sliders work while you present, and frames that share values are shown together.
+- The map, the number keys and the names from far away know your slides.
+- Fixed: diagrams lost their words when presented from far out, and a slide that was too full was cut off without the agent being told.
+- You see what Claude is drawing while it writes it, not only when a piece is finished. When it is done, the view steps back to show all of it.
+- Looking at its own work takes an agent about a third of the time, and replies say if something overlaps or does not fit.
+- A note that is made wider or higher keeps fitting its text.
+- Fixed: on a phone the chat box covered half of the tools, and long messages were squeezed into a narrow column.
 - A new logo.
 - In dark mode, the project list on the home page can be read again.
 

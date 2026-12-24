@@ -8,8 +8,9 @@ import { finder, linkName, linksIn, resolve, type Ref } from './wiki.ts'
 import { PRESETS } from './design.ts'
 import { arrange } from './diagram.ts'
 import { inside, route } from './geometry.ts'
+import { clean, empty, tellValues, type Lives } from './live.ts'
 import { loose } from './types.ts'
-import type { Arrow, ArrowStyle, By, Chat, Doc, End, Entry, Item, Op, Push, State, Tree } from './types.ts'
+import type { Arrow, ArrowStyle, By, Chat, Doc, Draft, End, Entry, Item, Op, Push, State, Tree } from './types.ts'
 
 /** A problem worth telling the user or agent about. */
 export class Oops extends Error {}
@@ -18,14 +19,16 @@ export const SLUG = /^[a-z0-9][a-z0-9-]{0,60}$/
 export const slug = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
 const hash = (s: string) => createHash('sha1').update(s).digest('hex').slice(0, 10)
 const GAP = 80
+const WIRED = 150 // between live frames, so the values on an arrow can be read
+const LIVE = /\blive\(|<(input|select|textarea|output)\b[^>]*\bname=/i
 
 export type Snap = { doc: Doc; html: Record<string, string> }
 type Side = { rev: number; seen: number; log: Entry[]; chats: Chat[] }
 
 export const SIZES: Record<string, { w: number; h: number; auto?: boolean }> = {
-  slide: { w: 1280, h: 720 },
-  square: { w: 1080, h: 1080 },
-  phone: { w: 390, h: 844 },
+  slide: { w: 1280, h: 720, auto: false },
+  square: { w: 1080, h: 1080, auto: false },
+  phone: { w: 390, h: 844, auto: false },
   desktop: { w: 1440, h: 900, auto: true },
   page: { w: 960, h: 720, auto: true },
   card: { w: 480, h: 320, auto: true },
@@ -162,6 +165,7 @@ export class Board {
   private waiters = new Set<() => void>()
   private seenBy = new Map<string, number>()
   problems = new Map<string, string>() // frame id -> what the browser reported
+  lives: Lives = {} // frame id -> the values in it
 
   constructor(store: Store, project: string, canvas: string) {
     this.store = store
@@ -176,6 +180,14 @@ export class Board {
     const side = path.join(this.dir, '.local.json')
     if (fs.existsSync(side)) this.side = { ...this.side, ...JSON.parse(fs.readFileSync(side, 'utf8')) }
     for (const c of this.side.chats) c.busy = false
+    const values = path.join(this.dir, 'values.json')
+    if (fs.existsSync(values)) {
+      try {
+        for (const [id, v] of Object.entries(JSON.parse(fs.readFileSync(values, 'utf8')))) this.setLive(id, v)
+      } catch {
+        fs.renameSync(values, `${values}.broken`) // the canvas still opens, and nothing is thrown away
+      }
+    }
   }
 
   get name() {
@@ -208,6 +220,20 @@ export class Board {
   }
   pushChat(chat: Chat) {
     for (const l of this.listeners) l({ chat })
+  }
+
+  private setLive(id: string, raw: unknown) {
+    const v = SLUG.test(id) && clean(raw)
+    if (!v || (!this.lives[id] && empty(v))) return false
+    this.lives[id] = v
+    return true
+  }
+  /** Values from the frames in an open page. They are kept beside the canvas and are not steps to undo. */
+  hearLive(lives: Lives, from: string) {
+    const ids = Object.keys(lives).filter((id) => this.snap.html[id] !== undefined && this.setLive(id, lives[id]))
+    if (!ids.length) return
+    writeSafe(path.join(this.dir, 'values.json'), JSON.stringify(Object.fromEntries(Object.entries(this.lives).filter(([, v]) => !empty(v))), null, 1))
+    for (const l of this.listeners) l({ lives: Object.fromEntries(ids.map((id) => [id, this.lives[id]])), from })
   }
 
   private commit(before: Snap, by: By, changes: Omit<Entry, 'rev' | 'by' | 'at'>[]) {
@@ -251,6 +277,7 @@ export class Board {
     }
     let design: string | undefined
     const batch: Item[] = []
+    const reborn: string[] = []
 
     for (const o of ops) {
       switch (o.op) {
@@ -258,7 +285,7 @@ export class Board {
           const size = DEFAULT[o.item.type] ?? this.fail(`unknown type "${o.item.type}"`)
           const given = Object.fromEntries(Object.entries(o.item).filter(([, v]) => v !== undefined)) as Partial<Item>
           const item = { title: '', x: 0, y: 0, ...size, ...given, id: fresh(o.item.id || o.item.title || o.item.type) } as Item
-          if (given.x === undefined || given.y === undefined) Object.assign(item, this.spot(doc, item, o.near, batch))
+          if (given.x === undefined || given.y === undefined) Object.assign(item, this.spot(doc, item, o.near, batch, o.html && LIVE.test(o.html) ? WIRED : GAP))
           else if (o.free) Object.assign(item, clear(doc, item))
           item.x = Math.round(item.x)
           item.y = Math.round(item.y)
@@ -266,7 +293,7 @@ export class Board {
           if (item.type === 'section') doc.items.unshift(item)
           else doc.items.push(item)
           batch.push(item)
-          if (item.type === 'html') html[item.id] = o.html ?? ''
+          if (item.type === 'html') (html[item.id] = o.html ?? ''), reborn.push(item.id)
           log.push({ id: item.id, text: item.type === 'mark' ? `+ ${markLine(doc, item)}` : `+ ${item.id} (${item.shape ?? item.type}${item.title || item.text ? ` ${JSON.stringify((item.title || item.text)!.slice(0, 80))}` : ''}) at ${item.x},${item.y} ${item.w}x${item.h}${item.type === 'ink' ? over(doc, item) : ''}` })
           break
         }
@@ -363,9 +390,23 @@ export class Board {
     if (this.past.length > 100) this.past.shift()
     this.future = []
     this.snap = { doc, html }
+    // A new frame that takes an old name starts with nothing in it.
+    const stale = reborn.filter((id) => this.lives[id])
+    if (stale.length) this.hearLive(Object.fromEntries(stale.map((id) => [id, { set: {}, kept: {}, out: {} }])), '')
     if (design !== undefined) this.store.setDesign(this.project, design, this)
     this.commit(before, by, log)
     return [...new Set(log.map((l) => l.id))]
+  }
+
+  /** The place and size a new item would get, without making it. */
+  guess(item: Partial<Item> & Pick<Item, 'id' | 'type'>, near: string | undefined, before: Item[], html = ''): Item {
+    const full = { title: '', x: 0, y: 0, ...DEFAULT[item.type], ...item } as Item
+    const doc = { ...this.snap.doc, items: [...this.snap.doc.items, ...before] }
+    return item.x === undefined ? { ...full, ...this.spot(doc, full, doc.items.some((o) => o.id === near) ? near : undefined, before, LIVE.test(html) ? WIRED : GAP) } : full
+  }
+  /** Shown while it is being written. Nothing is saved. */
+  pushDraft(draft: Draft) {
+    for (const l of this.listeners) l({ draft })
   }
 
   /** Open space for a block of things, beside something or under everything. */
@@ -385,23 +426,28 @@ export class Board {
   }
 
   /** New things go beside what they relate to, or in a row under everything else. */
-  private spot(doc: Doc, item: Item, near: string | undefined, batch: Item[]) {
+  private spot(doc: Doc, item: Item, near: string | undefined, batch: Item[], gap = GAP) {
     const small = item.type === 'note' || item.type === 'text'
     if (near) {
-      const n = this.need(doc, near)
+      const it = this.need(doc, near)
+      const holds = (s: Item) => s.type === 'section' && s !== it && it.x >= s.x && it.y >= s.y && it.x + it.w <= s.x + s.w && it.y + it.h <= s.y + s.h
+      // A whole diagram goes beside the section, not into it.
+      const n = item.type === 'section' ? (doc.items.filter(holds).sort((a, b) => b.w * b.h - a.w * a.h)[0] ?? it) : it
       // To the right if there is room, or below when right would end up far away.
       const slide = (down: boolean) => {
-        const at = { x: down ? n.x : n.x + n.w + GAP, y: down ? n.y + n.h + GAP : n.y, w: item.w, h: item.h }
+        const at = { x: down ? n.x : n.x + n.w + gap, y: down ? n.y + n.h + gap : n.y, w: item.w, h: item.h }
         const from = down ? at.y : at.x
         for (let i = 0; i < 200; i++) {
-          const hit = doc.items.find((o) => o.type !== 'section' && o.type !== 'mark' && hits(o, at, 20))
+          const hit = doc.items.find((o) => o.type !== 'mark' && o !== n && !holds(o) && hits(o, at, 20))
           if (!hit) break
-          if (down) at.y = hit.y + hit.h + GAP
-          else at.x = hit.x + hit.w + GAP
+          if (down) at.y = hit.y + hit.h + gap
+          else at.x = hit.x + hit.w + gap
         }
         return { at: { x: at.x, y: at.y }, far: (down ? at.y : at.x) - from }
       }
       const [right, below] = [slide(false), slide(true)]
+      // What a heading is about goes under it.
+      if (n.type === 'text' && !small && below.far < 900) return below.at
       return right.far > 900 && below.far < right.far ? below.at : right.at
     }
     const things = doc.items.filter((i) => i.type !== 'mark')
@@ -410,7 +456,7 @@ export class Board {
     const left = Math.min(...things.map((i) => i.x))
     if (last) {
       const row = batch.filter((b) => b.y === last.y)
-      const x = last.x + last.w + GAP
+      const x = last.x + last.w + gap
       if (x + item.w - row[0].x <= 4400) return { x, y: last.y }
     }
     return { x: left, y: Math.max(...things.map((i) => i.y + i.h)) + (small ? GAP : GAP * 1.5) }
@@ -538,6 +584,7 @@ export class Board {
       `${this.name}: ${items.length} items`,
       ...items.map(line),
       ...(d.arrows.length ? [`arrows: ${d.arrows.map((a) => `${arrowName(a)}${a.label ? `: ${a.label}` : ''}`).join('; ')}`] : []),
+      ...[tellValues(d, this.lives)].filter(Boolean),
       ...(this.marks() ? [this.marks()] : []),
     ].join('\n')
   }
@@ -554,6 +601,7 @@ export class Board {
         ...a.sections.map((s) => `  ${s.id} "${s.title}" ${at(s)}: ${names(items.filter((i) => i !== s && i.type !== 'section' && inside(s, i)))}`),
         ...(a.rest.length ? [`  outside sections: ${names(a.rest)}`] : []),
       ]),
+      ...[tellValues(this.snap.doc, this.lives, undefined, 500)].filter(Boolean),
       ...(this.marks() ? [this.marks()] : []),
     ].join('\n')
   }
@@ -569,6 +617,11 @@ export class Board {
     ].join('\n')
   }
 
+  /** Things that lie on top of each other, which nobody wants and a picture costs far more to show. */
+  clashes(ids: string[]) {
+    const items = this.snap.doc.items.filter((i) => i.type !== 'section' && !loose(i))
+    return items.flatMap((a, n) => items.slice(n + 1).filter((b) => (ids.includes(a.id) || ids.includes(b.id)) && hits(a, b, -6)).map((b) => `${a.id} and ${b.id}`))
+  }
   report(ids?: string[]) {
     const p = [...this.problems].filter(([id]) => (!ids || ids.includes(id)) && this.snap.html[id] !== undefined)
     return p.length ? `Problems seen in the browser:\n${p.map(([id, t]) => `  ${id}: ${t}`).join('\n')}` : ''

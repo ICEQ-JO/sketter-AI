@@ -5,10 +5,13 @@ import path from 'node:path'
 import test from 'node:test'
 import { diagram, edit, read, write } from '../src/agent.ts'
 import { areas } from '../src/areas.ts'
+import { deck } from '../src/deck.ts'
+import { draft, partial } from '../src/draft.ts'
 import { parseDiagram } from '../src/diagram.ts'
 import { inside, route } from '../src/geometry.ts'
 import type { Item } from '../src/types.ts'
 import { article, fetchPublic, recognise } from '../src/links.ts'
+import { arriving, carried, clean, fill, targets, tellValues } from '../src/live.ts'
 import { agentOf, arrowName, Oops, replaceText, Store } from '../src/store.ts'
 import { linksIn } from '../src/wiki.ts'
 import { behind, kind } from '../src/brains.ts'
@@ -291,4 +294,123 @@ test('programs npm installs on Windows are found behind their .cmd', () => {
   assert.deepEqual(cmd(js), { command: 'node', before: [path.join(dir, 'node_modules', '@openai', 'codex', 'bin', 'codex.js')] })
   assert.deepEqual(cmd('"%dp0%\\node_modules\\opencode\\bin\\opencode.exe"   %*'), { command: path.join(dir, 'node_modules', 'opencode', 'bin', 'opencode.exe'), before: [] })
   assert.equal(cmd('echo hi'), null)
+})
+
+test('arrows carry values, and only plain small ones', () => {
+  const item = (id: string, type: Item['type'] = 'html') => ({ id, type, title: '', x: 0, y: 0, w: 1, h: 1 })
+  const doc = { items: [item('light'), item('co2'), item('leaf'), item('n', 'note')], arrows: [{ id: '1', from: 'light', to: 'leaf' }, { id: '2', from: 'co2', to: 'leaf', label: 'gas' }, { id: '3', from: 'leaf', to: 'n', end: 'none' as const }] }
+  const lives = { light: clean({ out: { light: 70 }, set: { light: 70 } })!, co2: clean({ out: { co2: 12.3456 } })!, leaf: clean({ out: { rate: 5 } })! }
+  assert.deepEqual(arriving(doc, lives, 'leaf'), { light: 70, co2: 12.3456, gas: 12.3456 })
+  assert.deepEqual(arriving(doc, lives, 'n'), {}) // a plain line carries nothing
+  assert.deepEqual(targets(doc, 'light'), ['leaf'])
+  assert.equal(carried(doc.arrows[0], lives), 'light 70')
+  assert.equal(carried(doc.arrows[0], { light: clean({ out: { a: 1, b: 2 } })! }), '2 values')
+  assert.equal(fill('Rate {rate}, not {other}', { rate: 1.239 }), 'Rate 1.24, not {other}')
+  assert.equal(tellValues(doc, lives), 'values now (* set by the user): light light*=70; co2 co2=12.346; leaf rate=5')
+  assert.deepEqual(clean({ out: { 'a b': 1, __proto__x: 2, ok: true, none: null }, set: [1], kept: 'x' }), { set: {}, kept: {}, out: { ok: true } })
+  assert.equal(clean({ out: { big: 'x'.repeat(30_000) } }), null)
+})
+
+test('values are kept in their own file, and a new frame starts empty', async () => {
+  const b = board()
+  await write(b, [{ id: 'quiz', html: '<input name=q1>' }], undefined, false)
+  const canvas = fs.readFileSync(path.join(b.dir, 'canvas.json'), 'utf8')
+  b.hearLive({ quiz: { set: { q1: 'b' }, kept: { score: 2 }, out: { q1: 'b', score: 2 } }, ghost: { set: {}, kept: {}, out: { x: 1 } } }, 'page')
+  assert.equal(fs.readFileSync(path.join(b.dir, 'canvas.json'), 'utf8'), canvas)
+  const again = new Store(b.store.dir).get('demo', 'main')
+  assert.deepEqual(Object.keys(again.lives), ['quiz'])
+  assert.match(await read(again), /quiz q1\*="b" score\*=2/)
+  await edit(again, [{ id: 'quiz', find: 'q1', replace: 'q2' }])
+  assert.deepEqual(again.lives.quiz.set, { q1: 'b' }) // rewriting a frame never throws an answer away
+  await edit(again, [{ id: 'quiz', delete: true }])
+  assert.doesNotMatch(await read(again), /values now/)
+  again.undo()
+  assert.match(await read(again), /score\*=2/)
+  await edit(again, [{ id: 'quiz', delete: true }])
+  await write(again, [{ id: 'quiz', html: '<input name=q1>' }], undefined, false)
+  assert.doesNotMatch(await read(again), /values now/)
+  fs.writeFileSync(path.join(b.dir, 'values.json'), '{broken')
+  assert.equal(new Store(b.store.dir).get('demo', 'main').snap.doc.items.length, 1)
+})
+
+test('new things leave room for headings, wires and sections', async () => {
+  const b = board()
+  const at = (id: string) => b.snap.doc.items.find((i) => i.id === id)!
+  const right = (id: string) => at(id).x + at(id).w
+  await write(b, [{ id: 'head', text: 'Student budget, one month at a time', big: true }, { id: 'how', text: 'Type your own numbers' }], undefined, false)
+  assert.ok(at('head').w > 800 && at('how').x >= right('head')) // the note is not on top of the words
+  await write(b, [{ id: 'in', html: '<input name=pay value=900>', near: 'head' }], undefined, false)
+  assert.ok(at('in').x === at('head').x && at('in').y > at('head').y + at('head').h) // under its heading
+  await write(b, [{ id: 'left', html: '<output name=pay></output>' }], ['in > left'], false)
+  assert.ok(at('left').y === at('in').y && at('left').x - right('in') >= 150) // beside what feeds it, with room for the value
+  await diagram(b, 'group Steps {\n  One | first\n  Two | second\n}', { title: 'Steps' })
+  await diagram(b, 'a > b', { title: 'After', near: 'two' })
+  const s = b.snap.doc.items.find((i) => i.type === 'section')!
+  for (const id of ['after-title', 'a', 'b']) assert.ok(at(id).x >= s.x + s.w || at(id).y >= s.y + s.h, id) // outside the section
+})
+
+test('frames with no values leave no file behind', async () => {
+  const b = board()
+  await write(b, [{ id: 'slide', html: '<h1>Hi</h1>' }], undefined, false)
+  b.hearLive({ slide: { set: {}, kept: {}, out: {} } }, 'page')
+  assert.equal(fs.existsSync(path.join(b.dir, 'values.json')), false)
+})
+
+test('presenting shows the slides, with what stands beside each one up close', async () => {
+  const b = board()
+  const slide = (id: string, y: number) => ({ id, title: id, html: '<h1>Hi</h1>', size: 'slide', x: 0, y })
+  await write(b, [slide('one', 0), slide('two', 1100), { id: 'post', url: 'https://x.com/jack/status/20', x: 1360, y: 0 }], undefined, false)
+  assert.equal(b.snap.doc.items[0].auto, false) // so a slide that is too full gets reported
+  await diagram(b, 'group Loop {\n  Ask | first\n  Do | second\n}', { title: 'The loop', near: 'post' })
+  const stops = () => deck(b.snap.doc.items, b.snap.doc.arrows)
+  assert.deepEqual(stops().map((s) => s.id), ['one', 'two']) // sections beside a slide do not push the slides out
+  assert.deepEqual(stops()[0].more.map((s) => s.id), ['post', 'the-loop-title'])
+  assert.deepEqual(areas(b.snap.doc.items).map((a) => a.name), ['one', 'two'])
+  await edit(b, [{ id: 'one', delete: true }, { id: 'two', delete: true }])
+  assert.deepEqual(stops().map((s) => s.id), ['post', 'the-loop-title'])
+})
+
+test('without slides, what belongs together is presented together', async () => {
+  const b = board()
+  await write(b, [{ id: 'head', text: 'Interest', big: true }, { id: 'knobs', html: '<input name=rate>', near: 'head' }], undefined, false)
+  await write(b, [{ id: 'chart', html: '<output name=rate></output>' }], ['knobs > chart'], false)
+  await diagram(b, 'a > b > c', { title: 'Why' })
+  await diagram(b, 'group One {\n  x | 1\n}\ngroup Two {\n  y | 2\n}', {})
+  const stops = deck(b.snap.doc.items, b.snap.doc.arrows)
+  assert.deepEqual(stops.map((s) => s.id), ['head', 'why-title', 'one', 'two'])
+  assert.deepEqual(stops[0].more.map((s) => s.id), ['knobs', 'chart'])
+  assert.deepEqual(stops[1].ids.toSorted(), ['a', 'b', 'c', 'why-title'])
+})
+
+test('what an agent is writing shows before it is finished, where it will stand', async () => {
+  const full = JSON.stringify({ canvas: 'demo/main', items: [{ id: 'dial', title: 'A "dial" \\ é', size: [400, 300], html: '<style>p{color:red}</style><p>One</p><p>Two</p><script>live(() => 1)</script>' }], arrows: ['a > b'] })
+  for (let n = 1; n <= full.length; n++) assert.notEqual(partial(full.slice(0, n)), undefined, full.slice(0, n))
+  assert.deepEqual(partial(full), JSON.parse(full))
+  assert.deepEqual(partial('{"a":[1,{"b":"x\\'), { a: [1, { b: 'x' }] })
+  const b = board()
+  await write(b, [{ id: 'a', html: '<p>one</p>', size: 'card' }], undefined, false)
+  const at = (s: string) => draft(b, 'write', full.slice(0, full.indexOf(s) + s.length))
+  assert.equal(at('color:re')!.html.dial, '') // styles first, nothing to look at yet
+  assert.match(at('<p>On')!.html.dial, /<p>On$/)
+  assert.doesNotMatch(at('live((')!.html.dial, /script/) // half a script never runs
+  const spot = at('<p>Two')!.items[0]
+  await write(b, JSON.parse(full).items, undefined, false)
+  const real = b.snap.doc.items.find((i) => i.id === 'dial')!
+  assert.deepEqual([spot.x, spot.y, spot.w, spot.h], [real.x, real.y, real.w, real.h])
+  const lines = JSON.stringify({ canvas: 'demo/main', title: 'Flow', text: 'x: Start (blue)\nx > y: go\ny > ' })
+  const d = draft(b, 'diagram', lines.slice(0, -3))!
+  assert.deepEqual(d.items.map((i) => i.id), ['flow-title', 'x', 'y'])
+  assert.equal(d.arrows.length, 1)
+  assert.equal(b.snap.doc.items.length, 2) // nothing was saved
+  assert.equal(draft(b, 'edit', '{"canvas":"demo/main"}'), null)
+})
+
+test('a note an agent resizes keeps fitting its text', async () => {
+  const b = board()
+  await write(b, [{ id: 'idea', text: 'One idea' }, { id: 'pic', html: '<p>one</p>', size: 'card' }], undefined, false)
+  await edit(b, [{ id: 'idea', w: 760, h: 180 }, { id: 'pic', w: 700, h: 400 }])
+  const of = (id: string) => b.snap.doc.items.find((i) => i.id === id)!
+  assert.equal(of('idea').w, 760)
+  assert.equal(of('idea').auto, true)
+  assert.equal(of('pic').auto, false)
 })
