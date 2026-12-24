@@ -5,7 +5,7 @@ import { PRESETS } from './design.ts'
 import { cardSize, headSize, idOf, layoutBoard, layoutFlow, parseDiagram, sizeFor } from './diagram.ts'
 import { keep, textOf, toPdf, typeOf } from './files.ts'
 import { tellValues } from './live.ts'
-import { article, download, nameOf, preview, recognise } from './links.ts'
+import { article, download, nameOf, preview, recognise, CARD, PAGE } from './links.ts'
 import { picture, shoot } from './shot.ts'
 import { arrowName, Oops, SIZES, type Board } from './store.ts'
 import { linkName, linksIn } from './wiki.ts'
@@ -22,14 +22,19 @@ export async function linkOp(input: string, more: Partial<Item> & { near?: strin
   const { near, free, ...props } = more
   const item = { ...found, ...Object.fromEntries(Object.entries(props).filter(([, v]) => v !== undefined)) } as Partial<Item> & { type: Item['type'] }
   item.title ||= found.type
+  // A website shows as itself, unless a small size was asked for.
+  if (item.type === 'web' && !item.meta && (item.w ?? PAGE.w) >= 600) Object.assign(item, { ...PAGE, ...(item.w && { w: item.w }), ...(item.h && { h: item.h }), meta: { page: true } })
   if (wait) Object.assign(item, await linkDetails(item, !!props.title))
   return { op: 'add', item, near, free }
 }
 
 async function linkDetails(item: Partial<Item>, named = false): Promise<Partial<Item>> {
-  if (item.type === 'web' && !item.meta) {
-    const meta = await preview(item.src!)
-    return { meta, ...(meta.title && !named && { title: meta.title }) }
+  if (item.type === 'web' && (!item.meta || (item.meta.page && !item.meta.title))) {
+    const found = await preview(item.src!)
+    // Nothing answered, so there is no page to show.
+    const none = item.meta?.page && found.frameable === undefined
+    const meta = { ...item.meta, ...found, ...(none && { page: false }) }
+    return { meta, ...(none && CARD), ...(meta.title && !named && { title: meta.title }) }
   }
   const title = named ? undefined : await nameOf({ type: item.type!, src: item.src! })
   return title ? { title } : {}
@@ -92,7 +97,7 @@ export async function addLink(b: Board, input: string, at: Partial<Item>) {
   const op = await linkOp(input, { ...at, free: true }, false)
   const ids = b.apply([op], 'user')
   const item = b.need(b.snap.doc, ids[0])
-  linkDetails(item).then((props) => b.fill(item.id, props)).catch(() => {})
+  linkDetails(item).then((props) => b.fill(item.id, { ...props, ...(props.meta && { meta: { ...b.need(b.snap.doc, item.id).meta, ...props.meta } }) })).catch(() => {})
   return ids
 }
 

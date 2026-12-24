@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Waypoints, ArrowUpRight, ArrowLeft, ArrowRight, ChevronDown, Circle, Code, Copy, Diamond, Ellipsis, Eraser, Eye, Frame, Group, Hand, House, Keyboard, LayoutGrid, MapPin, MessageSquare, Minus, MousePointer2, Palette as PaletteIcon, Pencil, Play, Plus, Redo2, Slash, Shapes, SquareRoundCorner, StickyNote, Trash2, Type, Undo2, Ungroup, X, BookOpen } from 'lucide-react'
+import { Waypoints, ArrowUpRight, ArrowLeft, ArrowRight, ChevronDown, Circle, Code, Copy, Diamond, Ellipsis, Eraser, Eye, Frame, Group, Hand, House, Keyboard, LayoutGrid, MapPin, MessageSquare, Minus, MousePointer2, Palette as PaletteIcon, Pencil, Play, Plus, Redo2, Slash, Shapes, SquareRoundCorner, StickyNote, Trash2, Type, Undo2, Ungroup, X, BookOpen, RotateCw, ExternalLink } from 'lucide-react'
 import { areas, nameOf, spotOf } from '../src/areas.ts'
 import { deck as stopsOf } from '../src/deck.ts'
 import { inside as holds, route, SIDES, sidePoint, type P } from '../src/geometry.ts'
@@ -20,7 +20,7 @@ import { Dunes } from './dither.tsx'
 import { NewName } from './home.tsx'
 import { isArea, MarkCard, markNo, Marks, type Draft } from './marks.tsx'
 import { Minimap } from './minimap.tsx'
-import { DRAWN, ItemView, plays, Sketch, sleeps } from './items.tsx'
+import { DRAWN, ItemView, plays, Sketch, sleeps, APP, isPage, opens, webview } from './items.tsx'
 import { Update } from './update.tsx'
 import { CodePanel, NotesPanel, Help, InsertMenu, lookOf, LookPanel, Menu, Palette, SHAPE_ICONS, StyleBar, type Action, type Look } from './panels.tsx'
 import { Presenting, walk, type At } from './present.tsx'
@@ -66,6 +66,10 @@ const pinned = (a: Pick2, get: (id: string) => Item | undefined) => {
   return { fromSide: a.fromSide && !same(auto?.a, held?.a) ? a.fromSide : undefined, toSide: a.toSide && !same(auto?.b, held?.b) ? a.toSide : undefined }
 }
 type Pick2 = { from: End; to: End; line?: Arrow['line']; fromSide?: Side; toSide?: Side }
+
+/** How wide something must be on screen, in pixels, before a click puts it to use. */
+const USABLE = 200
+const HINTED = new Set(['youtube', 'embed', 'x', 'linkedin', 'pdf', 'docx'])
 
 export function Board({ where, info, open, refresh, say }: { where: Where; info: Info; open: (w: Where) => void; refresh: () => void; say: Say }) {
   const cam = useMemo(() => new Camera(), [])
@@ -351,6 +355,12 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     setInside({ id: item.id, mode })
     if (item.type === 'html' && mode === 'edit') tell(item.id, true)
   }, [tell])
+  useEffect(() => {
+    // Escape pressed inside an outside page, passed on by the desktop app.
+    const on = () => live.current.inside?.mode === 'use' && live.current.step === null && leave()
+    addEventListener('skitter:leave', on)
+    return () => removeEventListener('skitter:leave', on)
+  }, [leave])
   const openItem = (i: Item) => i.type !== 'ink' && enter(i, EDITS.has(i.type) && i.type !== 'html' ? 'edit' : 'use')
   // Something in use lets go as soon as the selection moves elsewhere.
   useEffect(() => {
@@ -1069,8 +1079,10 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       // One click on a page, video or document puts it to use, once it is big enough on screen to work with.
       const item = find(id)
       const link = !e.shiftKey && document.elementsFromPoint(start.x, start.y).find((x) => x.matches('[data-wl], [data-href]') && x.closest('[data-id]')?.getAttribute('data-id') === id) as HTMLElement | undefined
-      const use = !name && !e.shiftKey && family.length === 1 && item && !DRAWN.has(item.type) && item.type !== 'image' && item.w * cam.k >= 200
-      if (!e.shiftKey && (use || has)) click = () => (use ? enter(item, 'use') : setSel(family))
+      const use = !name && !e.shiftKey && family.length === 1 && item && !DRAWN.has(item.type) && item.type !== 'image'
+      const alone = has && sel.length === 1
+      // Too small to work with: the first click selects it, the next goes closer.
+      if (!e.shiftKey && (use || has)) click = () => (use && item.w * cam.k >= USABLE ? enter(item, 'use') : use && alone ? (cam.fly(item, 84, 3), enter(item, 'use')) : setSel(family))
       if (link) click = () => (link.dataset.wl ? void follow_(link.dataset.wl) : openWeb(link.dataset.href!))
     } else {
       g = marquee(w0, e.shiftKey ? sel : [])
@@ -1428,6 +1440,8 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const dotted = wire ? (typeof wire.to === 'string' ? wire.to : null) : moving || box || stroke ? null : tool === 'arrow' || tool === 'line' ? hover : tool === 'select' && !typing ? (one?.id ?? hover) : null
   const tiny = (i?: Item) => !i || Math.max(i.w, i.h) * cam.k < 44
   const dots = dotted && !quiet && !tiny(get(dotted)) ? get(dotted) : undefined
+  const over = hover && tool === 'select' && !quiet && !moving && !box && !wire && !stroke && inside?.id !== hover ? get(hover) : undefined
+  const hint = !over || over.group || !(HINTED.has(over.type) || isPage(over) || (over.type === 'file' && over.text)) ? '' : over.w * cam.k >= USABLE ? (plays(over) ? 'Click to play' : 'Click to use') : sel.length === 1 && sel[0] === over.id && !tiny(over) ? 'Click again to zoom in' : ''
   const drawn = !!one && DRAWN.has(one.type)
 
   const drawArrow = (a: Arrow): [ReactNode, ReactNode] => {
@@ -1514,6 +1528,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
                   {!moving && HANDLES.filter((h) => h.length === 2 || (chosen.length === 1 && !RATIO.has(chosen[0].type))).map((h) => <i key={h} data-handle={h} className={h.length === 2 ? 'corner' : 'side'} />)}
                 </div>
               )}
+              {hint && <span className="hint" style={{ left: over!.x + over!.w / 2, top: over!.y + over!.h }}>{hint}</span>}
               {dots && SIDES.map((s) => { const p = sidePoint(dots, s); return <i key={s} className={`dot at-${s} ${sel.includes(dots.id) ? 'strong' : ''} ${wire?.toSide === s ? 'on' : ''}`} data-dot={s} data-of={dots.id} style={{ left: p.x, top: p.y }} title={wire ? undefined : 'Click for a linked box, or drag to connect'} /> })}
               {lines.length === 1 && !wire && !typing && tool === 'select' && !moving && (() => {
                 const r = route(lines[0], get)
@@ -1540,8 +1555,9 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
                   <>
                     {!!kinds.size && <><StyleBar kinds={kinds} look={lookOf(chosen.filter((i) => KNOWS[i.type]), lines)} set={setLook} open={part} setOpen={setPart} /><hr /></>}
                     {one?.type === 'html' && <><button onClick={() => enter(one, 'edit')}><Pencil />Edit text</button><button className="icon" title="Code" aria-label="Code" onClick={() => setPop({ code: one.id })}><Code /></button>{info.chat && <button title="Turn this into separate pieces" onClick={() => split(one)}><Ungroup />Split up</button>}</>}
-                    {one?.type === 'web' && one.meta?.frameable && <button onClick={() => (!one.meta?.live && wake(one.id), run({ op: 'set', id: one.id, props: { meta: { ...one.meta, live: !one.meta?.live, page: false }, ...(!one.meta?.live && { w: 1200, h: 760 }) } }))}><Eye />{one.meta.live ? 'Card' : 'Live page'}</button>}
-                    {one?.type === 'web' && one.meta && !one.meta.frameable && one.meta.site !== 'LinkedIn' && <button onClick={() => run({ op: 'set', id: one.id, props: { meta: { ...one.meta, page: !one.meta?.page }, ...(!one.meta?.page && { w: 900, h: 700 }) } })}><Eye />{one.meta.page ? 'Card' : 'Whole page'}</button>}
+                    {one && inside?.mode === 'use' && APP && isPage(one) && <><button className="icon" title="Back" aria-label="Back" onClick={() => webview(one.id)?.goBack()}><ArrowLeft /></button><button className="icon" title="Reload" aria-label="Reload" onClick={() => webview(one.id)?.reload()}><RotateCw /></button></>}
+                    {one && isPage(one) && <button className="icon" title="Open in your browser" aria-label="Open in your browser" onClick={() => openWeb(webview(one.id)?.getURL() || one.src!)}><ExternalLink /></button>}
+                    {one?.type === 'web' && one.meta && <button onClick={() => { const page = !isPage(one); if (page) wake(one.id); else leave(); run({ op: 'set', id: one.id, props: { meta: { ...one.meta, live: false, page }, ...(page ? { w: 1200, h: 760 } : { w: 420, h: 330 }) } }) }}><Eye />{isPage(one) ? 'Card' : opens({ ...one, meta: { ...one.meta, page: true } }) ? 'Live page' : 'Whole page'}</button>}
                     {one?.type === 'web' && <button onClick={async () => { setBusy('Reading the page…'); const r = await post<{ ids: string[] }>('reader', { ...where, id: one.id }); setBusy(''); if (r) setSel(r.ids) }}><BookOpen />Reader</button>}
                     {!one && lines.length === 1 && sel.length === 1 && <button onClick={() => setInside({ id: sel[0], mode: 'edit' })}><Type />Label</button>}
                     {chosen.length > 1 && <><button onClick={tidy}><LayoutGrid />Tidy up</button><button className="icon" title="Group" aria-label="Group" onClick={group}><Group /></button></>}

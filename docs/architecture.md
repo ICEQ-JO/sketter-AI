@@ -51,6 +51,7 @@ They are kept apart from `canvas.json`, and are not steps to undo.
 
 - The server listens on `127.0.0.1` and turns away requests from other hosts and other sites' pages.
 - A frame is served with its own content policy and a sandbox without `allow-same-origin`. It cannot reach the app, your files or the network beyond a short list of script hosts.
+- In the desktop app a website on the canvas is a `<webview>`: its own page with its own storage, no preload and no Node. It cannot reach your computer or local network. Only the app's own page can open one, so frames cannot (`websites` in `desktop/main.js`).
 - Previews of web links refuse addresses on your computer or local network (`src/links.ts`).
 - Agents started by the chat get Skitter's tools and web search, and nothing else (`src/brains.ts`).
 
