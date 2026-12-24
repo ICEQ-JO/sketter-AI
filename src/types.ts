@@ -60,7 +60,7 @@ export type Doc = { items: Item[]; arrows: Arrow[] }
 /** who tells agents apart, so each hears about what the others did. */
 export type Entry = { rev: number; by: By; who?: string; id: string; text: string; content?: boolean; at: number }
 
-export type Msg = { role: By; text: string; steps?: { name: string; detail: string }[]; about?: string[]; marks?: { id: string; text: string; on?: string }[]; error?: boolean; secs?: number; tokens?: { fresh: number; cached: number; out: number }; made?: { id: string; name: string }[]; undo?: boolean; brain?: Brain; model?: string }
+export type Msg = { role: By; text: string; steps?: { name: string; detail: string }[]; about?: string[]; pictures?: string[]; marks?: { id: string; text: string; on?: string }[]; error?: boolean; secs?: number; tokens?: { fresh: number; cached: number; out: number }; made?: { id: string; name: string }[]; undo?: boolean; brain?: Brain; model?: string }
 export type Brain = 'claude' | 'codex' | 'opencode'
 export type Model = { id: string; name: string; from?: string }
 /** The session belongs to the agent that made it. */
@@ -92,4 +92,5 @@ export type Mini = { t: ItemType; x: number; y: number; w: number; h: number; c?
 export type Look = { bg: string; fg: string; accent: string }
 /** A canvas in small: what the home page and link cards draw. */
 export type Sketch = Tree[number]['canvases'][number] & { project: string; look: Look }
-export type Tree = { project: string; look: Look; canvases: { name: string; at: number; count: number; mini: Mini[]; lines: number[][]; parts: { id: string; name: string; x: number; y: number; w: number; h: number }[]; last: string; busy: boolean; marks: number; broken?: string }[] }[] // broken: why it cannot be opened
+/** ordered: people put its canvases in an order, like chapters. news: when an agent last changed it. */
+export type Tree = { project: string; look: Look; ordered?: boolean; canvases: { name: string; at: number; news: number; count: number; mini: Mini[]; lines: number[][]; parts: { id: string; name: string; x: number; y: number; w: number; h: number }[]; last: string; busy: boolean; marks: number; broken?: string }[] }[] // broken: why it cannot be opened

@@ -39,9 +39,9 @@ async function call(name: string, data: object = {}) {
   try {
     await ensure()
     const r = await fetch(`${API}/agent/${name}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-skitter': '1', 'x-agent': ME }, body: JSON.stringify(data) })
-    const j = (await r.json()) as { text?: string; image?: string; error?: string }
+    const j = (await r.json()) as { text?: string; image?: string; pictures?: { data: string; mime: string }[]; error?: string }
     if (!r.ok) return { isError: true, content: [{ type: 'text' as const, text: j.error! }] }
-    return { content: [...(j.image ? [{ type: 'image' as const, data: j.image, mimeType: 'image/jpeg' }] : []), ...(j.text ? [{ type: 'text' as const, text: j.text }] : [])] }
+    return { content: [...(j.pictures ?? []).map((p) => ({ type: 'image' as const, data: p.data, mimeType: p.mime })), ...(j.image ? [{ type: 'image' as const, data: j.image, mimeType: 'image/jpeg' }] : []), ...(j.text ? [{ type: 'text' as const, text: j.text }] : [])] }
   } catch (e) {
     return { isError: true, content: [{ type: 'text' as const, text: (e as Error).message }] }
   }
@@ -115,7 +115,7 @@ server.registerTool(
   },
   (a) => call('edit', a),
 )
-server.registerTool('see', { description: 'Screenshot of one item, several, or the whole canvas (no ids).', inputSchema: { canvas, ids }, annotations: look }, (a) => call('see', a))
+server.registerTool('see', { description: 'Screenshot of one item, several, or the whole canvas (no ids). Also shows pictures the user gave in the chat, by file name.', inputSchema: { canvas, ids }, annotations: look }, (a) => call('see', a))
 server.registerTool('changes', { description: 'What the user changed since you last looked. Set wait to pause until they do something.', inputSchema: { canvas, wait: z.number().min(0).max(55).optional().describe('seconds') }, annotations: look }, (a) => call('changes', a))
 
 await server.connect(new StdioServerTransport())

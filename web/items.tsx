@@ -4,6 +4,7 @@ import type { Item } from '../src/types.ts'
 import { measure, post, type Where } from './api.ts'
 import { fill } from '../src/live.ts'
 import { Ink, Shape } from './shapes.tsx'
+import { framePage, PACK } from './sent.ts'
 import { fileUrl, SHOT } from './util.ts'
 import { lone, seconds } from '../src/wiki.ts'
 import { hasLinks, Pdf, rich, TextFile, useSpot, Video } from './docs.tsx'
@@ -25,7 +26,7 @@ function Frame({ item, where, v, held, away }: { item: Item; where: Where; v: st
   const both = away ? [] : shown === url ? [url] : [shown, url]
   return [still && <img key="still" className="stand-in" src={still} alt="" draggable={false} />, ...both.map((u) => (
     <iframe
-      key={u} src={u} title={item.title || item.id} data-frame={item.id} data-current={u === url || undefined}
+      key={u} {...(PACK ? { srcDoc: framePage(where.canvas, item.id) } : { src: u })} title={item.title || item.id} data-frame={item.id} data-current={u === url || undefined}
       sandbox="allow-scripts" allow="fullscreen" style={{ zIndex: u === shown ? 1 : 0 }}
       onLoad={() => u === url && (setTimeout(() => now.current === u && setShown(u), 120), still && setTimeout(() => setStill(undefined), 260))}
     />
@@ -204,6 +205,8 @@ function Words({ item, where, got, editing, onDone }: { item: Item; where: Where
 function YouTube({ item, live, woken }: { item: Item; live: boolean; woken: boolean }) {
   const at = useSpot(item.id)
   const base = item.src!.split('?')[0]
+  // YouTube does not play in a page that was opened from a disk.
+  if (PACK && location.protocol === 'file:') return <a className="poster" href={`https://www.youtube.com/watch?v=${base.split('/').at(-1)}`} target="_blank" rel="noreferrer"><img src={`https://i.ytimg.com/vi/${base.split('/').at(-1)}/hqdefault.jpg`} alt={item.title} draggable={false} /><Play aria-hidden /><span className="goes">Watch on YouTube</span></a>
   if (!live) return <div className="poster"><img src={`https://i.ytimg.com/vi/${base.split('/').at(-1)}/hqdefault.jpg`} alt={item.title} draggable={false} referrerPolicy="no-referrer" /><Play aria-hidden /></div>
   const src = at ? `${base}?start=${seconds(at.at)}&autoplay=1` : woken ? `${item.src}${item.src!.includes('?') ? '&' : '?'}autoplay=1` : item.src
   return <iframe key={at?.n} src={src} title={item.title} allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen" referrerPolicy="strict-origin-when-cross-origin" />
@@ -223,7 +226,7 @@ function Body({ item, where, v, held, away, got, editing, awake, onDone }: { ite
     case 'video': return <Video id={item.id} src={fileUrl(where, src)} />
     case 'audio': return <Video id={item.id} src={fileUrl(where, src)} audio />
     case 'pdf': return <Pdf id={item.id} url={fileUrl(where, src)} width={item.w} />
-    case 'docx': return <Docx url={fileUrl(where, src)} title={item.title} />
+    case 'docx': return PACK ? <a className="filecard" href={fileUrl(where, src)} download={item.title}><FileText aria-hidden /> {item.title}</a> : <Docx url={fileUrl(where, src)} title={item.title} />
     case 'web': return <Web item={item} where={where} live={live} />
     case 'file': return item.text ? <TextFile name={item.src || item.title} text={item.text} /> : <a className="filecard" href={fileUrl(where, src)} download><FileText aria-hidden /> {item.title}</a>
     case 'youtube': return <YouTube item={item} live={live} woken={awake === 2} />

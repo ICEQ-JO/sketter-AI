@@ -506,7 +506,7 @@ describe('a person', { concurrency: 4 }, () => {
     await gone('.plan')
     await soon(async () => assert.deepEqual(await view(), was))
     // Leave one out, and take it back in.
-    await page.click('.top.right button:last-child')
+    await page.click('.top.right ::-p-text(Present)')
     await see('.plan')
     await page.click('.plan [aria-label="Leave out s2"]')
     await soon(() => assert.equal(one('talk', 's2').skip, true))

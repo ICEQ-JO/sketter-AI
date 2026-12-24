@@ -6,15 +6,17 @@ import path from 'node:path'
 import test from 'node:test'
 import { outside } from '../web/cull.ts'
 import { parseHash } from '../web/hash.ts'
-import { diagram, edit, read, write, linkOp } from '../src/agent.ts'
+import { diagram, edit, pictureOf, read, see, write, linkOp } from '../src/agent.ts'
+import { ask } from '../src/chat.ts'
 import { areas, heading, reading } from '../src/areas.ts'
+import { pack, safe, unpack, wrap } from '../src/send.ts'
 import { paces } from '../web/pace.ts'
 import { cast, choices, deck, walk, type Stop } from '../src/deck.ts'
 import { draft, partial } from '../src/draft.ts'
 import { parseDiagram, sizeFor } from '../src/diagram.ts'
 import { idOf, SLUG, slug } from '../src/names.ts'
 import { inside, route, wide } from '../src/geometry.ts'
-import type { Item, Op } from '../src/types.ts'
+import type { Item, ItemType, Op } from '../src/types.ts'
 import { article, fetchPublic, recognise } from '../src/links.ts'
 import { arriving, carried, clean, fill, targets, tellValues } from '../src/live.ts'
 import { agentOf, arrowName, Oops, replaceText, Store } from '../src/store.ts'
@@ -715,6 +717,71 @@ test('an agent sets what is in the talk, and in which order', async () => {
   assert.deepEqual(now(), ['c', 'plan', 'a'])
   await talk()
   assert.deepEqual(now(), ['a', 'b', 'c'])
+})
+
+test('a picture given in the chat reaches the agent, and only as a picture', { skip: process.platform === 'win32' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-'))
+  const b = new Store(dir).get('p', 'c', true)
+  fs.mkdirSync(b.store.assets('p'), { recursive: true })
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+  fs.writeFileSync(path.join(b.store.assets('p'), 'poster.png'), png)
+  fs.writeFileSync(path.join(b.store.assets('p'), 'lie.png'), 'just words')
+  const seen = await see(b, ['poster.png'], '')
+  assert.deepEqual('pictures' in seen && seen.pictures, [{ data: png.toString('base64'), mime: 'image/png' }])
+  for (const no of ['lie.png', '../p/assets/poster.png', 'none.png']) assert.equal(pictureOf(b, no), null, no)
+  await write(b, [{ id: 'logo', file: 'poster.png', size: [100, 100] }], undefined, false)
+  assert.equal(b.snap.doc.items[0].src, 'poster.png')
+  await assert.rejects(write(b, [{ file: 'lie.png' }], undefined, false), /only be added by the user/)
+  // An agent that only writes down what it was told.
+  const [fake, told] = [path.join(dir, 'fake.mjs'), path.join(dir, 'told.txt')]
+  fs.writeFileSync(fake, `#!${process.execPath}\nimport fs from 'node:fs'\nfs.writeFileSync(${JSON.stringify(told)}, fs.readFileSync(0))\nconsole.log(JSON.stringify({ type: 'result', result: 'ok' }))\n`, { mode: 0o755 })
+  const was = process.env.SKITTER_CLAUDE
+  process.env.SKITTER_CLAUDE = fake
+  try {
+    ask(b, { text: 'Use this style', brain: 'claude', pictures: ['poster.png', 'lie.png'] }, 1)
+    for (let n = 0; n < 200 && b.side.chats[0].busy !== false; n++) await new Promise((r) => setTimeout(r, 25))
+    assert.deepEqual(b.side.chats[0].msgs[0].pictures, ['poster.png'])
+    assert.match(fs.readFileSync(told, 'utf8'), /see\(\["poster\.png"\]\)/)
+  } finally {
+    if (was === undefined) delete process.env.SKITTER_CLAUDE
+    else process.env.SKITTER_CLAUDE = was
+  }
+})
+
+test('a project can be sent as one file, and opened again as a copy', () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const [a, b] = [store.get('book', 'one', true), store.get('book', 'two', true)]
+  a.apply([
+    { op: 'add', item: { type: 'section', id: 'part', title: 'Part', x: 0, y: 0, w: 900, h: 600 } }, { op: 'add', item: { type: 'html', id: 'page', x: 50, y: 50, w: 300, h: 200 }, html: '<p></script><b>Hi</b></p>' },
+    { op: 'add', item: { type: 'note', id: 'say', text: 'See [[two]]', x: 500, y: 50 } }, { op: 'add', item: { type: 'mark', id: 'mark-1', text: 'secret', x: 0, y: 0 } }, { op: 'arrow', arrow: { from: 'page', to: 'say', label: 'so' } },
+  ], 'user')
+  fs.mkdirSync(store.assets('book'), { recursive: true })
+  fs.writeFileSync(path.join(store.assets('book'), 'pic.png'), 'picture')
+  b.apply([{ op: 'add', item: { type: 'image', id: 'pic', src: 'pic.png', x: 0, y: 0, w: 100, h: 100 } }], 'user')
+  store.setNotes('book', 'private words')
+  store.setOrder('book', ['two', 'one'])
+  const text = wrap('<body><script type="application/json" id="skitter-pack"></script></body>', pack(store, 'book', undefined, { css: '', js: '' }))
+  assert.doesNotMatch(text, /secret|private words/)
+  const got = unpack(store, text)
+  assert.deepEqual(got, { project: 'book-2', canvas: 'two' })
+  assert.deepEqual(store.tree().find((t) => t.project === 'book-2')!.canvases.map((c) => c.name), ['two', 'one'])
+  const one = store.get('book-2', 'one').snap
+  assert.deepEqual(one.doc.items.map((i) => i.id), ['part', 'page', 'say'])
+  assert.equal(one.html.page, a.snap.html.page)
+  assert.equal(one.doc.arrows[0].label, 'so')
+  assert.equal(fs.readFileSync(path.join(store.assets('book-2'), store.get('book-2', 'two').snap.doc.items[0].src!), 'utf8'), 'picture')
+  assert.throws(() => unpack(store, '<p>Some other page</p>'), /not a canvas sent/)
+  store.rename('book', 'one', 'first')
+  assert.deepEqual(store.order('book'), ['two', 'first'])
+})
+
+test('a sent file cannot bring an address that reaches into the app', () => {
+  const item = (type: ItemType, src: string) => safe({ id: 'a', type, title: '', x: 0, y: 0, w: 9, h: 9, src }, new Map([['mine.png', 'kept.png']]))
+  for (const src of ['javascript:alert(1)', 'data:text/html,x', 'http://localhost:4747/', 'http://127.0.0.1/', 'http://[::1]/', 'http://router/', 'http://router./', 'http://app.localhost:4747/', 'http://localhost./', 'file:///etc/passwd', 'other.png']) assert.equal(item('embed', src), null, src)
+  assert.equal(item('youtube', 'https://evil.example/embed/x'), null)
+  assert.equal(item('embed', 'mine.png'), null)
+  assert.equal(item('image', 'mine.png')?.src, 'kept.png')
+  assert.equal(item('web', 'https://example.com/')?.src, 'https://example.com/')
 })
 
 test('frames draw as often as they can be seen', () => {

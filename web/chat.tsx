@@ -3,6 +3,8 @@ import { ArrowUp, Check, ChevronRight, Copy, History, MapPin, PanelRight, Plus, 
 import type { Chat, Msg } from '../src/types.ts'
 import { post, type Where } from './api.ts'
 import { BrainPicker, byline, choose, brainNow } from './brain.tsx'
+import { AddPicture, FROM_PICTURE, Pics, STYLE, type Pictures } from './pictures.tsx'
+import { fileUrl } from './util.ts'
 import { Wave } from './dither.tsx'
 import { gist, Markdown } from './md.tsx'
 
@@ -31,7 +33,7 @@ const tall = (el: HTMLElement | null) => {
 const k = (n: number) => (n < 1000 ? String(n) : `${n < 10_000 ? (n / 1000).toFixed(1) : Math.round(n / 1000)}k`)
 
 type Props = {
-  where: Where; chats: Chat[]; ready: boolean; about: { id: string; title: string }[]; pick: { id: string; el: string; text: string } | null; marks: string[]; blank: boolean
+  where: Where; chats: Chat[]; ready: boolean; about: { id: string; title: string; image?: boolean }[]; pics: Pictures; pick: { id: string; el: string; text: string } | null; marks: string[]; blank: boolean
   docked: boolean; setDocked: (on: boolean) => void; width: number; setWidth: (w: number) => void; open: string | null; setOpen: (id: string | null) => void
   onDrop: (id?: string) => void; onClearPick: () => void; onGo: (id: string) => void; goName: (name: string) => (() => void) | undefined; onConnect: () => void
 }
@@ -54,7 +56,7 @@ function Foot({ m, where, onGo }: { m: Msg; where: Where; onGo: (id: string) => 
 
 /** Asks from the middle of the canvas. Opens beside it when there is something to read. */
 export function ChatPanel(p: Props) {
-  const { where, chats, ready, about, pick, marks, blank, docked, setDocked, open, setOpen, onDrop, onClearPick, onGo, goName } = p
+  const { where, chats, ready, about, pics, pick, marks, blank, docked, setDocked, open, setOpen, onDrop, onClearPick, onGo, goName } = p
   const chat = chats.find((c) => c.id === open)
   const [text, setText] = useState('')
   const [without, setWithout] = useState(false) // leave the marks out of this message
@@ -86,10 +88,13 @@ export function ChatPanel(p: Props) {
     if ((!say.trim() && !sending.length) || busy) return
     stick.current = true
     setListing(false)
-    const r = await post<{ chat: string }>('chat', { ...where, chat: chat?.id, text: say, marks: sending, about: about.map((i) => i.id), ...brainNow(), pick: pick ? `${pick.el} in ${pick.id}${pick.text ? `, "${pick.text}"` : ''}` : undefined })
+    const pictures = await pics.send(where)
+    if (!pictures) return
+    const r = await post<{ chat: string }>('chat', { ...where, chat: chat?.id, text: say, pictures, marks: sending, about: about.map((i) => i.id), ...brainNow(), pick: pick ? `${pick.el} in ${pick.id}${pick.text ? `, "${pick.text}"` : ''}` : undefined })
     if (!r) return
     setOpen(r.chat)
     setText('')
+    pics.clear()
   }
   const use = (say: string) => (setText(say), input.current?.focus())
   const show = () => {
@@ -106,9 +111,11 @@ export function ChatPanel(p: Props) {
   const short = last?.role === 'agent' ? gist(last.text) : ''
   const more = !!last && last.text.replace(/\*\*|`/g, '').trim().length > short.length + 2
 
+  const quick = pics.list.length ? FROM_PICTURE : about.length === 1 && about[0].image ? [STYLE, ...QUICK] : about.length ? QUICK : []
   const compose = (
-    <form onSubmit={(e) => (e.preventDefault(), send())}>
-      {!!about.length && !busy && <div className="quick">{QUICK.map(([n, say]) => <button type="button" key={n} onClick={() => send(say)}>{n}</button>)}</div>}
+    <form {...pics.box} onSubmit={(e) => (e.preventDefault(), send())}>
+      <Pics p={pics} />
+      {!!quick.length && !busy && <div className={`quick ${pics.list.length ? 'stay' : ''}`}>{quick.map(([n, say]) => <button type="button" key={n} onClick={() => send(say)}>{n}</button>)}</div>}
       {(!!about.length || pick || !!sending.length) && (
         <div className="chips">
           {!!sending.length && <span className="hot"><MapPin aria-hidden />{sending.length === 1 ? '1 mark' : `${sending.length} marks`}<button type="button" aria-label="Leave marks out" onClick={() => setWithout(true)}><X /></button></span>}
@@ -120,13 +127,14 @@ export function ChatPanel(p: Props) {
       <div className="compose">
         <textarea
           id="ask" ref={input} rows={1} value={text} aria-label="Message"
-          placeholder={!ready ? 'Chat needs Claude Code, Codex or OpenCode' : busy ? 'Working. You can write the next message' : sending.length ? 'Add a note, or just send the marks' : about.length ? 'What should change?' : chat ? 'Reply' : 'Ask for a diagram, slides, anything'}
+          placeholder={!ready ? 'Chat needs Claude Code, Codex or OpenCode' : busy ? 'Working. You can write the next message' : sending.length ? 'Add a note, or just send the marks' : pics.list.length ? 'What is it for?' : about.length ? 'What should change?' : chat ? 'Reply' : 'Ask for a diagram, slides, anything'}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) e.preventDefault(), send()
             if (e.key === 'Escape') e.stopPropagation(), e.currentTarget.blur()
           }}
         />
+        <AddPicture p={pics} />
         <BrainPicker />
         {!docked && <button type="button" className="icon" title="Open the chat beside the canvas" aria-label="Open chat" onClick={show}><PanelRight />{!!others.length && <i className="live" />}</button>}
         {busy ? <button type="button" className="send" aria-label="Stop" onClick={() => post('chat-stop', { ...where, chat: chat!.id })}><Square fill="currentColor" /></button>
@@ -150,7 +158,7 @@ export function ChatPanel(p: Props) {
             </div>
           </div>
         )}
-        {blank && !chat && !text && ready && <div className="ideas">{IDEAS.slice(0, 3).map((i) => <button key={i} onClick={() => use(i)}>{i}</button>)}</div>}
+        {blank && !chat && !text && !pics.list.length && ready && <div className="ideas">{IDEAS.slice(0, 3).map((i) => <button key={i} onClick={() => use(i)}>{i}</button>)}</div>}
         {(busy || !!others.length) && <Wave />}
         {compose}
       </section>
@@ -187,6 +195,7 @@ export function ChatPanel(p: Props) {
             return (
               <div key={i} className={`msg ${m.role} ${m.error ? 'bad' : ''}`}>
                 {!!m.about?.length && <div className="chips">{m.about.slice(0, 6).map((a) => <button type="button" key={a} onClick={() => onGo(a)}>{a}</button>)}</div>}
+                {!!m.pictures?.length && <div className="pics">{m.pictures.map((f) => <a key={f} href={fileUrl(where, f)} target="_blank" rel="noreferrer"><img src={fileUrl(where, f)} alt={f} /></a>)}</div>}
                 {!!m.steps?.length && (
                   <details open={now || undefined}>
                     <summary>{now ? 'Working' : `${m.steps.length} ${m.steps.length === 1 ? 'step' : 'steps'}`}<ChevronRight /></summary>

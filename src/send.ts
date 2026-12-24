@@ -1,0 +1,102 @@
+// A project, or one canvas of it, in a single file that opens in any browser, and the way back.
+import fs from 'node:fs'
+import path from 'node:path'
+import { keep, MIME } from './files.ts'
+import type { Lives } from './live.ts'
+import { slug } from './names.ts'
+import { Oops, type Store } from './store.ts'
+import type { Arrow, Item, Op, Tree } from './types.ts'
+import type { Ref } from './wiki.ts'
+
+type Sheet = { name: string; items: Item[]; arrows: Arrow[]; html: Record<string, string>; lives: Lives; leads: Record<string, Ref | null> }
+export type Pack = { skitter: 1; project: string; tree: Tree[number]; design: string; sheets: Sheet[]; files: Record<string, { type: string; data: string }>; frame: { css: string; js: string } }
+
+const OPEN = '<script type="application/json" id="skitter-pack">'
+const local = (src?: string) => (src && !/^https?:/.test(src) ? [src] : [])
+const NET = new Set(['youtube', 'x', 'linkedin', 'embed', 'web'])
+
+/** What goes in. Chats, notes for agents and marks stay here. */
+export function pack(store: Store, project: string, canvas: string | undefined, frame: Pack['frame']): Pack {
+  const tree = store.tree().find((t) => t.project === project)
+  if (!tree) throw new Oops(`no project "${project}"`)
+  const names = (canvas ? [canvas] : tree.canvases.filter((c) => c.count && !c.broken).map((c) => c.name))
+  if (!names.length) throw new Oops('There is nothing to send yet.')
+  const inside = (r: Ref | null) => (r && r.project === project && names.includes(r.canvas) ? r : null)
+  const sheets = names.map((name): Sheet => {
+    const b = store.get(project, name)
+    const items = b.snap.doc.items.filter((i) => i.type !== 'mark')
+    return { name, items, arrows: b.snap.doc.arrows, html: b.snap.html, lives: b.lives, leads: Object.fromEntries(Object.entries(store.leads(project, name)).map(([k, r]) => [k, inside(r)])) }
+  })
+  const files: Pack['files'] = {}
+  for (const src of new Set(sheets.flatMap((s) => s.items.flatMap((i) => [...local(i.src), ...local(i.meta?.snap)])))) {
+    const f = path.join(store.assets(project), path.basename(src))
+    if (fs.existsSync(f)) files[src] = { type: MIME[path.extname(f).toLowerCase()] ?? 'application/octet-stream', data: fs.readFileSync(f).toString('base64') }
+  }
+  // What was last said to an agent is not for others.
+  const canvases = tree.canvases.filter((c) => names.includes(c.name)).map((c) => ({ ...c, last: '', busy: false, marks: 0 }))
+  return { skitter: 1, project, tree: { ...tree, canvases }, design: store.design(project), sheets, files, frame }
+}
+
+/** The viewer with a pack in it. */
+export const wrap = (viewer: string, p: Pack) => viewer.replace(`${OPEN}</script>`, () => `${OPEN}${JSON.stringify(p).replace(/</g, '\\u003c')}</script>`)
+
+/** What to say before it is saved. */
+export function facts(p: Pack, viewer: number) {
+  const items = p.sheets.flatMap((s) => s.items)
+  return { things: items.length, canvases: p.sheets.length, net: items.filter((i) => NET.has(i.type)).length, bytes: viewer + JSON.stringify(p).length, big: Object.entries(p.files).map(([name, f]) => ({ name, bytes: f.data.length })).sort((a, b) => b.bytes - a.bytes).slice(0, 3).filter((f) => f.bytes > 5e6) }
+}
+
+/** A file can come from anyone. Its web addresses go straight into the app's page, so only real ones pass. */
+const HOSTS: Partial<Record<Item['type'], RegExp>> = { youtube: /^www\.youtube(-nocookie)?\.com$/, x: /^platform\.twitter\.com$/, linkedin: /^www\.linkedin\.com$/ }
+export function safe(i: Item, files: Map<string, string>): Item | null {
+  const { src, meta, ...rest } = i
+  const image = meta?.image && /^https:\/\//.test(meta.image) ? meta.image : undefined
+  const more = meta && { meta: { ...meta, image, snap: meta.snap && files.get(meta.snap) } }
+  if (src === undefined) return { ...rest, ...more } as Item
+  if (files.has(src)) return NET.has(i.type) ? null : ({ ...rest, ...more, src: files.get(src) } as Item)
+  const url = URL.canParse(src) ? new URL(src) : null
+  if (!url || !/^https?:$/.test(url.protocol) || /^(\[|\d+\.\d+\.\d+\.\d+$)|\.(local|localhost|internal|lan)$|^[^.]+$/.test(url.hostname.replace(/\.$/, '')) || (HOSTS[i.type] && !HOSTS[i.type]!.test(url.hostname))) return null
+  return { ...rest, ...more, src } as Item
+}
+
+/** Opens a sent file as a project of its own. Nothing that is here is touched. */
+export function unpack(store: Store, text: string): { project: string; canvas: string } {
+  const at = text.indexOf(OPEN)
+  let p: Pack
+  try {
+    p = JSON.parse(text.slice(at + OPEN.length, text.indexOf('</script>', at)))
+  } catch {
+    throw new Oops('That is not a canvas sent from Skitter.')
+  }
+  if (at < 0 || p?.skitter !== 1 || !Array.isArray(p.sheets) || !p.sheets.length) throw new Oops('That is not a canvas sent from Skitter.')
+  const base = slug(String(p.project)) || 'from-a-file'
+  const taken = new Set(store.names().map((t) => t.project))
+  let project = base
+  for (let n = 2; taken.has(project); n++) project = `${base}-${n}`
+  const names: string[] = []
+  const files = new Map<string, string>()
+  try {
+    for (const s of p.sheets) {
+      let name = slug(String(s.name)) || 'canvas'
+      for (let n = 2; names.includes(name) || name === 'assets'; n++) name = `${slug(String(s.name)) || 'canvas'}-${n}`
+      const b = store.get(project, name, true)
+      if (!names.length) {
+        for (const [f, { data }] of Object.entries(p.files ?? {})) files.set(f, keep(store.assets(project), path.basename(f), Buffer.from(String(data), 'base64')))
+        b.apply([{ op: 'design', css: String(p.design) }], 'user')
+      }
+      names.push(name)
+      const items = s.items.filter((i) => i.type !== 'mark').flatMap((i) => safe(i, files) ?? [])
+      const has = new Set(items.map((i) => i.id))
+      const kept = s.arrows.filter((a) => [a.from, a.to].every((e) => typeof e !== 'string' || has.has(e)))
+      // Each section goes behind what is there, so the last one is added first.
+      const order = [...items.filter((i) => i.type === 'section').reverse(), ...items.filter((i) => i.type !== 'section')]
+      b.apply([...order.map((item): Op => ({ op: 'add', item, ...(item.type === 'html' && { html: String(s.html?.[item.id] ?? '') }) })), ...kept.map((arrow): Op => ({ op: 'arrow', arrow }))], 'user')
+      if (s.lives) b.hearLive(s.lives, 'file')
+    }
+    if (names.length > 1) store.setOrder(project, names)
+  } catch (e) {
+    if (names.length) store.trash(project)
+    throw e
+  }
+  return { project, canvas: names[0] }
+}

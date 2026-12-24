@@ -4,6 +4,13 @@ What people will notice in each version. The newest is first.
 
 ## Next
 
+- Send a canvas, or a whole project, as one file. Whoever gets it opens it in any browser: they can look around, use the frames and present it, with nothing to install. Your chats, notes and marks stay with you.
+- Drop a file like that on the first page of Skitter, or press Open a file, to get your own copy to change.
+- A project is a book: put its canvases in order as chapters, go from one to the next, and present all of them as one talk.
+- Put a PDF, picture, video, website or document on an empty canvas and choose what to make of it: Explain it, Map it or Make a talk.
+- Give the agent a picture: paste it, drop it on the chat box or press the picture button, on the first page too. Use this style takes its colors, type and mood for the whole project. Look can start from a picture as well, and a picture on the canvas can be selected and used the same way.
+- When an agent worked while you were away, the canvas says what is new and shows it.
+- Watch it being made: see a canvas come together, thing by thing.
 - Canvases full of moving frames take much less power. Small ones draw less often, tiny ones rest, and what you look at or use runs at full speed. In the desktop app, frames nobody has looked at for a while leave memory and come back as you return. Ctrl K, then "Let every frame run at full speed", turns it off.
 - An empty canvas uses no power when nobody is moving: the dunes lie down after 12 seconds.
 

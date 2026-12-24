@@ -880,14 +880,34 @@ export class Store {
   }
 
   /** Everything the home page shows: names, dates and a sketch of each canvas. */
-  tree = (): Tree => this.names().map(({ project, canvases }) => ({ project, look: this.look(project), canvases: canvases.map((name) => {
+  tree = (): Tree => this.names().map(({ project, canvases }) => ({ project, look: this.look(project), ordered: this.order(project).length > 0, canvases: this.sorted(project, canvases).map((name) => {
     try {
       this.get(project, name)
       return this.small(project, name)
     } catch (e) {
-      return { name, at: 0, count: 0, mini: [], lines: [], parts: [], last: '', busy: false, marks: 0, broken: (e as Error).message }
+      return { name, at: 0, news: 0, count: 0, mini: [], lines: [], parts: [], last: '', busy: false, marks: 0, broken: (e as Error).message }
     }
   }) }))
+  /** The order people gave the canvases of a project. A plain file, like the rest. */
+  order(project: string): string[] {
+    try {
+      const list = JSON.parse(fs.readFileSync(path.join(this.dir, project, 'book.json'), 'utf8')).order
+      return Array.isArray(list) ? list.map(String) : []
+    } catch {
+      return []
+    }
+  }
+  private sorted(project: string, canvases: string[]) {
+    const order = this.order(project)
+    const at = (c: string) => (order.includes(c) ? order.indexOf(c) : order.length)
+    return canvases.toSorted((a, b) => at(a) - at(b))
+  }
+  setOrder(project: string, order: unknown) {
+    const have = this.names().find((t) => t.project === project)?.canvases
+    if (!have || !Array.isArray(order)) throw new Oops(`no project "${project}"`)
+    writeSafe(path.join(this.dir, project, 'book.json'), JSON.stringify({ order: order.filter((c) => have.includes(c)) }, null, 1))
+  }
+
   /** One canvas in small, for a card that links to it. */
   sketch = (project: string, name: string): Sketch => ({ ...this.small(project, name), project, look: this.look(project) })
 
@@ -906,7 +926,7 @@ export class Store {
     // What was last said here, so you remember what this was about.
     const last = b.side.chats[0]?.msgs.findLast((m) => m.role === 'user')?.text ?? ''
     return {
-      name, at, count: items.length, parts: parts.slice(0, 12).map(({ id, name, x, y, w, h }) => ({ id, name, x, y, w, h })), lines, last: last.slice(0, 140), busy: b.side.chats.some((c) => c.busy), marks: b.snap.doc.items.length - items.length,
+      name, at, news: b.side.log.findLast((l) => l.by === 'agent')?.at ?? 0, count: items.length, parts: parts.slice(0, 12).map(({ id, name, x, y, w, h }) => ({ id, name, x, y, w, h })), lines, last: last.slice(0, 140), busy: b.side.chats.some((c) => c.busy), marks: b.snap.doc.items.length - items.length,
       mini: items.slice(0, 500).map(mini),
     }
   }
@@ -1034,7 +1054,9 @@ export class Store {
     if (fs.existsSync(target)) throw new Oops(`"${to}" already exists.`)
     this.idle(project, canvas)
     const old = this.links()
+    const order = canvas ? this.order(project) : []
     fs.renameSync(from, target)
+    if (order.length) this.setOrder(project, order.map((c) => (c === canvas ? to : c)))
     this.release(project, canvas)
     // Links that named the old place name the new one.
     this.hold(old, 'user', { moved: (p) => (p.project !== project || (canvas && p.canvas !== canvas) ? p : canvas ? { ...p, canvas: to } : { ...p, project: to }) })

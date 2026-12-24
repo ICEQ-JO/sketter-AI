@@ -5,12 +5,16 @@ import { setBrains, type BrainInfo } from './brain.tsx'
 import { Board } from './board.tsx'
 import { Home } from './home.tsx'
 import { parseHash } from './hash.ts'
+import { Book } from './book.tsx'
+import { PACK } from './sent.ts'
 import { Unsaved } from './unsaved.tsx'
 import { moved, SHOT, type Say } from './util.ts'
 
 export type Info = { tree: Tree; chat: boolean; brains: BrainInfo[]; presets: Record<string, string>; mcp: string[]; mcpEnv: Record<string, string>; dir: string }
 
 const readHash = (): Where | null => {
+  // A single canvas in a file has no page before it.
+  if (PACK?.sheets.length === 1) return { project: PACK.project, canvas: PACK.sheets[0].name }
   const route = parseHash(location.hash)
   if (!route) return null
   const { project, canvas, item } = route
@@ -56,8 +60,8 @@ export function App() {
   return (
     <div className={`app ${SHOT ? 'shot' : ''}`}>
       <i className="grab" aria-hidden />
-      {where ? <Board key={`${where.project}/${where.canvas}`} where={where} info={info} open={open} refresh={refresh} say={say} /> : <Home info={info} refresh={refresh} open={open} say={say} />}
-      {!SHOT && <Unsaved say={say} />}
+      {where ? <Board key={`${where.project}/${where.canvas}`} where={where} info={info} open={open} refresh={refresh} say={say} /> : PACK ? <main className="home sent-home"><Book t={info.tree[0]} /></main> : <Home info={info} refresh={refresh} open={open} say={say} />}
+      {!SHOT && !PACK && <Unsaved say={say} />}
       {toast && !SHOT && <div className="toast" role="alert">{toast.text}{toast.action && <button onClick={() => (toast.action!.run(), setToast(null))}>{toast.action.name}</button>}</div>}
     </div>
   )

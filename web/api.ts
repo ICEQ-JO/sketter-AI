@@ -1,7 +1,7 @@
 import type { Op } from '../src/types.ts'
 
 export type Where = { project: string; canvas: string }
-let onError = (_: string) => {}
+export let onError = (_: string) => {}
 export const setOnError = (f: (m: string) => void) => (onError = f)
 
 export async function post<T = Record<string, unknown>>(action: string, data: object, quiet: boolean | ((m: string) => void) = false): Promise<T | null> {
@@ -30,6 +30,23 @@ export function measure(where: Where, m: { id: string; h: number; w?: number }) 
 }
 
 export const ops = (w: Where, list: Op[], quiet?: (why: string) => void) => post<{ ids: string[]; links?: number; rev: number }>('ops', { ...w, ops: list }, quiet)
+
+/** A canvas someone sent opens as a project of its own. Null when the file is something else. */
+export async function openSent(f: File): Promise<Where | null> {
+  if (!/\.html?$/i.test(f.name) || !(await f.text()).includes('id="skitter-pack">{')) return null
+  const r = await fetch('/api/open', { method: 'POST', headers: { 'x-skitter': '1' }, body: f }).catch(() => null)
+  const j = await r?.json().catch(() => null)
+  if (!r?.ok) onError(j?.error ?? `Could not open ${f.name}.`)
+  return r?.ok ? j : null
+}
+
+/** A picture for the agent. It is kept with the project, but not put on the canvas. */
+export async function attach(w: Where, f: File): Promise<string | null> {
+  const r = await fetch(`/api/attach?${new URLSearchParams({ ...w, name: f.name })}`, { method: 'POST', headers: { 'x-skitter': '1' }, body: f }).catch(() => null)
+  const j = await r?.json().catch(() => null)
+  if (!r?.ok) onError(j?.error ?? `Could not add ${f.name}.`)
+  return j?.name ?? null
+}
 
 export async function upload(w: Where, f: File, at: { x: number; y: number }, size?: { w: number; h: number }) {
   const q = new URLSearchParams({ ...w, name: f.name, x: String(Math.round(at.x)), y: String(Math.round(at.y)), ...(size && { w: String(size.w), h: String(size.h) }) })

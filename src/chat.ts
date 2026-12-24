@@ -1,4 +1,4 @@
-import { memory } from './agent.ts'
+import { memory, pictureOf } from './agent.ts'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
@@ -14,7 +14,7 @@ export const available = () => brains().some((b) => b.here)
 const running = new Map<string, ChildProcess>()
 const WORDS: Record<string, string> = { list: 'Looking around', read: 'Reading the canvas', write: 'Designing', diagram: 'Drawing a diagram', edit: 'Editing', see: 'Checking how it looks', changes: 'Checking your changes', WebSearch: 'Searching the web', WebFetch: 'Reading a page' }
 
-export type Ask = { chat?: string; text: string; about?: string[]; pick?: string; brain?: string; model?: string; marks?: string[] }
+export type Ask = { chat?: string; text: string; about?: string[]; pick?: string; brain?: string; model?: string; marks?: string[]; pictures?: string[] }
 
 export function ask(b: Board, a: Ask, port: number) {
   if (!available()) throw new Oops('The chat needs Claude Code, Codex or OpenCode on this computer. Install one and sign in, then try again. You can also connect any agent through MCP.')
@@ -33,12 +33,14 @@ export function ask(b: Board, a: Ask, port: number) {
   const said = (chat.brain ?? 'claude') !== brain && chat.msgs.length ? recap(chat) : ''
   if (said) delete chat.session, delete chat.spent
   chat.brain = brain
+  const pictures = (a.pictures ?? []).filter((p) => pictureOf(b, p)).slice(0, 6)
   const about = (a.about ?? []).filter((id) => b.snap.doc.items.some((i) => i.id === id))
-  chat.msgs.push({ role: 'user', text, ...(about.length && { about }), ...(marks.length && { marks: marks.map((m) => ({ id: m.id, text: m.text ?? '', on: m.quote || m.el || m.on })) }) })
+  chat.msgs.push({ role: 'user', text, ...(about.length && { about }), ...(pictures.length && { pictures }), ...(marks.length && { marks: marks.map((m) => ({ id: m.id, text: m.text ?? '', on: m.quote || m.el || m.on })) }) })
 
   const context = [
     `Canvas: ${b.name}`,
     about.length && `Selected by the user: ${about.join(', ')}`,
+    pictures.length && `Pictures with this message: ${pictures.map((p) => `"${p}"`).join(', ')}. They are not on the canvas. Look at them first: see(${JSON.stringify(pictures)}). When one is there for its style, take its colors, type, spacing, shapes and mood, not its words or subject. To put one on the canvas: write with file.`,
     a.pick && `Pointing at: ${a.pick}`,
     !chat.session ? `${memory(b)}\n\n${b.outline()}\n\ndesign.css:\n${b.store.design(b.project)}` : agentOf.run(chat.id, () => b.news()),
   ].filter(Boolean)
@@ -55,7 +57,7 @@ export function ask(b: Board, a: Ask, port: number) {
 }
 
 /** The end of a conversation, short enough to pass on. */
-const recap = (c: Chat) => c.msgs.map((m) => `${m.role === 'user' ? 'User' : 'Agent'}: ${m.text.slice(0, 1500)}`).join('\n').slice(-8000)
+const recap = (c: Chat) => c.msgs.map((m) => `${m.role === 'user' ? 'User' : 'Agent'}: ${m.pictures?.length ? `(with pictures ${m.pictures.join(', ')}) ` : ''}${m.text.slice(0, 1500)}`).join('\n').slice(-8000)
 
 const turns = new Map<string, { chat: string; board: Board; rev: number }>()
 /** Take back the agent's last turn in one go. What you and others did meanwhile stays. */

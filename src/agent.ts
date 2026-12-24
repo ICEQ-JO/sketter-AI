@@ -4,7 +4,7 @@ import path from 'node:path'
 import { deck, holds } from './deck.ts'
 import { PRESETS } from './design.ts'
 import { cardSize, headSize, layoutBoard, layoutFlow, parseDiagram, sizeFor } from './diagram.ts'
-import { keep, textOf, toPdf, typeOf } from './files.ts'
+import { keep, pictureType, textOf, toPdf, typeOf } from './files.ts'
 import { tellValues } from './live.ts'
 import { idOf } from './names.ts'
 import { article, download, nameOf, preview, recognise, CARD, PAGE } from './links.ts'
@@ -267,7 +267,10 @@ export async function write(b: Board, items: WriteItem[], links: string[] | unde
       }
     } else if (exists) throw new Oops(`"${i.id}" already exists. Use edit to change it`)
     else if (i.url) ops.push(await anyLink(b, i.url, place))
-    else if (i.file) {
+    else if (i.file && pictureOf(b, i.file)) {
+      const { near, ...item } = place
+      ops.push({ op: 'add', item: { ...item, title: i.title ?? i.file, type: 'image', src: i.file }, near })
+    } else if (i.file) {
       if (!localFiles) throw new Oops('files from this computer can only be added by the user in this chat. Ask them to drop it on the canvas')
       const file = path.resolve(i.file.replace(/^~(?=\/)/, os.homedir()))
       if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new Oops(`no file at ${file}`)
@@ -362,7 +365,18 @@ async function finish(b: Board, touched: string[], rev: number) {
   return join(`ok: ${items.map((i) => `${i.id} @${i.x},${i.y} ${i.w}x${i.h}`).join(', ') || touched.join(', ')}`, state, b.news())
 }
 
+/** A picture the user gave in the chat. It has a name in the project, and no place on the canvas. */
+export function pictureOf(b: Board, name: string) {
+  if (name !== path.basename(name) || b.snap.doc.items.some((i) => i.id === name)) return null
+  const f = path.join(b.store.assets(b.project), name)
+  const data = /\.(png|jpe?g|webp)$/i.test(name) && fs.existsSync(f) ? fs.readFileSync(f) : null
+  const mime = data && pictureType(data)
+  return mime ? { data: data.toString('base64'), mime } : null
+}
+
 export async function see(b: Board, ids: string[] | undefined, base: string) {
+  const given = ids?.map((id) => pictureOf(b, id)).filter((p) => !!p) ?? []
+  if (given.length) return { pictures: given, text: join(given.length < ids!.length ? 'Only the pictures. Call see again for what is on the canvas.' : '', b.news()) }
   const items = ids?.map((id) => b.need(b.snap.doc, id))
   const one = items?.length === 1 ? items[0] : undefined
   const shot: { data: string; errors: string[]; over?: number } =

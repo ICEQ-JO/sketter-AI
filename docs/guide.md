@@ -8,6 +8,15 @@
 
 Pick who answers next to the message box: [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli) or [OpenCode](https://opencode.ai) (1 or 2), and any model it offers you. You can switch in the middle of a thread. This runs the program already on your computer, so install one and sign in to it once. Skitter never sees your account. In the chat, the agent can use the canvas and search the web, but it cannot run commands or read your files. Ask from the bar at the bottom, or open the chat beside the canvas to read longer answers. Names in a reply take you to that place. Each reply shows its time and tokens, and one button undoes everything it did.
 
+#### Showing it a picture
+
+Paste a picture into the chat box, drop it there, or press the picture button. This works on the first page too. Up to six go with one message. Then say what it is for, or pick one of the buttons:
+
+- **Use this style** takes its colors, type, shapes and mood, and gives the whole project that look. You can also start from **Look**, then **Take it from a picture**.
+- **Rebuild it here** makes what the picture shows out of real things you can change.
+
+A picture that is on the canvas already works too: select it and ask. Pictures you send are kept in the project's `assets` folder, and go to the agent you use.
+
 ### Any agent through MCP
 
 The easy way is to let the agent do it. Paste this into any agent that can run commands:
@@ -148,6 +157,18 @@ Press `Shift+P` or Present. The canvas itself becomes the plan: every stop has a
 - Click into a website and it gets your keys, so you can type. Move the pointer off it and the arrow keys and clicker turn slides again.
 - An agent can set up the talk for you: ask it what to show and in which order.
 - An agent can keep working on the canvas meanwhile. A slide that listens for clicks keeps them.
+
+### Books
+
+Open a project from the first page to see its canvases as chapters. Drag them into order, or use `Alt` + left and right arrow. **Present all** goes through every chapter as one talk, and a small bar on each canvas leads to the one before and after.
+
+### Sending a canvas
+
+Press Send on a canvas, or on a project for all of its chapters. You get one HTML file to mail, message or put on any website. It opens in a browser without Skitter: look around, use the frames, present. Nothing in it can be changed.
+
+- Your chats, your notes for agents and your marks are not in it. Everything else on the canvas is, so look at it before you send it.
+- YouTube plays on its own page, a Word file is a download, and websites and posts need the internet.
+- To change it, drop the file on the first page of Skitter. It becomes a new project of your own. Frames in it run sealed off, as they always do.
 
 ### Finding your way
 

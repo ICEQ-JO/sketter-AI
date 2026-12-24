@@ -6,6 +6,10 @@ One word for each thing, in the code, the app, the docs and issues. If the right
 
 **Project**: a folder of canvases that share a look and a memory. Not "workspace".
 
+**Book**: a project seen as canvases in an order. Each of them is a **chapter**. Not "playlist" or "collection".
+
+**Sent canvas**: one HTML file with a canvas or a book in it, and what is needed to look at it. Not "export".
+
 **Item**: anything placed on a canvas: a shape, note, frame, video, PDF. It has an id, a type, a place and a size. Not "node", "element" or "block".
 
 **Shape**: a native drawn item, such as a box, diamond or cylinder. Diagrams are made of shapes.
