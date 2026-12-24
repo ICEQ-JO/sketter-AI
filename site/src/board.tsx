@@ -2,7 +2,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowView, Shape } from '../../web/shapes.tsx'
 import { route } from '../../src/geometry.ts'
-import { cardSize, idOf, layoutBoard, layoutGraph, parseDiagram, sizeFor } from '../../src/diagram.ts'
+import { cardSize, layoutBoard, layoutGraph, parseDiagram, sizeFor } from '../../src/diagram.ts'
+import { idOf } from '../../src/names.ts'
 import type { Arrow, Doc, Item } from '../../src/types.ts'
 
 /** Diagram text to a drawing, the same way the app does it. */

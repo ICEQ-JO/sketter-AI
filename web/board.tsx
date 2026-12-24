@@ -8,6 +8,8 @@ import { goSpot } from './docs.tsx'
 import { kind as kindOf, PeekCard, setLeads } from './wl.tsx'
 import { arriving, carried } from '../src/live.ts'
 import { useLive } from './live.ts'
+import { listen } from './tabs.ts'
+import { keepWords } from './unsaved.tsx'
 import type { Arrow, Draft as Drawing, End, Item, Op, Push, ShapeKind, Side, State } from '../src/types.ts'
 import type { Info } from './App.tsx'
 import { brainNow } from './brain.tsx'
@@ -82,6 +84,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const fileInput = useRef<HTMLInputElement>(null)
   const [state, setState] = useState<State | null>(null)
   const [gone, setGone] = useState(false)
+  const [silent, setSilent] = useState(false)
   const [tool, setTool] = useState<Tool>('select')
   const [kind, setKind] = useState<ShapeKind>('round')
   const [sel, setSel] = useState<string[]>([])
@@ -130,7 +133,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const live = useRef({ state, sel, inside, follow, step, at, tool })
   live.current = { state, sel, inside, follow, step, at, tool }
 
-  const save = useCallback((list: Op[]) => sendOps(where, list).then((r) => {
+  const save = useCallback((list: Op[], quiet?: (why: string) => void) => sendOps(where, list, quiet).then((r) => {
     // A rename takes its links along. Something new with a name in use leaves them where they were.
     if (r?.links) say(list.some((o) => o.op === 'set') ? `Renamed. ${r.links === 1 ? '1 link follows' : `${r.links} links follow`} the new name.` : `Something else has this name too. ${r.links === 1 ? '1 link still leads' : `${r.links} links still lead`} to the first one.`)
     return r
@@ -181,8 +184,9 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   // ---------- live updates ----------
 
   useEffect(() => {
-    const es = new EventSource(`/api/events?${new URLSearchParams(where)}`)
-    es.onmessage = (m) => {
+    let quiet: ReturnType<typeof setTimeout> | undefined
+    const calm = () => (clearTimeout(quiet), (quiet = undefined), setSilent(false))
+    const hear = (m: MessageEvent) => {
       const p: Push = JSON.parse(m.data)
       if ('lives' in p) return wires.current.adopt(p.lives, p.from)
       if ('draft' in p) {
@@ -245,8 +249,17 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       const fresh = seen.some((id) => !had.has(id))
       if (follow && !inside && step === null && r && (fresh || !visible) && Date.now() - touched.current > 2500) requestAnimationFrame(() => fit(fresh ? seen : undefined))
     }
-    es.onerror = () => setGone(es.readyState === EventSource.CLOSED)
-    return () => es.close()
+    const stop = listen(`/api/events?${new URLSearchParams(where)}`, (es) => {
+      es.onmessage = hear
+      es.onopen = calm
+      // Closed means Skitter answered that there is no such canvas. Otherwise nobody answered, and the browser keeps trying.
+      es.onerror = () => {
+        setGone(es.readyState === EventSource.CLOSED)
+        if (es.readyState === EventSource.CLOSED) calm()
+        else quiet ??= setTimeout(() => setSilent(true), 4000)
+      }
+    }, () => (calm(), setDrafts((drafted.current = {})))) // what was being drawn is old news by the time we are back
+    return () => (calm(), stop())
   }, [where, fit])
 
   useEffect(() => {
@@ -266,6 +279,10 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     s.sent = text
     post('problem', { ...where, id, text }, true)
   }
+  // Whose frame may change its own words: the one being typed in, and for a moment after, while the last of them arrive.
+  const writing = useRef({ id: '', until: 0 })
+  if (inside?.mode === 'edit' && doc?.items.some((i) => i.id === inside.id && i.type === 'html')) writing.current = { id: inside.id, until: Infinity }
+  else if (writing.current.until === Infinity) writing.current.until = Date.now() + 1000
   useEffect(() => {
     const on = (e: MessageEvent) => {
       // X posts say how tall they are.
@@ -281,6 +298,12 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       const item = live.current.state?.doc.items.find((i) => i.id === id)
       if (!f || !id || !item || !f.dataset.current) return
       const d = e.data
+      // A frame's script can send any of these by itself, so each counts only when the person is really there.
+      // It can call click() and take the focus, but it cannot make a real click or key press.
+      const mode = live.current.inside?.id === id ? live.current.inside.mode : null
+      const shown = !!f.closest('.showing') // on the slide being presented
+      const real = navigator.userActivation?.isActive ?? true
+      const clicked = (mode === 'use' || shown) && document.activeElement === f && real
       if (d.sk === 'size') {
         if (item.auto && Math.abs(d.h - item.h) > 3) measure(where, { id, h: d.h })
         const s = seen.current.get(id) ?? {}
@@ -291,13 +314,15 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
         seen.current.set(id, { ...seen.current.get(id), error: `script error: ${d.message}` })
         report(id)
       } else if (d.sk === 'live' || d.sk === 'hello' || d.sk === 'spots') wires.current.hear(id, d)
-      else if (d.sk === 'text') run({ op: 'replace', id, find: d.find, replace: d.replace, nth: d.nth })
-      else if (d.sk === 'at') asked.current.get(d.n)?.(d)
-      else if (d.sk === 'pick') setPick(d.el ? { id, el: d.el, text: d.text ?? '' } : null)
-      else if (d.sk === 'link' && typeof d.to === 'string') void links.current(d.to.slice(0, 200))
-      else if (d.sk === 'open' && /^https?:/.test(d.url)) say(`Open ${new URL(d.url).hostname}?`, { name: 'Open', run: () => openWeb(d.url) })
-      else if (d.sk === 'escape') live.current.step !== null ? go(null) : leave()
-      else if (d.sk === 'key') stepRef.current(String(d.key))
+      else if (d.sk === 'text') {
+        if (writing.current.id === id && Date.now() < writing.current.until && [d.find, d.replace].every((s) => typeof s === 'string' && s.length <= 20_000)) run({ op: 'replace', id, find: d.find, replace: d.replace, nth: d.nth })
+      } else if (d.sk === 'at') asked.current.get(d.n)?.(d)
+      else if (d.sk === 'pick') mode === 'edit' && setPick(d.el ? { id, el: String(d.el).slice(0, 80), text: String(d.text ?? '').slice(0, 80) } : null)
+      else if (d.sk === 'link' && typeof d.to === 'string') clicked && void links.current(d.to.slice(0, 200), undefined, true)
+      else if (d.sk === 'open' && /^https?:/.test(d.url)) clicked && say(`Open ${new URL(d.url).hostname}?`, { name: 'Open', run: () => openWeb(d.url) })
+      else if (d.sk === 'escape') live.current.step !== null ? shown && go(null) : (mode || document.activeElement === f) && leave()
+      // A swipe turns the slide, and the browser does not count one as a click or a key.
+      else if (d.sk === 'key') shown && (real || (navigator.maxTouchPoints > 0 && /^Arrow(Left|Right)$/.test(d.key))) && stepRef.current(String(d.key))
       else if (d.sk === 'stir') stir.current()
     }
     addEventListener('message', on)
@@ -574,7 +599,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     const n = name.trim().toLowerCase().replace(/[.:]$/, '')
     const bare = (s: string) => s.toLowerCase().replace(/^\d+[.)]\s*/, '')
     const a = parts.find((x) => x.name.toLowerCase() === n)
-    const starts = (s: string) => n.length > 3 && s.toLowerCase().startsWith(n) && !/[a-z0-9]/i.test(s[n.length] ?? '')
+    const starts = (s: string) => n.length > 3 && s.toLowerCase().startsWith(n) && !/[\p{L}\p{N}]/u.test(s[n.length] ?? '')
     const i = a ?? all.find((x) => x.type === 'section' && (x.title.toLowerCase() === n || bare(x.title) === n)) ?? all.find((x) => (x.title || x.text?.split('\n')[0] || '').toLowerCase() === n) ?? parts.find((x) => starts(x.name)) ?? all.find((x) => x.type === 'section' && (starts(x.title) || starts(bare(x.title))))
     return i && (() => visit(i))
   }
@@ -601,15 +626,16 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     if (r.at) sessionStorage.setItem('skitter-at', r.at)
     location.hash = `${r.project}/${r.canvas}`
   }
-  /** `from` is the thing the link is written in, so what does not exist yet is made beside it. */
-  const follow_ = async (target: string, from?: string) => {
+  /** `from` is the thing the link is written in, so what does not exist yet is made beside it. With `ask`, only after a yes. */
+  const follow_ = async (target: string, from?: string, ask?: boolean) => {
     leave()
-    const ask = (to: string) => fetch(`/api/resolve?${new URLSearchParams({ project: where.project, canvas: where.canvas, to })}`).then((x) => x.json(), () => null).then((r): Ref | null => r?.to ?? null)
-    const to = await ask(target)
+    const resolve = (to: string) => fetch(`/api/resolve?${new URLSearchParams({ project: where.project, canvas: where.canvas, to })}`).then((x) => x.json(), () => null).then((r): Ref | null => r?.to ?? null)
+    const to = await resolve(target)
     if (to) return openRef(to)
+    if (ask) return say(`Nothing is called “${target.slice(0, 40)}” yet.`, { name: 'Make it', run: () => void follow_(target, from) })
     // canvas#Name is made on that canvas. Anything else here.
     const cut = target.lastIndexOf('#')
-    const there = cut > 0 ? await ask(target.slice(0, cut)) : null
+    const there = cut > 0 ? await resolve(target.slice(0, cut)) : null
     const [on, name] = there && !there.id ? [{ project: there.project, canvas: there.canvas }, target.slice(cut + 1).trim()] : [where, target]
     const away = on !== where && (on.project !== where.project || on.canvas !== where.canvas)
     const r = await sendOps(on, [{ op: 'add', item: { ...only(brush('note'), 'note'), type: 'note', id: 'note', text: name, auto: true, w: 260, h: 110 }, near: away ? undefined : from }])
@@ -833,7 +859,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     if (!text) return
     e.preventDefault()
     if (/^https?:\/\/\S+$/i.test(text) || /^<iframe[^>]+src=/i.test(text)) addLink(text)
-    else run({ op: 'add', item: { ...only(brush('note'), 'note'), type: 'note', text: text.slice(0, 4000), auto: true, w: text.length > 300 ? 480 : 260, ...middle({ w: 260, h: 180 }) } })
+    else run({ op: 'add', item: { ...only(brush('note'), 'note'), type: 'note', text, auto: true, w: text.length > 12000 ? 1200 : text.length > 4000 ? 800 : text.length > 300 ? 480 : 260, ...middle({ w: 260, h: 180 }) } })
   }
   useEffect(() => {
     const on = (e: ClipboardEvent) => clipRef.current(e)
@@ -1457,16 +1483,25 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     return () => (removeEventListener('mousedown', side), removeEventListener('mouseup', side), removeEventListener('keydown', on), removeEventListener('keyup', up), removeEventListener('blur', up))
   }, [])
 
-  const done = useCallback((id: string, text: string | null) => {
+  const done = useCallback((id: string, field: 'text' | 'title' | 'label', text: string | null, was: string) => {
     setInside((i) => (i?.id === id ? null : i))
-    const item = live.current.state?.doc.items.find((i) => i.id === id)
-    if (!item || text === null) return
-    if (item.type === 'section') return void (text && text !== item.title && save([{ op: 'set', id, props: { title: text } }]))
-    if (!text && item.type !== 'shape') return void save([{ op: 'del', ids: [id] }])
+    const doc = live.current.state?.doc
+    const item = doc?.items.find((i) => i.id === id)
+    const arrow = doc?.arrows.find((a) => a.id === id)
+    // Something new that was left empty goes away again. Their own words, if they typed none, change nothing.
+    if (text === null) return void (field === 'text' && !was && item && !item.text && item.type !== 'shape' && save([{ op: 'del', ids: [id] }]))
+    if (!text && field === 'title') return
+    if (!text && field === 'text' && item && item.type !== 'shape') return void save([{ op: 'del', ids: [id] }])
+    const now = field === 'label' ? arrow && (arrow.label ?? '') : item && (item[field] ?? '')
+    if (now === text) return
     // A link on its own becomes a card, unless it was one already and was turned back into words.
-    const card = (item.type === 'text' || item.type === 'note') && !!lone(text) !== !!lone(item.text) ? { card: (lone(text) ? true : null) as true } : {}
-    if (text !== (item.text ?? '')) save([{ op: 'set', id, props: { text, ...card } }])
-  }, [save])
+    const card = field === 'text' && (item?.type === 'text' || item?.type === 'note') && !!lone(text) !== !!lone(item.text) ? { card: (lone(text) ? true : null) as true } : {}
+    const op: Op = field === 'label' ? { op: 'set-arrow', id, props: { label: text } } : { op: 'set', id, props: { [field]: text, ...card } }
+    // If it cannot be saved, the words stay on screen.
+    void save([op], (why) => (text ? keepWords(where, op, text, now === undefined ? 'It was deleted while you typed.' : why) : say(why))).then((r) => {
+      if (r && now !== undefined && now !== was) say('This changed while you typed. Yours was kept.', { name: 'Undo', run: () => void post('undo', { ...where, rev: r.rev }) })
+    })
+  }, [save, where, say])
 
   // ---------- drawing it all ----------
 
@@ -1482,6 +1517,9 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   barAt.current = around ?? (arrowMid ? { ...arrowMid, w: 0, h: 0 } : null)
   useLayoutEffect(() => placeBar())
 
+  const broken = info.tree.find((t) => t.project === where.project)?.canvases.find((c) => c.name === where.canvas)?.broken
+  if (gone && !state && broken)
+    return <main className="nothing"><h1>This canvas needs repair</h1><p>{broken}</p><a className="solid" href="#">All projects</a></main>
   if (gone && !state)
     return <main className="nothing"><h1>No canvas called “{pretty(where.canvas)}”</h1><p>It may have been renamed or moved to the trash.</p><a className="solid" href="#">All projects</a></main>
   if (!state || !doc) return <main className="nothing" />
@@ -1517,7 +1555,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     const all = { a: live, r, editing: inside?.id === a.id, fade: rubbed.includes(a.id), born: born.indexOf(a.id), carries }
     return [
       <ArrowView key={a.id} {...all} on={sel.includes(a.id) && !quiet} flash={flash.includes(a.id)} flowing={flowing.includes(a.from as string)} />,
-      <ArrowLabel key={a.id} {...all} onLabel={(label) => (setInside(null), label !== (a.label ?? '') && run({ op: 'set-arrow', id: a.id, props: { label } }))} />,
+      <ArrowLabel key={a.id} {...all} onLabel={(label, was) => done(a.id, 'label', label, was)} />,
     ]
   }
   const tied = (a: Arrow) => typeof a.from === 'string' && typeof a.to === 'string'
@@ -1682,7 +1720,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
             {!small && <Minimap items={all} cam={cam} refresh={map} />}
 
             {linksOn && !(pop === 'notes' || pop === 'look' || (pop && typeof pop === 'object')) && <LinksPanel where={where} id={one?.id} rev={state.rev} arrows={one ? tiesOf(one.id, true) : []} onGo={openRef} onFollow={(t, from) => void follow_(t, from ?? one?.id)} onAll={() => setSel([])} onMap={() => setDialog('linkmap')} onClose={() => setLinksOn(false)} />}
-            {pop === 'notes' && <NotesPanel key={state.notes} notes={state.notes} onSave={(text) => post('notes', { ...where, text })} onClose={() => setPop(null)} />}
+            {pop === 'notes' && <NotesPanel project={where.project} notes={state.notes} onSave={async (text) => !!(await post('notes', { ...where, text }))} onClose={() => setPop(null)} />}
             {pop === 'look' && <LookPanel key={state.design} css={state.design} presets={info.presets} onSave={(css) => run({ op: 'design', css })} onClose={() => setPop(null)} />}
             {pop && typeof pop === 'object' && <CodePanel key={pop.code} id={pop.code} where={where} onSave={(html) => run({ op: 'html', id: pop.code, html })} onClose={() => setPop(null)} />}
           </>
@@ -1690,7 +1728,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
         {step !== null && (
           <Presenting deck={deck} at={at!} onKey={stepKey} onGo={go} onStop={() => go(null)} list={stops} setList={setStops} stir={stir} />
         )}
-        {(busy || gone) && !SHOT && <div className="toast" role="status">{gone ? 'Lost the connection to Skitter. Is it still running?' : busy}</div>}
+        {(busy || gone || silent) && !SHOT && <div className="toast" role="status">{gone ? 'This canvas was renamed or moved to the trash. Changes here are not saved.' : silent ? 'Lost the connection to Skitter. Is it still running?' : busy}</div>}
       </div>
       <input ref={fileInput} type="file" multiple hidden onChange={(e) => (addFiles([...e.target.files!]), (e.target.value = ''))} />
       {!quiet && (

@@ -39,14 +39,14 @@ export function Markdown({ children, go }: { children: string; go?: Go }) {
       out.push(<pre key={i}>{code.join('\n')}</pre>)
     } else if (/^\s*\|.*\|\s*$/.test(r)) {
       const table = take((s) => /^\s*\|/.test(s)).filter((s) => !/^[\s|:-]+$/.test(s)).map(cells)
-      out.push(<div key={i} className="table"><table><thead><tr>{table[0].map((c, k) => <th key={k}>{line(c, go)}</th>)}</tr></thead><tbody>{table.slice(1).map((t, k) => <tr key={k}>{t.map((c, n) => <td key={n}>{line(c, go)}</td>)}</tr>)}</tbody></table></div>)
-    } else if (/^#{1,6}\s/.test(r)) out.push(<h3 key={i++}>{line(r.replace(/^#+\s*/, ''), go)}</h3>)
-    else if (/^\s*[-*]\s/.test(r)) out.push(<ul key={i}>{take((s) => /^\s*[-*]\s/.test(s)).map((s, k) => <li key={k}>{line(s.replace(/^\s*[-*]\s+/, ''), go)}</li>)}</ul>)
-    else if (/^\s*\d+[.)]\s/.test(r)) out.push(<ol key={i}>{take((s) => /^\s*\d+[.)]\s/.test(s)).map((s, k) => <li key={k}>{line(s.replace(/^\s*\d+[.)]\s+/, ''), go)}</li>)}</ol>)
+      out.push(<div key={i} className="table"><table><thead><tr>{table[0].map((c, k) => <th key={k} dir="auto">{line(c, go)}</th>)}</tr></thead><tbody>{table.slice(1).map((t, k) => <tr key={k}>{t.map((c, n) => <td key={n} dir="auto">{line(c, go)}</td>)}</tr>)}</tbody></table></div>)
+    } else if (/^#{1,6}\s/.test(r)) out.push(<h3 key={i++} dir="auto">{line(r.replace(/^#+\s*/, ''), go)}</h3>)
+    else if (/^\s*[-*]\s/.test(r)) out.push(<ul key={i}>{take((s) => /^\s*[-*]\s/.test(s)).map((s, k) => <li key={k} dir="auto">{line(s.replace(/^\s*[-*]\s+/, ''), go)}</li>)}</ul>)
+    else if (/^\s*\d+[.)]\s/.test(r)) out.push(<ol key={i}>{take((s) => /^\s*\d+[.)]\s/.test(s)).map((s, k) => <li key={k} dir="auto">{line(s.replace(/^\s*\d+[.)]\s+/, ''), go)}</li>)}</ol>)
     else if (/^\s*(---+|\*\*\*+)\s*$/.test(r)) i++
     else {
       const text = [rows[i++], ...take((s) => !!s.trim() && !/^\s*(```|\||#{1,6}\s|[-*]\s|\d+[.)]\s)/.test(s))]
-      out.push(<p key={i}>{line(text.join('\n'), go)}</p>)
+      out.push(<p key={i} dir="auto">{line(text.join('\n'), go)}</p>)
     }
   }
   return <div className="md">{out}</div>

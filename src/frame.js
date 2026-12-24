@@ -149,7 +149,7 @@
   let set = began.set ?? {}, kept = began.kept ?? {}, got = began.got ?? {}
   let busy = false, waking = false, told = '', saves
   const fns = [], known = new WeakSet(), woken = new Set()
-  const controls = () => [...document.querySelectorAll('input[name], select[name], textarea[name]')].filter((c) => /^[a-z][\w-]*$/i.test(c.name) && !/^(password|file|hidden|submit|button|reset|image)$/.test(c.type))
+  const controls = () => [...document.querySelectorAll('input[name], select[name], textarea[name]')].filter((c) => /^\p{L}[\p{L}\p{M}\p{N}_-]*$/u.test(c.name) && !/^(password|file|hidden|submit|button|reset|image)$/.test(c.type))
   const plain = (s) => (s !== '' && String(+s) === s ? +s : s)
   const value = (c, all) => {
     if (c.type === 'range' || c.type === 'number') return Number.isNaN(c.valueAsNumber) ? undefined : c.valueAsNumber
@@ -208,7 +208,7 @@
     busy = false
     // What this frame itself saves later, such as a score, is not missing.
     saves ??= [...document.scripts].map((s) => (s.text.match(/\bkeep\([^)]*/g) ?? []).join(' ')).join(' ')
-    const say = JSON.stringify({ set, kept, out, need: [...need].filter((k) => !new RegExp(`\\b${k}\\b`).test(saves)) })
+    const say = JSON.stringify({ set, kept, out, need: [...need].filter((k) => !new RegExp(`(?<![\\p{L}\\p{N}_])${k.replace(/[\\^$.*+?()[\]{}|]/g, '\\$&')}(?![\\p{L}\\p{M}\\p{N}_])`, 'u').test(saves)) })
     if (document.readyState === 'loading') return void (saves = undefined)
     if (say === told) return
     told = say
