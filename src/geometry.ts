@@ -112,3 +112,6 @@ export function route(arrow: Pick<Arrow, 'from' | 'to' | 'line' | 'fromSide' | '
 const n = (p: P) => `${Math.round(p.x * 10) / 10} ${Math.round(p.y * 10) / 10}`
 
 export const inside = (o: Rect, r: Rect) => r.x >= o.x && r.y >= o.y && r.x + r.w <= o.x + o.w && r.y + r.h <= o.y + o.h
+
+/** How long text is, counted in Latin letters. Chinese, Japanese, Korean and emoji take nearly twice the room, and marks take none. */
+export const wide = (s: string) => [...s].reduce((n, c) => n + (/\p{Mn}/u.test(c) ? 0 : /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/u.test(c) ? 1.8 : 1), 0)

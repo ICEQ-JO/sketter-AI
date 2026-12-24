@@ -5,6 +5,7 @@ import './style.css'
 import { useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createPortal } from 'react-dom'
+import { LayoutDashboard, StickyNote } from 'lucide-react'
 import type { Doc, Item } from '../../src/types.ts'
 import { Board, draw } from './board.tsx'
 import { fly } from './fly.ts'
@@ -142,6 +143,37 @@ spin > low`), [])
   )
 }
 
+const LINKED: Doc = {
+  items: [
+    { id: 'plants', type: 'section', title: 'Plants, a canvas', color: 'green', x: 0, y: 0, w: 400, h: 560 },
+    { id: 'animals', type: 'section', title: 'Animals, another canvas', color: 'blue', x: 480, y: 0, w: 400, h: 560 },
+    { id: 'food', type: 'note', title: '', text: '', x: 40, y: 40, w: 320, h: 150 },
+    { id: 'card', type: 'note', title: 'Link to the Animals canvas', text: '', x: 40, y: 240, w: 320, h: 280 },
+    { id: 'it', type: 'note', title: '', text: '', x: 520, y: 40, w: 320, h: 180 },
+    { id: 'zoo', type: 'note', title: '', text: '', x: 520, y: 290, w: 320, h: 150 },
+  ],
+  arrows: [],
+}
+/** Renaming one note, and what links to it. */
+function Renaming() {
+  const [name, setName] = useState('Cell')
+  const said = name.trim() || 'Cell'
+  const link = <span className="wl"><StickyNote aria-hidden />{said}</span>
+  return (
+    <>
+      <div className="ask"><label htmlFor="name">Name of the note</label><div><input id="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={22} autoComplete="off" spellCheck={false} /></div></div>
+      <div className="picks" role="group" aria-label="Names to try">{['Cell', 'Tiny factory', 'Building block'].map((n) => <button key={n} type="button" aria-pressed={name === n} onClick={() => setName(n)}>{n}</button>)}</div>
+      <p className="fine">Each link says the new name, on both canvases. A link on its own becomes a small picture of where it leads. Your agent reads and writes the same links.</p>
+      {createPortal(<Board doc={LINKED} label="Two canvases with links between them" content={{
+        food: <p className="note">Plants make food inside every {link}</p>,
+        zoo: <p className="note">Start the zoo tour with one {link}</p>,
+        it: <div className="note it"><b>{said}</b>The smallest part of anything alive</div>,
+        card: <div className="linkcard"><b><LayoutDashboard aria-hidden />Animals</b><div className="mini"><i>{said}</i><i>Zoo tour</i></div><small>Canvas, 2 things</small></div>,
+      }} />, $('linked'))}
+    </>
+  )
+}
+
 const JSON_CMD = '{ "mcpServers": { "skitter": { "command": "node", "args": ["/full/path/skitter/src/mcp.ts"] } } }'
 const AGENTS: [string, string, string, string][] = [
   ['claude', 'Claude Code', 'Run this in the skitter folder', 'claude mcp add --scope user skitter -- node "$PWD/src/mcp.ts"'],
@@ -182,6 +214,7 @@ sk > you`)), [on])
 
 createRoot($('editor')).render(<Writer />)
 createRoot($('agents')).render(<Agents />)
+createRoot($('renamer')).render(<Renaming />)
 createRoot($('hears')).render(<Pointing />)
 createRoot(document.createElement('div')).render(<Heap />)
 

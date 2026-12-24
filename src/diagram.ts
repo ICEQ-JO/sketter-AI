@@ -1,5 +1,7 @@
 // A few words of text become real shapes and arrows, laid out automatically.
 import dagre from '@dagrejs/dagre'
+import { wide } from './geometry.ts'
+import { idOf } from './names.ts'
 import { COLORS, FILLS, SHAPES, type Arrange, type ArrowStyle, type Doc, type Item } from './types.ts'
 
 export type Node = { id: string; text: string; style: Partial<Item>; explicit: boolean }
@@ -14,7 +16,7 @@ function options(s: string, forLink: boolean): { rest: string; style: Record<str
   const m = s.match(/^(.*?)\s*\(([^()]*)\)\s*$/)
   if (!m) return { rest: s.trim(), style: {} }
   const style: Record<string, unknown> = {}
-  for (const w of m[2].toLowerCase().split(/[\s,]+/).filter(Boolean)) {
+  for (const w of m[2].toLowerCase().split(/[\s,،、，]+/).filter(Boolean)) {
     if (has(COLORS, w)) style.color = w
     else if (w === 'dashed' || w === 'dotted') style.dash = w
     else if (w === 'thick') style.weight = 3
@@ -28,8 +30,6 @@ function options(s: string, forLink: boolean): { rest: string; style: Record<str
   }
   return { rest: m[1].trim(), style }
 }
-
-export const idOf = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
 
 export function parseDiagram(text: string): Parsed {
   const nodes = new Map<string, Node>()
@@ -49,7 +49,7 @@ export function parseDiagram(text: string): Parsed {
     const dir = line.match(/^direction:?\s+(right|down)$/i)
     if (dir) return void (out.down = dir[1].toLowerCase() === 'down')
     if (line === '}') return void (block = null)
-    const open = line.match(/^group\s+(.+?)\s*:?\s*\{$/i)
+    const open = line.match(/^group\s+(.+?)\s*[:：]?\s*\{$/i)
     if (open) {
       const { rest, style } = options(open[1], false)
       out.groups.push({ title: rest, ids: (block = []), color: style.color as string })
@@ -58,7 +58,7 @@ export function parseDiagram(text: string): Parsed {
     // "Name | what it means" is a card.
     const bar = line.indexOf(' | ')
     if (bar > 0) {
-      const m = line.slice(0, bar).match(/^([\w -]+):\s*(.+)$/)
+      const m = line.slice(0, bar).match(/^([\p{L}\p{N}\p{M}_ -]+)[:：]\s*(.+)$/u)
       const { rest, style } = options(line.slice(bar + 3), false)
       const name = m ? m[2] : line.slice(0, bar)
       let id = node(m ? m[1] : name)
@@ -69,23 +69,24 @@ export function parseDiagram(text: string): Parsed {
       block?.push(id)
       return
     }
-    const group = line.match(/^group\s+(.+?):\s*(.+)$/i)
+    const group = line.match(/^group\s+(.+?)[:：]\s*(.+)$/i)
     if (group) {
       const { rest, style } = options(group[1], false)
-      return void out.groups.push({ title: rest, ids: group[2].split(',').map(node), color: style.color as string })
+      return void out.groups.push({ title: rest, ids: group[2].split(/[,،、，]/).map(node), color: style.color as string })
     }
     // "a > b > c: label (dashed)". A colon before the first arrow means it is a node label.
     const arrow = line.search(/\s<?>\s/)
-    const colon = line.indexOf(':')
+    const colons = line.replace(/：/g, ':') // the full-width one, as typed in Chinese and Japanese
+    const colon = colons.indexOf(':')
     if (arrow >= 0 && (colon < 0 || arrow < colon)) {
-      const at = line.indexOf(':', arrow)
+      const at = colons.indexOf(':', arrow)
       const { rest, style } = options(at < 0 ? line : line.slice(at + 1), true)
       const path = (at < 0 ? rest : line.slice(0, at)).split(/\s(<?>)\s/)
       if (path.some((p) => !p.trim())) fail(`line ${i + 1}: an arrow needs a name on both sides`)
       for (let k = 2; k < path.length; k += 2) out.links.push({ from: node(path[k - 2]), to: node(path[k]), ...(path[k - 1] === '<>' && { start: 'arrow' as const }), ...(at >= 0 && rest && k === path.length - 1 ? { label: rest } : {}), ...style })
       return
     }
-    const m = line.match(/^([^:]+):\s*(.+)$/)
+    const m = line.match(/^([^:：]+)[:：]\s*(.+)$/)
     const { rest, style } = options(m ? m[2] : line, false)
     const id = node(m ? m[1] : rest)
     nodes.set(id, { id, text: rest || nodes.get(id)!.text, style, explicit: true })
@@ -97,7 +98,7 @@ export function parseDiagram(text: string): Parsed {
 
 /** Room for the text, in the hand-drawn font. */
 export function sizeFor(text: string, size = 22, shape = 'round') {
-  const words = text.split('\n').map((l) => l.length * size * 0.56)
+  const words = text.split('\n').map((l) => wide(l) * size * 0.56)
   const w = Math.min(300, Math.max(...words))
   const lines = words.reduce((a, l) => a + Math.max(1, Math.ceil(l / 270)), 0)
   const roomy = shape === 'diamond' || shape === 'triangle' ? 1.7 : shape === 'ellipse' || shape === 'hexagon' || shape === 'cloud' ? 1.35 : 1
@@ -108,14 +109,14 @@ export function sizeFor(text: string, size = 22, shape = 'round') {
 
 /** Room for a heading. The page measures the real words later; until then nothing should land on them. */
 export function headSize(text: string, size = 52) {
-  const lines = text.split('\n').map((l) => l.length * 0.52)
+  const lines = text.split('\n').map((l) => wide(l) * 0.52)
   return { w: Math.round(Math.min(26, Math.max(1, ...lines)) * size), h: Math.round(lines.reduce((n, l) => n + Math.max(1, Math.ceil(l / 25)), 0) * size * 1.16) }
 }
 
 export const CARD = 270
 export function cardSize(text: string) {
   const [name, ...rest] = text.split('\n')
-  const lines = (s: string, px: number) => Math.max(1, Math.ceil((s.length * px) / (CARD - 40)))
+  const lines = (s: string, px: number) => Math.max(1, Math.ceil((wide(s) * px) / (CARD - 40)))
   return { w: CARD, h: 30 + lines(name, 11.2) * 26 + (rest.length ? lines(rest.join(' '), 8.4) * 21 : 0) }
 }
 
@@ -204,7 +205,7 @@ export function layoutGraph(boxes: Box[], links: Wire[], down: boolean, groups: 
     for (const id of ids) if (g.hasNode(id)) g.setParent(id, `group:${i}`)
   })
   links.forEach((l, i) => {
-    if (l.from !== l.to && g.hasNode(l.from) && g.hasNode(l.to)) g.setEdge(l.from, l.to, l.label ? { width: l.label.length * 10 + 16, height: 26, labelpos: 'c' } : {}, String(i))
+    if (l.from !== l.to && g.hasNode(l.from) && g.hasNode(l.to)) g.setEdge(l.from, l.to, l.label ? { width: wide(l.label) * 10 + 16, height: 26, labelpos: 'c' } : {}, String(i))
   })
   dagre.layout(g)
   return new Map(boxes.map((b) => {

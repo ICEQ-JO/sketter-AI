@@ -4,6 +4,7 @@ import { post, setOnError, type Where } from './api.ts'
 import { setBrains, type BrainInfo } from './brain.tsx'
 import { Board } from './board.tsx'
 import { Home } from './home.tsx'
+import { Unsaved } from './unsaved.tsx'
 import { moved, SHOT, type Say } from './util.ts'
 
 export type Info = { tree: Tree; chat: boolean; brains: BrainInfo[]; presets: Record<string, string>; mcp: string[]; mcpEnv: Record<string, string>; dir: string }
@@ -30,7 +31,8 @@ export function App() {
   }, [])
   useEffect(() => {
     setOnError(say)
-    const on = () => (moved(), setWhere(readHash()))
+    // A message is about the canvas it was said on.
+    const on = () => (moved(), setToast(null), setWhere(readHash()))
     addEventListener('hashchange', on)
     return () => removeEventListener('hashchange', on)
   }, [say])
@@ -44,7 +46,7 @@ export function App() {
     return () => clearTimeout(t)
   }, [toast])
 
-  if (!info) return down ? <main className="nothing"><h1>Skitter is not running</h1><p>Start it with <code>npm start</code>, then reload this page.</p><button className="solid" onClick={refresh}>Try again</button></main> : null
+  if (!info) return down ? <main className="nothing"><h1>Skitter is not running</h1><p>Open the Skitter app again, or run <code>npm start</code>. Then try again.</p><button className="solid" onClick={refresh}>Try again</button></main> : null
   const open = async (w: Where) => {
     if (await post('create', w)) location.hash = `${w.project}/${w.canvas}`
   }
@@ -52,6 +54,7 @@ export function App() {
     <div className={`app ${SHOT ? 'shot' : ''}`}>
       <i className="grab" aria-hidden />
       {where ? <Board key={`${where.project}/${where.canvas}`} where={where} info={info} open={open} refresh={refresh} say={say} /> : <Home info={info} refresh={refresh} open={open} say={say} />}
+      {!SHOT && <Unsaved say={say} />}
       {toast && !SHOT && <div className="toast" role="alert">{toast.text}{toast.action && <button onClick={() => (toast.action!.run(), setToast(null))}>{toast.action.name}</button>}</div>}
     </div>
   )

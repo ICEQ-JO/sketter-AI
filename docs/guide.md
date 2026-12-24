@@ -79,11 +79,21 @@ Arrows between frames carry values. Ask for something you can try, such as "teac
 
 ## Linking
 
-Type `[[` in a note, box or heading and pick a name. `[[Name]]` links to that item, section or canvas, here or in another one. Add `#p3` for a PDF page or `#1:30` for a moment in a video, or write `[[Name|words to show]]`. It works in Markdown files and frames too, and frames can use `data-link="Name"` on a button.
+Type `[[` in a note, box or heading and pick from the list. What is on this canvas comes first and lights up as you move through the list. Under it are your other canvases, each with what is on it. `[[Name]]` links to that item, section or canvas. Add `#p3` for a PDF page or `#1:30` for a moment in a video, or write `[[Name|words to show]]`. It works in Markdown files and frames too, and frames can use `data-link="Name"` on a button.
 
-Rename something and every link to it follows, on every canvas. Links that show their own words keep them.
+A heading or note that is only a link becomes a card, with a small picture of what it leads to. Click it to select it, and once more to go there. **Words** above it turns it back into plain words, **Card** does the opposite, and Enter lets you change the text.
 
-The number on the toolbar shows everything tied to the selected item: arrows, its links and what links back to it. Click it or press `B` for the Links panel: each link with the sentence it is in, and places that mention the name without linking it. **Link** turns a mention into a link. With nothing selected, the panel is about the whole canvas. `Shift` + `B` opens the link map of all your canvases.
+Inside a sentence, a small icon says what a link leads to: a canvas, a note, a frame and so on. Rest the pointer on a link to see what is there before you go. A dashed grey link leads to something that is not made yet. Click it, and a note with that name appears beside it.
+
+A link never changes where it leads by itself:
+
+- Rename something and every link to it follows, on every canvas. Links that show their own words keep them. Links inside uploaded files are the exception: Skitter never changes your files, so those stay as written.
+- Make something new with a name that is already linked to, and those links still lead to the first one. They then say which one they mean, like `[[animals#Cell|Cell]]`.
+- Delete something and its links turn dashed. Bring it back and they work again.
+
+Select an item to see dotted lines to what it is linked with on this canvas.
+
+The number on the toolbar shows everything tied to the selected item: arrows, its links and what links back to it. Click it or press `B` for the Links panel: each link with the sentence it is in, and places that mention the name without linking it. **Link** turns a mention into a link. With nothing selected, the panel is about the whole canvas, with a list of what is not made yet. `Shift` + `B` opens the link map: this canvas and what it touches, this project, or everything.
 
 Press `F` to follow a link. `#project/canvas/item` in the address bar leads straight to one item. Agents read and write the same links.
 

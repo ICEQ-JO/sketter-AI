@@ -6,7 +6,7 @@ export type Vals = Record<string, unknown>
 export type Live = { set: Vals; kept: Vals; out: Vals }
 export type Lives = Record<string, Live>
 
-const NAME = /^[a-z][\w-]{0,39}$/i
+const NAME = /^\p{L}[\p{L}\p{M}\p{N}_-]{0,39}$/u
 const MOST = 20_000 // characters, for one frame
 
 /** Frames run code nobody checked, so only plain, small values with plain names get out. */
@@ -43,7 +43,7 @@ export const short = (v: unknown): string =>
   typeof v === 'number' ? String(Math.abs(v) >= 100 ? Math.round(v) : +v.toFixed(2)) : typeof v === 'boolean' ? (v ? 'yes' : 'no') : typeof v === 'string' ? v : JSON.stringify(v)
 
 /** Put arriving values into a note. A name nothing brings stays as it was written. */
-export const fill = (text: string, got: Vals) => text.replace(/\{([a-z][\w-]*)\}/gi, (m, k) => (Object.hasOwn(got, k) ? short(got[k]) : m))
+export const fill = (text: string, got: Vals) => text.replace(/\{(\p{L}[\p{L}\p{M}\p{N}_-]*)\}/gu, (m, k) => (Object.hasOwn(got, k) ? short(got[k]) : m))
 
 /** A few words for the middle of an arrow. */
 export function carried(a: Arrow, lives: Lives) {
@@ -66,5 +66,5 @@ export function tellValues(doc: Doc, lives: Lives, ids?: string[], most = 900) {
     return all.length ? [`${id} ${all.join(' ')}`] : []
   })
   const text = list.join('; ')
-  return text && `values now (* set by the user): ${text.length > most ? `${text.slice(0, most)}… read a frame by id for the rest` : text}`
+  return text && `values now (* set in the frame): ${text.length > most ? `${text.slice(0, most)}… read a frame by id for the rest` : text}`
 }

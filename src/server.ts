@@ -1,4 +1,4 @@
-import { linked, linkMap, linkMention } from './backlinks.ts'
+import { address, linked, linkMap, linkMention, peek, picks } from './backlinks.ts'
 import { brains, join, joined, models } from './brains.ts'
 import fs from 'node:fs'
 import http from 'node:http'
@@ -12,7 +12,7 @@ import { MIME } from './files.ts'
 import { arriving } from './live.ts'
 import { closeBrowser } from './shot.ts'
 import { agentOf, Oops, Store } from './store.ts'
-import type { Item, Op } from './types.ts'
+import { SHAPES, type Item, type Op } from './types.ts'
 
 const ROOT = path.join(import.meta.dirname, '..')
 // Run from a copy of the code, work stays in it. Installed with npm, it goes to the home folder.
@@ -26,9 +26,11 @@ const FRAME_CSS = fs.readFileSync(path.join(import.meta.dirname, 'frame.css'), '
 const CDN = 'https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://esm.sh'
 
 // Frames run agent-written code, so they get their own empty origin and almost no network.
-const FRAME_CSP = `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' ${CDN}; style-src 'unsafe-inline' https:; font-src https: data:; img-src https: data: blob:; media-src https: data: blob:; connect-src ${CDN}; worker-src blob:`
+const FRAME_CSP = `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' ${CDN}; style-src 'unsafe-inline' https:; font-src https: data:; img-src https: data: blob:; media-src https: data: blob:; connect-src ${CDN}; worker-src blob:; frame-ancestors 'self'`
+// Only this app may put a frame inside a page.
+const FRAME_HEAD = { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': FRAME_CSP, 'x-frame-options': 'SAMEORIGIN', 'cache-control': 'no-store' }
 /** What to type to connect an agent to this copy of Skitter. */
-const MCP = LINK ? [LINK.command, ...LINK.args] : INSTALLED ? ['npx', '-y', 'skitter-canvas', 'mcp'] : ['node', path.join(import.meta.dirname, 'mcp.ts')]
+const MCP = LINK ? [LINK.command, ...LINK.args] : ['node', path.join(import.meta.dirname, INSTALLED ? 'mcp.js' : 'mcp.ts')]
 const MINE = { command: MCP[0], args: MCP.slice(1), env: LINK?.env ?? {} }
 const LOCAL = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/
 
@@ -64,11 +66,15 @@ const server = http.createServer(async (req, res) => {
     const [root, a, b, c] = url.pathname.split('/').slice(1).map(decodeURIComponent)
     const q = url.searchParams
 
+    // Another site cannot read a reply, but could still load a picture or video from here, or hold a stream open.
+    // Browsers say where a request comes from. Agents and the app's own pages pass.
+    if (req.method === 'GET' && (root === 'api' || root === 'files') && /^(cross|same)-site$/.test(String(req.headers['sec-fetch-site']))) return json({ error: 'forbidden' }, 403)
+
     if (root === 'frame') {
       const board = store.get(a, b)
       const html = board.snap.html[c]
       if (html === undefined) return json({ error: 'not found' }, 404)
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': FRAME_CSP, 'cache-control': 'no-store' })
+      res.writeHead(200, FRAME_HEAD)
       const design = store.design(a).replace(/<\/style/gi, '')
       // design.css goes first so its @import lines are valid.
       // Its values come with it, so it opens as it was left, also in a picture of it.
@@ -78,7 +84,7 @@ const server = http.createServer(async (req, res) => {
     if (root === 'draft') {
       if (!store.names().some((t) => t.project === a)) return json({ error: 'not found' }, 404)
       // A frame that is still being written. The same walls, and its script tags do not run yet.
-      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': FRAME_CSP, 'cache-control': 'no-store' })
+      res.writeHead(200, FRAME_HEAD)
       return res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${store.design(a).replace(/<\/style/gi, '')}</style><style>@layer base{${FRAME_CSS}}</style><script>${FRAME_JS}</script></head><body><script>addEventListener('message', (e) => { if (e.source === parent && typeof e.data?.draft === 'string') document.body.innerHTML = e.data.draft }); parent.postMessage({ sk: 'draft' }, '*')</script></body></html>`)
     }
     if (root === 'files') return file(path.join(store.assets(a), path.basename(b)), req, res, true)
@@ -93,11 +99,18 @@ const server = http.createServer(async (req, res) => {
       if (a === 'tree') return json({ tree: store.tree(), chat: chat.available(), brains: brains(), presets: PRESETS, mcp: MCP, mcpEnv: LINK?.env ?? {}, dir: store.dir })
       if (a === 'search') {
         await store.index()
-        return json({ found: store.search(q.get('q') ?? '') })
+        return json({ found: store.search(q.get('q') ?? '', q.has('canvas') ? { project: q.get('project')!, canvas: q.get('canvas')! } : undefined) })
       }
       if (a === 'models') return json(await models(q.get('brain')).then((list) => ({ models: list }), (e) => ({ models: [], error: e.message })))
       if (a === 'joined') return json({ joined: joined(MINE) })
-      if (a === 'links') return json({ back: store.backlinks(q.get('project')!, q.get('canvas')!) })
+      if (a === 'links') return json({ back: store.backlinks(q.get('project')!, q.get('canvas')!), out: store.leads(q.get('project')!, q.get('canvas')!) })
+      if (a === 'picks') return json(picks(store.all(), store.links(), { project: q.get('project')!, canvas: q.get('canvas')! }, q.get('q') ?? '', q.get('not') || undefined))
+      if (a === 'address') return json({ link: address(store.get(q.get('project')!, q.get('canvas')!), q.get('id') ?? '', store.all(), store.links().go) })
+      if (a === 'peek') {
+        const is = peek(store.resolve(q.get('project')!, q.get('canvas')!, q.get('to') ?? ''), store.all(), store.links())
+        // Words say what a note is. Anything else is easier to recognise as a picture.
+        return json({ peek: is && !/^(note|text|file|docx|audio|x|linkedin)$/.test(is.type ?? '') && !SHAPES.includes(is.type as never) ? { ...is, sketch: store.sketch(is.project, is.canvas) } : is })
+      }
       if (a === 'linked') return json(linked(store.get(q.get('project')!, q.get('canvas')!), q.get('id') || undefined, store.all(), store.links()))
       if (a === 'linkmap') return json(linkMap(store.all(), store.links()))
       if (a === 'resolve') return json({ to: store.resolve(q.get('project')!, q.get('canvas')!, q.get('to') ?? '') })
@@ -108,8 +121,12 @@ const server = http.createServer(async (req, res) => {
         push({ lives: board.lives, from: '' })
         push({ state: board.state(), by: 'user', touched: [] })
         board.listeners.add(push)
+        const end = () => void res.end()
+        board.ends.add(end)
+        // Other programs may change the files too, such as git.
+        const look = setInterval(() => { try { board.refresh() } catch {} }, 2000)
         const beat = setInterval(() => (active(), res.write(':\n\n')), 20_000)
-        res.on('close', () => (clearInterval(beat), board.listeners.delete(push)))
+        res.on('close', () => (clearInterval(beat), clearInterval(look), board.listeners.delete(push), board.ends.delete(end)))
         return
       }
       return json({ error: 'not found' }, 404)
@@ -154,14 +171,17 @@ const server = http.createServer(async (req, res) => {
     }
     if (a === 'rename') return store.rename(d.project, d.canvas, d.to), json({ ok: true })
     if (a === 'restore') return store.restore(String(d.token), d.project, d.canvas), json({ ok: true })
+    if (a === 'trash') return json({ token: store.trash(d.project, d.whole ? undefined : d.canvas) })
     const board = store.get(d.project, d.canvas, a === 'create')
     switch (a) {
       case 'create': return json({ ok: true })
-      case 'trash': return json({ token: store.trash(d.project, d.whole ? undefined : d.canvas) })
-      case 'ops': return json({ ids: board.apply(d.ops as Op[], 'user'), links: board.followed })
+      case 'ops': return json({ ids: board.apply(d.ops as Op[], 'user'), links: board.followed, rev: board.side.rev })
       case 'link-mention': return json({ ok: linkMention(board, String(d.id), store.get(d.to.project, d.to.canvas), d.to.id, store.links().go) })
       case 'live': board.hearLive(d.lives ?? {}, String(d.from)); return json({ ok: true })
-      case 'undo': board.undo(); return json({ ok: true })
+      case 'undo':
+        // The Undo in a message takes back that one change, not whatever came after it.
+        if (d.rev !== undefined && d.rev !== board.side.rev) throw new Oops('More has changed since. Use undo at the bottom left instead.')
+        board.undo(); return json({ ok: true })
       case 'redo': board.redo(); return json({ ok: true })
       case 'still': await agent.still(board, String(d.id)); return json({ ok: true })
       case 'reader': return json({ ids: await agent.reader(board, String(d.id)) })
@@ -169,7 +189,8 @@ const server = http.createServer(async (req, res) => {
       case 'source': return json({ html: board.snap.html[d.id] ?? null })
       case 'measure': board.measureAll(Array.isArray(d.list) ? d.list : [d]); return json({ ok: true })
       case 'problem':
-        if (d.text) board.problems.set(d.id, String(d.text).slice(0, 300))
+        // A frame's script words its own errors, so agents see whose they are, on one line.
+        if (d.text) board.problems.set(d.id, `frame says: ${String(d.text).replace(/[\s\p{Cc}]+/gu, ' ').slice(0, 300)}`)
         else board.problems.delete(d.id)
         return json({ ok: true })
       case 'chat': return json({ chat: chat.ask(board, d, PORT) })
@@ -199,8 +220,12 @@ function file(f: string, req: http.IncomingMessage, res: http.ServerResponse, us
   const ext = path.extname(f).toLowerCase()
   const { size } = fs.statSync(f)
   const head: http.OutgoingHttpHeaders = { 'content-type': MIME[ext] ?? 'application/octet-stream', 'accept-ranges': 'bytes', 'x-content-type-options': 'nosniff' }
+  // No other site may embed the app. It embeds uploaded files and the document viewer itself.
+  const own = users || path.basename(f) === 'viewer.html'
+  head['x-frame-options'] = own ? 'SAMEORIGIN' : 'DENY'
+  head['content-security-policy'] = `frame-ancestors ${own ? "'self'" : "'none'"}`
   // Uploaded SVG or HTML must not run as part of the app.
-  if (users) head['content-security-policy'] = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:"
+  if (users) head['content-security-policy'] += "; sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:"
   else {
     head['access-control-allow-origin'] = '*' // the sandboxed document viewer loads its own script
     head['cache-control'] = f.includes(`${path.sep}assets${path.sep}`) ? 'max-age=31536000, immutable' : 'no-store'

@@ -6,7 +6,7 @@ import { wall } from './text.ts'
 
 type Stop = { el: HTMLElement; name: string; x: number; y: number; hold: number; from: number; to: number }
 // Where each place sits, in windows across and down, and how long the camera rests there.
-const AT: Record<string, [number, number, number]> = { top: [0, 0, 0.35], film: [1.75, -0.12, 0.45], write: [3.3, 1.05, 0.5], things: [3.25, 2.75, 0.45], point: [1.7, 4.15, 0.5], cost: [0.05, 4.05, 1.7], load: [-1.6, 3.0, 0.6], run: [-1.65, 1.35, 0.5], connect: [-1.75, -0.3, 0.5] }
+const AT: Record<string, [number, number, number]> = { top: [0, 0, 0.35], film: [1.75, -0.12, 0.45], write: [3.3, 1.05, 0.5], things: [3.25, 2.75, 0.45], links: [3.3, 4.4, 0.5], point: [1.7, 4.15, 0.5], cost: [0.05, 4.05, 1.7], load: [-1.6, 3.0, 0.6], run: [-1.65, 1.35, 0.5], connect: [-1.75, -0.3, 0.5] }
 // The published types leave out rho, which sets how far a flight pulls back.
 const interpolateZoom = zoom as typeof zoom & { rho(r: number): (a: ZoomView, b: ZoomView) => ZoomInterpolator }
 const TRAVEL = 1.15
@@ -35,7 +35,7 @@ export function fly(play: () => void) {
   let legs: ((k: number) => [number, number, number])[] = []
   let here = -1
   const goal = () => scrollY / vh
-  const place = (i: number) => (i < stops.length ? stops[i].from + (i === 5 ? 0.02 : i ? 0.1 : 0) : last + 0.1)
+  const place = (i: number) => (i < stops.length ? stops[i].from + (stops[i].el.id === 'cost' ? 0.02 : i ? 0.1 : 0) : last + 0.1)
   const goto = (i: number, smooth = true) => {
     const n = Math.max(0, Math.min(names.length - 1, i))
     if (!live) return ($(ids[n]) as HTMLElement).scrollIntoView({ behavior: still.matches ? 'auto' : 'smooth' })
@@ -102,7 +102,7 @@ export function fly(play: () => void) {
     lines.length = 0
     const gen = rough.generator()
     const side = (s: Stop, dx: number, dy: number) => ({ x: (s.x + 0.5 + dx * 0.5) * vw, y: (s.y + 0.5 + dy * 0.5) * vh })
-    const DIRS: [number, number, number, number][] = [[1, 0, -1, 0], [0.7, 1, 0.1, -1], [0.2, 1, 0.2, -1], [0, 1, 1, 0], [-1, 0, 1, 0], [-0.3, -1, 0.3, 1], [0, -1, 0, 1], [0, -1, 0, 1]]
+    const DIRS: [number, number, number, number][] = [[1, 0, -1, 0], [0.7, 1, 0.1, -1], [0.2, 1, 0.2, -1], [0, 1, 0, -1], [-1, 0, 1, 0], [-1, 0, 1, 0], [-0.3, -1, 0.3, 1], [0, -1, 0, 1], [0, -1, 0, 1]]
     DIRS.forEach(([ax, ay, bx, by], i) => {
       const [a, b] = [side(stops[i], ax * 1.03, ay * 1.03), side(stops[i + 1], bx * 1.06, by * 1.06)]
       const [hx, hy] = [Math.abs(ax) === 1 ? ax : 0, Math.abs(ay) === 1 ? ay : 0]

@@ -73,7 +73,7 @@ hr { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
 .pixel { font-family: var(--pixel); font-weight: 400 !important; letter-spacing: 0 !important; line-height: 1 !important; }
 
 .nothing { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; padding: 24px; }
-.nothing p { color: var(--soft); }
+.nothing p { max-width: 60ch; color: var(--soft); overflow-wrap: anywhere; }
 
 /* ---------- home ---------- */
 .home { --side: clamp(16px, 3.4vw, 56px); position: relative; height: 100%; overflow: hidden auto; scrollbar-gutter: stable; }
@@ -235,7 +235,7 @@ g.born { animation-name: born-line; animation-timing-function: ease-out; }
 .words { position: absolute; inset: 0; display: grid; place-items: center; }
 .label { width: 100%; padding: 4px 12px; text-align: center; line-height: 1.28; color: var(--ink); white-space: pre-wrap; overflow-wrap: break-word; text-wrap: balance; outline: none; min-height: 1.3em; font-weight: 500; }
 .label[contenteditable] { text-wrap: wrap; }
-.label.card { text-align: left; padding: 8px 16px; text-wrap: wrap; }
+.label.card { text-align: start; padding: 8px 16px; text-wrap: wrap; }
 .card b { display: block; font-weight: 600; line-height: 1.3; }
 .card span { display: block; font-family: 'Onest Variable', sans-serif; font-size: 0.79em; line-height: 1.38; color: color-mix(in oklab, currentColor 78%, transparent); }
 .label.hand { font-weight: 450; }
@@ -267,6 +267,8 @@ g.born { animation-name: born-line; animation-timing-function: ease-out; }
 .is-note .body::after { content: ''; position: absolute; left: 8px; right: -8px; top: 8px; bottom: -8px; z-index: -1; color: color-mix(in oklab, var(--c) 46%, var(--ink)); background: var(--dot) 0 0 / 4px 4px; opacity: 0.55; }
 .text { width: max-content; max-width: 26em; min-width: 8px; min-height: 1.15em; color: var(--c); line-height: 1.15; white-space: pre-wrap; overflow-wrap: anywhere; outline: none; }
 .text.clean { font-weight: 620; letter-spacing: -0.025em; }
+/* Space between letters pulls joined scripts, such as Arabic, apart. */
+.text:dir(rtl) { letter-spacing: 0; }
 .media { width: 100%; height: 100%; object-fit: contain; display: block; }
 .pdf { height: 100%; overflow: auto; display: flex; flex-direction: column; gap: 12px; background: var(--raise); }
 .quiet { padding: 20px; color: var(--soft); }
@@ -457,6 +459,10 @@ dialog::backdrop { color: light-dark(#1a202466, #000b); background: var(--half) 
 .help dl div { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; }
 .help dd { white-space: nowrap; }
 
+.unsaved { position: fixed; top: 68px; left: 50%; translate: -50% 0; z-index: 60; width: min(460px, calc(100vw - 24px)); padding: 14px; background: var(--panel); border-radius: var(--r); box-shadow: var(--float); display: flex; flex-direction: column; gap: 10px; }
+.unsaved textarea { resize: vertical; font: 12.5px/1.55 var(--mono); }
+.unsaved div { display: flex; gap: 6px; }
+.side-panel p.bad { color: var(--c-red); }
 .toast { position: fixed; bottom: 92px; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: 10px; max-width: min(560px, 90%); padding: 10px 16px; border-radius: 5px; background: var(--ink); color: var(--panel); z-index: 50; animation: rise 0.2s var(--out); --from: -50%; }
 .toast button { min-height: 28px; margin: -4px -8px -4px 0; text-decoration: underline; text-underline-offset: 3px; }
 .toast button:hover:not(:disabled) { background: color-mix(in oklab, var(--panel) 16%, transparent); }
@@ -570,7 +576,7 @@ dialog::backdrop { color: light-dark(#1a202466, #000b); background: var(--half) 
 .md { display: flex; flex-direction: column; gap: 10px; line-height: 1.55; font-size: 14.5px; }
 .md p { white-space: pre-wrap; text-wrap: pretty; }
 .md h3 { font-size: 15.5px; padding-top: 6px; }
-.md :is(ul, ol) { padding-left: 20px; display: flex; flex-direction: column; gap: 5px; }
+.md :is(ul, ol) { padding-inline-start: 20px; display: flex; flex-direction: column; gap: 5px; }
 .md li::marker { color: var(--soft); }
 .md b { font-weight: 620; }
 .md a { color: var(--hot-text); text-underline-offset: 3px; }
@@ -580,7 +586,7 @@ dialog::backdrop { color: light-dark(#1a202466, #000b); background: var(--half) 
 .jump:hover:not(:disabled) { background: var(--hot-tint); }
 .table { overflow-x: auto; }
 .table table { width: 100%; border-collapse: collapse; font-size: 13.5px; line-height: 1.45; }
-.table :is(th, td) { padding: 8px 14px 8px 0; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: break-word; }
+.table :is(th, td) { padding: 8px 14px 8px 0; text-align: start; vertical-align: top; border-bottom: 1px solid var(--line); overflow-wrap: break-word; }
 .table th { color: var(--soft); font-weight: 500; }
 .table td:first-child { min-width: 96px; }
 .msg summary { display: inline-flex; align-items: center; gap: 4px; color: var(--soft); font-size: 13px; cursor: pointer; list-style: none; border-radius: 3px; }
@@ -837,8 +843,36 @@ dialog::backdrop { color: light-dark(#1a202466, #000b); background: var(--half) 
 
 /* Links written as [[names]], and web addresses in words. */
 .wl { color: var(--hot-text); text-decoration: underline; text-underline-offset: 0.18em; cursor: pointer; }
-.suggest { position: absolute; top: calc(100% + 8px * var(--ik)); left: 0; z-index: 6; min-width: 220px; max-width: 360px; display: flex; flex-direction: column; padding: 4px; transform: scale(var(--ik)); transform-origin: 0 0; background: var(--panel); border-radius: var(--r); box-shadow: var(--float); }
-.suggest button { justify-content: flex-start; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.on-link .stage { cursor: pointer; }
+.wl.none { color: var(--soft); text-decoration-style: dashed; text-decoration-thickness: 1px; }
+.suggest { position: fixed; z-index: 60; width: min(380px, calc(100vw - 16px)); max-height: 316px; overflow: auto; padding: 0 4px 4px; background: var(--panel); border-radius: var(--r); box-shadow: var(--float); }
+.suggest h4 { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: 7px; margin: 0 -4px; padding: 11px 14px 6px; background: var(--panel); font-size: 13px; font-weight: 620; color: var(--ink); }
+.suggest [role='group'] + [role='group'] { margin-top: 4px; border-top: 1px solid var(--line); margin-inline: -4px; padding-inline: 4px; }
+.suggest p { padding: 4px 10px 8px 35px; font-size: 12.5px; color: var(--soft); }
+.item[data-aim]::after { content: ''; position: absolute; inset: calc(-5px * var(--ik)); pointer-events: none; outline: calc(3px * var(--ik)) solid var(--hot) !important; }
+.suggest button { width: 100%; padding-inline: 10px; justify-content: flex-start; gap: 9px; min-width: 0; }
+.suggest span { flex: 1; min-width: 0; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.suggest small { flex-shrink: 0; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 450; color: var(--soft); }
+.kind { flex-shrink: 0; width: 16px; height: 16px; color: var(--soft); }
+/* The icon stands in the link's own padding, so a line never ends between it and its word. */
+.wl { position: relative; } .wl:has(> .kind), :is(.note, .text, .label) .wl { padding-left: 1.05em; } .wl > .kind { position: absolute; left: 0; top: 0.24em; width: 0.82em; height: 0.82em; color: inherit; opacity: 0.8; }
+.links-to { width: 320px; white-space: normal; line-height: 1.4; }
+.note.links-to { width: auto; }
+.linkcard { display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--panel); color: var(--ink); border-radius: var(--r); box-shadow: 0 0 0 1px var(--line), 0 6px 0 -3px var(--raise); font: 420 15px/1.4 'Onest Variable', sans-serif; letter-spacing: normal; text-align: left; }
+.linkcard header, .peek header { display: flex; align-items: center; gap: 8px; } .linkcard header b { flex: 1; min-width: 0; font-size: 19px; line-height: 1.25; font-weight: 600; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.linkcard header .kind { width: 20px; height: 20px; }
+.linkcard p { color: var(--soft); white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+.linkcard > img { width: 100%; max-height: 220px; object-fit: cover; border-radius: 4px; }
+.linkcard footer { font-size: 13px; color: var(--soft); }
+.linkcard.none { background: none; box-shadow: none; outline: 1.5px dashed var(--soft); outline-offset: -1px; } .linkcard.none header b { color: var(--soft); }
+:is(.linkcard, .peek) .thumb { border-radius: 4px; background: var(--canvas); box-shadow: 0 0 0 1px var(--line); }
+.peek { position: fixed; z-index: 60; width: 300px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; pointer-events: none; font-size: 13.5px; }
+.peek header { display: flex; align-items: center; gap: 8px; } .peek header b { min-width: 0; font-weight: 580; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.peek p { color: var(--soft); line-height: 1.45; white-space: pre-line; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.peek img { width: 100%; max-height: 150px; object-fit: cover; border-radius: 4px; }
+.peek ul { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 5px; }
+.peek li { max-width: 100%; padding: 2px 7px; border-radius: 4px; background: var(--raise); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .peek .more { background: none; color: var(--soft); }
+.peek footer { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--soft); }
 .suggest button[aria-selected='true'] { background: var(--raise); }
 
 /* Files */
@@ -888,7 +922,7 @@ webview.site { display: flex; }
 .links ul { list-style: none; margin: 0 -8px; padding: 0; }
 .links li { position: relative; }
 .links li > button:first-child { width: 100%; min-height: 34px; padding: 7px 8px; display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 3px; text-align: left; white-space: normal; }
-.links li b { display: flex; align-items: baseline; gap: 10px; font-weight: 550; }
+.links li b { display: flex; align-items: center; gap: 8px; font-weight: 550; }
 .links li b span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .links li small { flex-shrink: 0; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 450; color: var(--soft); }
 .links q { quotes: none; font-size: 13px; line-height: 1.45; font-weight: 420; color: var(--soft); overflow-wrap: anywhere; }
@@ -897,6 +931,7 @@ webview.site { display: flex; }
 .links .add svg { width: 14px; }
 
 .linkmap { width: min(1240px, calc(100vw - 32px)); height: min(800px, calc(100dvh - 32px)); max-width: none; max-height: none; overflow: hidden; }
+.linkmap:focus { outline: none; }
 .linkmap[open] { display: flex; flex-direction: column; }
 .linkmap header { display: flex; align-items: center; gap: 14px; padding: 14px 14px 10px 20px; }
 .linkmap h2 { font: 400 26px/1 var(--pixel); letter-spacing: 0; white-space: nowrap; }
@@ -909,6 +944,10 @@ webview.site { display: flex; }
 .linkmap g { cursor: pointer; outline: none; transition: opacity 0.14s; }
 .linkmap circle { fill: var(--c); }
 .linkmap .thing circle { fill: var(--canvas); stroke: var(--c); }
+.linkmap .none circle:not(.reach) { stroke: var(--soft); stroke-dasharray: 2.5 2.5; }
+.linkmap .web { touch-action: none; }
+.scope { display: flex; gap: 2px; } .scope button { min-height: 30px; padding: 0 10px; font-size: 13px; white-space: nowrap; }
+.kin path { fill: none; stroke: var(--hot); stroke-width: calc(1.5px * var(--ik, 1)); stroke-dasharray: calc(2px * var(--ik, 1)) calc(5px * var(--ik, 1)); stroke-linecap: round; opacity: 0.75; }
 .linkmap circle.reach { fill: transparent; stroke: none; }
 .linkmap .here circle:not(.reach) { stroke: var(--hot); }
 .linkmap text { text-anchor: middle; fill: var(--ink); stroke: var(--canvas); paint-order: stroke; stroke-linejoin: round; font-weight: 550; pointer-events: none; transition: opacity 0.14s; }
