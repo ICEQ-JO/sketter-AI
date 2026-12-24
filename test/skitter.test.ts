@@ -557,7 +557,7 @@ test('arrows carry values, and only plain small ones', () => {
   assert.equal(carried(doc.arrows[0], lives), 'light 70')
   assert.equal(carried(doc.arrows[0], { light: clean({ out: { a: 1, b: 2 } })! }), '2 values')
   assert.equal(fill('Rate {rate}, not {other}', { rate: 1.239 }), 'Rate 1.24, not {other}')
-  assert.equal(tellValues(doc, lives), 'values now (* set by the user): light light*=70; co2 co2=12.346; leaf rate=5')
+  assert.equal(tellValues(doc, lives), 'values now (* set in the frame): light light*=70; co2 co2=12.346; leaf rate=5')
   assert.deepEqual(clean({ out: { 'a b': 1, __proto__x: 2, ok: true, none: null }, set: [1], kept: 'x' }), { set: {}, kept: {}, out: { ok: true } })
   assert.equal(clean({ out: { big: 'x'.repeat(30_000) } }), null)
 })

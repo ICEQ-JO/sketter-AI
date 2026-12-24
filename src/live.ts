@@ -66,5 +66,5 @@ export function tellValues(doc: Doc, lives: Lives, ids?: string[], most = 900) {
     return all.length ? [`${id} ${all.join(' ')}`] : []
   })
   const text = list.join('; ')
-  return text && `values now (* set by the user): ${text.length > most ? `${text.slice(0, most)}… read a frame by id for the rest` : text}`
+  return text && `values now (* set in the frame): ${text.length > most ? `${text.slice(0, most)}… read a frame by id for the rest` : text}`
 }
