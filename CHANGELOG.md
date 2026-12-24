@@ -19,6 +19,8 @@ What people will notice in each version. The newest is first.
 - Changes made to a canvas by other programs, such as git, show up by themselves and are never written over. You can undo them.
 - One broken file no longer stops every canvas. The canvas it belongs to says what is wrong, and nothing in it is changed.
 - Fixed: what could not be saved, for example on a full disk, was gone after a restart. Skitter now tells you and keeps trying.
+- Names, diagrams and `[[links]]` work in Arabic, Chinese and every other alphabet. Uploaded files keep their names, and text that runs from right to left reads that way.
+- Fixed: `C`, `C++` and `C#` became the same box in a diagram.
 - Fixed: "Undo all of this" also took back what you did while the agent was working.
 - Fixed: deleting a canvas while an agent was working there could keep you from getting it back.
 - Fixed: words you were typing were lost when an agent changed the same thing, or when Skitter was not running. They now stay on screen until they are saved.

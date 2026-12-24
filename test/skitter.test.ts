@@ -8,13 +8,15 @@ import { diagram, edit, read, write, linkOp } from '../src/agent.ts'
 import { heading, areas } from '../src/areas.ts'
 import { deck } from '../src/deck.ts'
 import { draft, partial } from '../src/draft.ts'
-import { parseDiagram } from '../src/diagram.ts'
-import { inside, route } from '../src/geometry.ts'
+import { parseDiagram, sizeFor } from '../src/diagram.ts'
+import { idOf, SLUG, slug } from '../src/names.ts'
+import { inside, route, wide } from '../src/geometry.ts'
 import type { Item, Op } from '../src/types.ts'
 import { article, fetchPublic, recognise } from '../src/links.ts'
 import { arriving, carried, clean, fill, targets, tellValues } from '../src/live.ts'
 import { agentOf, arrowName, Oops, replaceText, Store } from '../src/store.ts'
 import { linksIn, lone } from '../src/wiki.ts'
+import { keep } from '../src/files.ts'
 import { address, linked, linkMap, linkMention, peek, picks } from '../src/backlinks.ts'
 import { teller } from '../web/wheel.ts'
 import { behind, kind } from '../src/brains.ts'
@@ -640,6 +642,86 @@ test('sizes measured together are saved and sent once', async () => {
   assert.ok(of('under').y >= 400) // still pushed clear
   b.measureAll([{ id: 'one', h: 400 }])
   assert.equal(sent, 1) // nothing new, nothing sent
+})
+
+test('Latin names come out as they always did', () => {
+  const old = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
+  for (const s of ['Café au lait', 'API gateway', 'api-gateway', 'Müller & Söhne', 'Tiếng Việt', 'Skitter™ 2½', "O'Brien_v2.1", 'hy\u00ADphen', ' -- Trim me -- ', `${'long '.repeat(20)}name`]) assert.equal(slug(s), old(s), s)
+  assert.equal(slug('Café au lait'), 'cafe-au-lait')
+})
+
+test('every alphabet makes a name, and different names stay different', () => {
+  for (const [name, id] of [['مشروع العربية', 'مشروع-العربية'], ['أحمد إلى', 'أحمد-إلى'], ['中文 名称', '中文-名称'], ['한국어 이름', '한국어-이름'], ['हिन्दी भाषा', 'हिन्दी-भाषा'], ['น้ำใจ', 'น้ำใจ'], ['がぎぐ', 'がぎぐ'], ['Straße', 'straße']]) {
+    assert.equal(slug(name), id)
+    assert.equal(slug(name.normalize('NFD')), id)
+    assert.ok(SLUG.test(id), id)
+  }
+  assert.deepEqual(parseDiagram('C++ > C#\nC > D').nodes.map((n) => n.id), ['c-plus-plus', 'c-sharp', 'c', 'd'])
+  assert.deepEqual(parseDiagram('مرحلة 1 > خطوة 1').nodes.map((n) => n.id), ['مرحلة-1', 'خطوة-1'])
+  assert.equal(parseDiagram('API gateway > api-gateway').nodes.length, 1)
+  const [rocket, fire, heart] = ['🚀', '🔥', '❤️'].map(idOf)
+  assert.equal(new Set([rocket, fire, heart]).size, 3)
+  assert.equal(idOf('❤'), heart)
+  assert.ok([rocket, fire, heart].every(SLUG.test))
+  assert.deepEqual(parseDiagram('🚀 > 🔥').nodes.map((n) => n.id), [rocket, fire])
+  // Full-width and Arabic punctuation work like the plain kind.
+  const d = parseDiagram('a: 开始\ngroup 阶段：a，b\na > b： 然后')
+  assert.deepEqual([d.nodes[0].text, d.groups[0].ids, d.links[0].label], ['开始', ['a', 'b'], '然后'])
+  assert.ok(sizeFor('这是一个很长的名字').w > sizeFor('abcdefghi').w)
+  assert.equal(wide('مَرْحَبا'), 5)
+})
+
+test('long names stay short enough for a file, and are cut between letters', () => {
+  for (const s of ['中'.repeat(90), '𠜎'.repeat(90), 'क्षि'.repeat(40), 'a'.repeat(90)]) {
+    const id = slug(s)
+    assert.ok([...id].length <= 40 && Buffer.byteLength(id) <= 100 && id.isWellFormed() && SLUG.test(id), id)
+    assert.ok(!/^\p{M}/u.test(s.slice(id.length)), id)
+  }
+})
+
+test('names that could leave the folder or hide what they are get refused', () => {
+  for (const s of ['', '.', '..', 'a/b', 'a\\b', '../a', '-a', 'a.b', 'a b', 'A', 'É', 'a\0', 'a\n', 'a\u202e', 'a\u200b', 'a\u200d', 'a\ufe0f', '\u3164', '\u0301a', 'a\u2215b', 'a'.repeat(62), '中'.repeat(41)]) assert.ok(!SLUG.test(s), JSON.stringify(s))
+  for (const s of ['a', 'main-2', '0', 'a-', 'a'.repeat(61)]) assert.ok(SLUG.test(s), s)
+})
+
+test('an uploaded file keeps its name in any alphabet', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-'))
+  const save = (n: string) => keep(dir, n, Buffer.from('x'))
+  assert.deepEqual(['تقرير.pdf', 'تقرير.pdf', 'My_Report (1).PDF', '../..', '报告.docx'].map(save), ['تقرير.pdf', 'تقرير-2.pdf', 'My_Report-1.pdf', 'file', '报告.docx'])
+  assert.ok(Buffer.byteLength(save(`${'中'.repeat(200)}.txt`)) < 140)
+})
+
+test('an Arabic project can be renamed, thrown away and brought back, and links follow', async () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const b = store.get('مشروعي', 'اللوحة-الأولى', true)
+  await diagram(b, 'البداية > النهاية', {})
+  const other = store.get('demo', 'main', true)
+  await write(other, [{ id: 'n', text: 'انظر [[مشروعي/اللوحة-الأولى#البداية]]' }], undefined, false)
+  const leads = () => store.resolve('demo', 'main', /\[\[(.+?)(\||\]\])/.exec(other.snap.doc.items[0].text!)![1])
+  assert.equal(leads()?.id, 'البداية')
+  store.rename('مشروعي', undefined, 'عملي')
+  store.rename('عملي', 'اللوحة-الأولى', 'الخطة')
+  assert.deepEqual([leads()?.project, leads()?.canvas, leads()?.id], ['عملي', 'الخطة', 'البداية'])
+  for (const canvas of ['الخطة', undefined]) {
+    const token = store.trash('عملي', canvas)
+    assert.equal(store.names().flatMap((t) => t.canvases).includes('الخطة'), false)
+    store.restore(token, 'عملي', canvas)
+    assert.equal(store.get('عملي', 'الخطة').snap.doc.items.length, 2)
+  }
+  assert.equal(leads()?.id, 'البداية')
+})
+
+test('a folder listed with its accents apart still opens', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-'))
+  new Store(dir).get('demo', '한글', true)
+  fs.renameSync(path.join(dir, 'demo', '한글'), path.join(dir, 'demo', '한글'.normalize('NFD')))
+  const name = new Store(dir).names()[0].canvases[0]
+  assert.ok(new Store(dir).get('demo', name))
+})
+
+test('values with names in any alphabet reach notes', () => {
+  assert.equal(fill('{سرعة} و {café}', { سرعة: 3, café: 1 }), '3 و 1')
+  assert.deepEqual(Object.keys(clean({ out: { سرعة: 1, '1x': 2 } })!.out), ['سرعة'])
 })
 
 const fresh = () => fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-'))

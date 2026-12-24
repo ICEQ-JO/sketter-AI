@@ -2,7 +2,7 @@ import { memo, useLayoutEffect, useMemo, useRef } from 'react'
 import { getStroke } from 'perfect-freehand'
 import rough from 'roughjs'
 import { ditherPath } from './dither.tsx'
-import { route, type Route } from '../src/geometry.ts'
+import { route, wide as long, type Route } from '../src/geometry.ts'
 import type { Arrow, Item, ShapeKind, Tip } from '../src/types.ts'
 import { useTyping } from './typing.ts'
 
@@ -114,7 +114,7 @@ export const ArrowView = memo(function ArrowView({ a, r, on, flash, fade, born =
 /** The words on an arrow. They stand beside the lines, not in them: Chrome gives every bit of HTML inside a drawing its own layer, and a few hundred make moving around slow. */
 export const ArrowLabel = memo(function ArrowLabel({ a, r, editing, fade, born = -1, carries, onLabel }: ArrowProps) {
   if (!a.label && !editing && !carries) return null
-  const wide = Math.max(90, ((a.label?.length ?? 0) + (carries?.length ?? 0)) * 11 + 40)
+  const wide = Math.max(90, (long(a.label ?? '') + long(carries ?? '')) * 11 + 40)
   return (
     <div className={`arrow ${fade ? 'rubbed' : ''} ${born >= 0 ? 'born' : ''}`} data-id={a.id} style={{ left: r.mid.x - wide / 2, top: r.mid.y - 18, width: wide, '--n': Math.max(0, born) } as React.CSSProperties}>
       <Label text={a.label ?? ''} editing={!!editing} className={a.clean ? 'clean' : 'hand'} carries={carries} onDone={onLabel} />
@@ -126,10 +126,10 @@ function Label({ text, editing, className, carries, onDone }: { text: string; ed
   const { ref, text: held, key } = useTyping<HTMLSpanElement>(text, editing, (t, was) => onDone?.(t, was))
   return (
     <div className="arrow-label">
-      {(held || editing) && <span key={key} ref={ref} className={className} contentEditable={editing ? 'plaintext-only' : undefined} suppressContentEditableWarning role={editing ? 'textbox' : undefined} aria-label={editing ? 'Arrow label' : undefined}
+      {(held || editing) && <span key={key} ref={ref} dir="auto" className={className} contentEditable={editing ? 'plaintext-only' : undefined} suppressContentEditableWarning role={editing ? 'textbox' : undefined} aria-label={editing ? 'Arrow label' : undefined}
         onKeyDown={(e) => {
           e.stopPropagation()
-          if (e.key === 'Enter' || e.key === 'Escape') e.preventDefault(), e.currentTarget.blur()
+          if (!e.nativeEvent.isComposing && (e.key === 'Enter' || e.key === 'Escape')) e.preventDefault(), e.currentTarget.blur()
         }}
       >{held}</span>}
       {carries && !editing && <span className="carries">{carries}</span>}

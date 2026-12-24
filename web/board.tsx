@@ -587,7 +587,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     const n = name.trim().toLowerCase().replace(/[.:]$/, '')
     const bare = (s: string) => s.toLowerCase().replace(/^\d+[.)]\s*/, '')
     const a = parts.find((x) => x.name.toLowerCase() === n)
-    const starts = (s: string) => n.length > 3 && s.toLowerCase().startsWith(n) && !/[a-z0-9]/i.test(s[n.length] ?? '')
+    const starts = (s: string) => n.length > 3 && s.toLowerCase().startsWith(n) && !/[\p{L}\p{N}]/u.test(s[n.length] ?? '')
     const i = a ?? all.find((x) => x.type === 'section' && (x.title.toLowerCase() === n || bare(x.title) === n)) ?? all.find((x) => (x.title || x.text?.split('\n')[0] || '').toLowerCase() === n) ?? parts.find((x) => starts(x.name)) ?? all.find((x) => x.type === 'section' && (starts(x.title) || starts(bare(x.title))))
     return i && (() => visit(i))
   }

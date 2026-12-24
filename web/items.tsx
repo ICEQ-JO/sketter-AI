@@ -177,9 +177,10 @@ function Words({ item, where, got, editing, onDone }: { item: Item; where: Where
   const box = (
     <div
       // A fresh element per text keeps React and contentEditable from fighting. While typing it stays.
-      key={key} ref={ref} className={`${shape ? 'label' : item.type} ${item.card && shape ? 'card' : ''} ${to ? 'links-to' : ''} ${font}`} style={{ fontSize: size }} role={editing ? 'textbox' : undefined} aria-label={editing ? 'Text' : undefined}
+      key={key} ref={ref} dir="auto" className={`${shape ? 'label' : item.type} ${item.card && shape ? 'card' : ''} ${to ? 'links-to' : ''} ${font}`} style={{ fontSize: size }} role={editing ? 'textbox' : undefined} aria-label={editing ? 'Text' : undefined}
       contentEditable={editing ? 'plaintext-only' : undefined} suppressContentEditableWarning spellCheck={editing}
       onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return // Enter and Escape belong to the keyboard that is still making a word
         if (editing && suggest.current?.(e)) return
         if (!editing || (e.key === 'Tab' && shape)) return // Tab goes on to the next box
         e.stopPropagation()
@@ -229,11 +230,11 @@ function Body({ item, where, v, got, editing, awake, onDone }: { item: Item; whe
 function Tag({ item, editing, onDone }: { item: Item; editing: boolean; onDone: Typed }) {
   const { ref, text, key } = useTyping<HTMLDivElement>(item.title, editing, onDone)
   return (
-    <div className="tag" key={key} ref={ref} contentEditable={editing ? 'plaintext-only' : undefined} suppressContentEditableWarning role={editing ? 'textbox' : undefined} aria-label={editing ? 'Section name' : undefined}
+    <div className="tag" dir={item.src ? undefined : 'auto'} key={key} ref={ref} contentEditable={editing ? 'plaintext-only' : undefined} suppressContentEditableWarning role={editing ? 'textbox' : undefined} aria-label={editing ? 'Section name' : undefined}
       onKeyDown={(e) => {
         if (!editing) return
         e.stopPropagation()
-        if (e.key === 'Enter' || e.key === 'Escape') e.preventDefault(), e.currentTarget.blur()
+        if (!e.nativeEvent.isComposing && (e.key === 'Enter' || e.key === 'Escape')) e.preventDefault(), e.currentTarget.blur()
       }}
     >{text || (item.type === 'section' ? 'Section' : item.id)}</div>
   )
