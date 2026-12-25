@@ -25,7 +25,7 @@ export function pack(store: Store, project: string, canvas: string | undefined, 
   const sheets = names.map((name): Sheet => {
     const b = store.get(project, name)
     const items = b.snap.doc.items.filter((i) => i.type !== 'mark')
-    return { name, items, arrows: b.snap.doc.arrows, html: b.snap.html, lives: b.lives, leads: Object.fromEntries(Object.entries(store.leads(project, name)).map(([k, r]) => [k, inside(r)])) }
+    return { name, items, arrows: b.snap.doc.arrows, html: b.snap.html, lives: Object.fromEntries(Object.entries(b.lives).filter(([id]) => b.snap.html[id] !== undefined)), leads: Object.fromEntries(Object.entries(store.leads(project, name)).map(([k, r]) => [k, inside(r)])) }
   })
   const files: Pack['files'] = {}
   for (const src of new Set(sheets.flatMap((s) => s.items.flatMap((i) => [...local(i.src), ...local(i.meta?.snap)])))) {

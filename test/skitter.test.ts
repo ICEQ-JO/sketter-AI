@@ -810,6 +810,17 @@ test('a damaged file leaves nothing behind, and a name that is in use is left al
   assert.deepEqual(unpack(store, asSent({ project: 'CON', sheets: [{ ...good, name: 'nul' }] })), { project: 'con-1', canvas: 'nul-1' })
 })
 
+test('what was typed in a frame that is gone is not sent', () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const b = store.get('p', 'c', true)
+  b.apply([{ op: 'add', item: { type: 'html', id: 'form' }, html: '<input name="q">' }, { op: 'add', item: words('a') }], 'user')
+  b.hearLive({ form: { set: { q: 'my salary' }, kept: {}, out: {} } }, 'page')
+  const sent = () => JSON.stringify(pack(store, 'p', 'c', { css: '', js: '' }))
+  assert.match(sent(), /my salary/)
+  b.apply([{ op: 'del', ids: ['form'] }], 'user')
+  assert.doesNotMatch(sent(), /my salary/)
+})
+
 test('a sent file cannot bring an address that reaches into the app', () => {
   const item = (type: ItemType, src: string) => safe({ id: 'a', type, title: '', x: 0, y: 0, w: 9, h: 9, src }, new Map([['mine.png', 'kept.png']]))
   for (const src of ['javascript:alert(1)', 'data:text/html,x', 'http://localhost:4747/', 'http://127.0.0.1/', 'http://[::1]/', 'http://router/', 'http://router./', 'http://app.localhost:4747/', 'http://localhost./', 'file:///etc/passwd', 'other.png']) assert.equal(item('embed', src), null, src)
