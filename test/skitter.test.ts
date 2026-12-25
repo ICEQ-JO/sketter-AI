@@ -840,6 +840,12 @@ test('a sent file brings only things the page can show', () => {
   assert.deepEqual(doc.arrows, [{ id: 'l', from: 'a', to: 'site' }])
 })
 
+test('the colors of a project cannot make the first page ask for something', () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  store.get('p', 'c', true).apply([{ op: 'design', css: ':root { --bg: url(http://127.0.0.1/x); --fg: light-dark(#111, oklch(0.9 0 0)); --accent: \\75rl(http://127.0.0.1/x); }' }], 'user')
+  assert.deepEqual(store.tree()[0].look, { bg: '', fg: 'light-dark(#111, oklch(0.9 0 0))', accent: '' })
+})
+
 test('frames draw as often as they can be seen', () => {
   const view = { x: 0, y: 0, w: 1600, h: 900, k: 1 }
   const box = (x: number, w: number) => ({ x, y: 0, w, h: w / 2 })

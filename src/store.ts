@@ -913,7 +913,8 @@ export class Store {
 
   private look(project: string) {
     const css = this.design(project)
-    const token = (k: string) => css.match(new RegExp(`--${k}:\\s*([^;]+);`))?.[1].trim() ?? ''
+    // It colors the app's own page, so it may not ask for a picture from somewhere.
+    const token = (k: string) => css.match(new RegExp(`--${k}:\\s*([^;]+);`))?.[1].trim().replace(/^.*(url|image|src|\\).*$/is, '') ?? ''
     return { bg: token('bg'), fg: token('fg'), accent: token('accent') }
   }
   private small(project: string, name: string): Tree[number]['canvases'][number] {
