@@ -20,8 +20,10 @@ export function SendDialog({ project, canvas, book, onClose }: { project: string
   const q = new URLSearchParams({ project, ...(!whole && canvas && { canvas }) })
   useEffect(() => ref.current!.showModal(), [])
   useEffect(() => {
+    let on = true // the answer about all canvases can come after you went back to one
     setFacts(null), setWhy('')
-    void fetch(`/api/send?${q}&facts`).then((r) => r.json(), () => ({ error: 'Cannot reach Skitter.' })).then((r) => (r.error ? setWhy(r.error) : setFacts(r)))
+    void fetch(`/api/send?${q}&facts`).then((r) => r.json(), () => ({ error: 'Cannot reach Skitter.' })).then((r) => on && (r.error ? setWhy(r.error) : setFacts(r)))
+    return () => void (on = false)
   }, [whole])
   return (
     <dialog className="send-out" ref={ref} aria-label="Send" onClose={onClose} onClick={(e) => e.target === ref.current && ref.current!.close()}>
@@ -180,7 +182,7 @@ export function madeOrder(doc: Doc, log: Entry[] = []) {
   for (const l of log) if (l.text.startsWith('+ ')) at.set(l.id, l.at)
   const items = doc.items.filter((i) => i.type !== 'mark')
   const rest = items.filter((i) => i.type !== 'section')
-  const first = Math.min(...at.values(), Infinity)
+  const first = at.size ? Math.min(...at.values()) : 0
   // What the log no longer remembers came before what it does.
   const when = new Map(rest.map((i, n) => [i.id, at.get(i.id) ?? first - 1e6 + n]))
   for (const s of items.filter((i) => i.type === 'section')) {
