@@ -34,9 +34,12 @@ export function idOf(s: string) {
   return slug(s) || (seen && `sym-${([...seen].reduce((h, c) => Math.imul(h ^ c.codePointAt(0)!, 16777619), 2166136261) >>> 0).toString(36)}`)
 }
 
+/** Windows keeps these names for itself, with any ending. */
+export const apart = (s: string) => s.replace(/^(con|prn|aux|nul|com\d|lpt\d)$/i, '$1-1')
+
 /** The name of an uploaded file, without its ending. Capitals and underscores stay. */
 export const fileBase = (s: string) =>
-  cut(s.normalize('NFC').replace(new RegExp(UNSEEN, 'gu'), ' ').replace(/[^\p{L}\p{N}\p{M}_-]+/gu, '-').replace(/^-+|-+$/g, ''), 60, 120)
+  apart(cut(s.normalize('NFC').replace(new RegExp(UNSEEN, 'gu'), ' ').replace(/[^\p{L}\p{N}\p{M}_-]+/gu, '-').replace(/^-+|-+$/g, ''), 60, 120))
 
 const NAME = /^(?!.*\p{Default_Ignorable_Code_Point})[\p{L}\p{N}][\p{L}\p{N}\p{M}-]{0,60}$/u
 /** What may be a folder or an id. It guards paths, and two names must never differ only in capitals. */

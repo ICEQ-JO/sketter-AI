@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { keep, MIME } from './files.ts'
 import type { Lives } from './live.ts'
-import { slug } from './names.ts'
+import { apart, slug } from './names.ts'
 import { Oops, Store } from './store.ts'
 import type { Arrow, Item, Op, Tree } from './types.ts'
 import type { Ref } from './wiki.ts'
@@ -73,7 +73,7 @@ export function unpack(store: Store, text: string): { project: string; canvas: s
   const dir = fs.mkdtempSync(path.join(store.dir, '.opening-'))
   try {
     const aside = new Store(dir)
-    const project = slug(String(p.project)) || 'from-a-file'
+    const project = apart(slug(String(p.project))) || 'from-a-file'
     const canvas = lay(aside, project, p)
     return { project: store.adopt(aside, project), canvas }
   } catch (e) {
@@ -89,7 +89,7 @@ function lay(store: Store, project: string, p: Pack) {
   const names: string[] = []
   const files = new Map<string, string>()
   for (const s of p.sheets) {
-    const base = slug(String(s.name)) || 'canvas'
+    const base = apart(slug(String(s.name))) || 'canvas'
     let name = base
     for (let n = 2; names.includes(name) || name === 'assets'; n++) name = `${base}-${n}`
     const b = store.get(project, name, true)
@@ -101,7 +101,7 @@ function lay(store: Store, project: string, p: Pack) {
     const items = s.items.filter((i) => i.type !== 'mark').flatMap((i) => safe(i, files) ?? [])
     // Each section goes behind what is there, so the last one is added first.
     const order = [...items.filter((i) => i.type === 'section').reverse(), ...items.filter((i) => i.type !== 'section')]
-    const got = b.apply(order.map((item): Op => ({ op: 'add', item: { ...item, id: item.id }, ...(item.type === 'html' && { html: String(s.html?.[item.id] ?? '') }) })), 'user')
+    const got = b.apply(order.map((item): Op => ({ op: 'add', item: { ...item, id: apart(item.id) }, ...(item.type === 'html' && { html: String(s.html?.[item.id] ?? '') }) })), 'user')
     // An id can come out different, such as a long one that ends in a number.
     const ids = new Map(order.map((i, n) => [i.id, got[n]]))
     const end = (e: Arrow['from']) => (typeof e === 'string' ? ids.get(e) : e)

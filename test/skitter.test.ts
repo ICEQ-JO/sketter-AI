@@ -806,6 +806,8 @@ test('a damaged file leaves nothing behind, and a name that is in use is left al
   fs.writeFileSync(path.join(store.dir, 'gift'), 'mine')
   assert.equal(unpack(store, asSent({ sheets: [good] })).project, 'gift-2')
   assert.equal(fs.readFileSync(path.join(store.dir, 'gift'), 'utf8'), 'mine')
+  // Windows cannot make a folder or a file called con.
+  assert.deepEqual(unpack(store, asSent({ project: 'CON', sheets: [{ ...good, name: 'nul' }] })), { project: 'con-1', canvas: 'nul-1' })
 })
 
 test('a sent file cannot bring an address that reaches into the app', () => {
