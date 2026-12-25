@@ -13,6 +13,8 @@ What people will notice in each version. The newest is first.
 - Watch it being made: see a canvas come together, thing by thing.
 - Canvases full of moving frames take much less power. Small ones draw less often, tiny ones rest, and what you look at or use runs at full speed. In the desktop app, frames nobody has looked at for a while leave memory and come back as you return. Ctrl K, then "Let every frame run at full speed", turns it off.
 - An empty canvas uses no power when nobody is moving: the dunes lie down after 12 seconds.
+- Agents can say where a diagram goes, and a section they move takes what is in it along. An arrow back goes around instead of over the first one.
+- Long section names use two lines instead of being cut off.
 
 ## 0.7.0, 25 December 2026
 

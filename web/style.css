@@ -258,7 +258,7 @@ g.born { animation-name: born-line; animation-timing-function: ease-out; }
 
 .is-section .body { border: 1.5px solid color-mix(in oklab, var(--c) 60%, var(--canvas)); border-radius: 10px; background: color-mix(in oklab, var(--c) 5%, transparent); }
 .is-section { pointer-events: none; }
-.is-section .tag { --s: min(var(--ik), 2.6); transform: scale(var(--s)); max-width: calc(100% / var(--s)); pointer-events: auto; padding: 0 2px 7px; font-size: 14px; font-weight: 550; color: var(--ink); cursor: default; }
+.is-section .tag { --s: min(var(--ik), 2.6); transform: scale(var(--s)); max-width: calc(100% / var(--s)); pointer-events: auto; padding: 0 2px 7px; font-size: 14px; font-weight: 550; color: var(--ink); cursor: default; white-space: normal; text-wrap: balance; line-height: 1.2; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .edge { position: absolute; pointer-events: auto; }
 .edge.t, .edge.b { left: 0; right: 0; height: calc(12px * var(--ik)); }
 .edge.l, .edge.r { top: 0; bottom: 0; width: calc(12px * var(--ik)); }
@@ -506,7 +506,7 @@ dialog::backdrop { color: light-dark(#1a202466, #000b); background: var(--half) 
 .presenting .item { opacity: 0; transition: opacity 0.3s; }
 .presenting .item.showing { opacity: 1; }
 .presenting .item::after, .presenting .tag, .shot .tag { display: none; }
-.shot .is-section .tag, .signed .is-section.showing .tag { display: block; }
+.shot .is-section .tag, .signed .is-section.showing .tag { display: -webkit-box; }
 .presenting .is-section .body { border: 0; background: none; }
 .signed .is-section.showing .body { border: 1.5px solid color-mix(in oklab, var(--c) 40%, var(--canvas)); }
 .presenting .stage { background-image: none; }

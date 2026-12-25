@@ -1194,3 +1194,26 @@ test('long project notes are kept whole', () => {
   s.setNotes('p', 'line\n'.repeat(3000))
   assert.equal(s.notes('p').length, 14999)
 })
+
+test('an agent can place a diagram, move a section with what is in it, and draw a way back', async () => {
+  const b = board()
+  await diagram(b, 'group Shop {\n  Till | Takes money\n  Shelf | Holds things\n}', { x: 3000, y: 500 })
+  const at = (id: string) => b.need(b.snap.doc, id)
+  assert.ok(at('shop').x >= 3000 && at('shop').y >= 500)
+  const [x, y] = [at('till').x, at('till').y]
+  await edit(b, [{ id: 'shop', x: at('shop').x + 100, y: at('shop').y - 50 }])
+  assert.deepEqual([at('till').x, at('till').y], [x + 100, y - 50])
+  await edit(b, [{ id: 'shop', x: at('shop').x - 40, w: at('shop').w + 40 }])
+  assert.equal(at('till').x, x + 100, 'a new size only moves the edges')
+
+  await diagram(b, 'direction right\nrepo > remote: git push\nremote > repo: git fetch')
+  const [there, back] = b.snap.doc.arrows.slice(-2).map((a) => route(a, (id) => b.snap.doc.items.find((i) => i.id === id))!.mid)
+  assert.ok(Math.hypot(there.x - back.x, there.y - back.y) > 40, 'the two arrows are apart')
+})
+
+test('an agent is not told again about a problem it has fixed', async () => {
+  const b = board()
+  await write(b, [{ id: 'tall', html: '<p>hi', size: [300, 200] }], undefined, false)
+  b.problems.set('tall', 'frame says: content is 68px taller than the 300x200 frame')
+  assert.doesNotMatch(await edit(b, [{ id: 'tall', h: 300 }]), /68px/)
+})

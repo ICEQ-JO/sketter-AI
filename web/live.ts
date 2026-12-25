@@ -22,6 +22,7 @@ export function useLive(where: Where, doc: Doc | undefined, problem: (id: string
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const drawing = useRef(0)
   const sent = useRef(new Map<string, string>())
+  const were = useRef(new Set<string>()) // frames that got something
   const still = useRef<ReturnType<typeof setTimeout>>(undefined)
 
   const draw = useCallback(() => {
@@ -43,6 +44,7 @@ export function useLive(where: Where, doc: Doc | undefined, problem: (id: string
     const key = JSON.stringify(got)
     if (!always && sent.current.get(id) === key) return
     sent.current.set(id, key)
+    if (key !== '{}') were.current.add(id)
     for (const f of frames(id)) f.contentWindow?.postMessage({ sk: 'live', got, hop, quiet, ...(mine && all.current[id] && { mine: all.current[id] }) }, '*')
   }, [])
 
@@ -85,7 +87,6 @@ export function useLive(where: Where, doc: Doc | undefined, problem: (id: string
 
   // Rewiring takes effect at once.
   const wires = doc?.arrows
-  const were = useRef(new Set<string>())
   useEffect(() => {
     if (!doc) return
     const now = new Set(doc.items.filter((i) => i.type === 'html' && Object.keys(arriving(doc, all.current, i.id)).length).map((i) => i.id))

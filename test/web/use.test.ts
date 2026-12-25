@@ -65,6 +65,7 @@ const place = ({ x, y, w, h }: Item) => [x, y, w, h]
 
 const box = (id: string, x: number, y: number, more: Partial<Item> = {}): Op => ({ op: 'add', item: { id, type: 'shape', shape: 'round', text: id, x, y, w: 180, h: 90, ...more } })
 const frame = (id: string, x: number, html: string, [w, h] = [1280, 720]): Op => ({ op: 'add', item: { id, type: 'html', title: id, x, y: 0, w, h }, html })
+const fixed = (o: Op): Op => (o.op === 'add' ? { ...o, item: { ...o.item, auto: false } } : o)
 
 // ---------- a person ----------
 
@@ -731,6 +732,22 @@ describe('a person', { concurrency: 4 }, () => {
     assert.deepEqual(tree.map((t) => t.project).filter((p) => /^web-/.test(p)), ['web-2', 'web-3'])
     assert.deepEqual(tree.flatMap((t) => t.canvases).filter((c) => /^(letter|bad)/.test(c.name)).map((c) => [c.name, c.count]), [['letter', 1]])
     fs.rmSync(dir, { recursive: true })
+  })
+  use('lets go of a value when its only arrow is deleted, right after opening', 'unplug', [fixed(frame('knob', 0, '<input type=range name=light value=70>', [300, 160])), fixed(frame('lamp', 500, '<p>none</p><script>live(({ light = 0 }) => { document.querySelector("p").textContent = "light " + light })</script>', [300, 160])), { op: 'arrow', arrow: { id: 'cord', from: 'knob', to: 'lamp' } }], async ({ page, see, inside }) => {
+    const lamp = async (says: string) => soon(async () => assert.equal(await (await inside('lamp')).$eval('p', (p) => p.textContent), says))
+    await lamp('light 70')
+    await new Promise((r) => setTimeout(r, 600)) // saved
+    await page.reload()
+    await see('.stage')
+    await lamp('light 70')
+    await post('agent/edit', { canvas: 'web/unplug', changes: [{ id: 'knob > lamp', delete: true }] })
+    await lamp('light 0')
+  })
+  use('says that a frame is too small, until it is tall enough', 'fit', [fixed(frame('list', 0, '<div style="height:400px">long</div>', [300, 200]))], async () => {
+    const read = async () => ((await fetch(`http://localhost:${main.port}/api/agent/read`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-skitter': '1' }, body: '{"canvas":"web/fit"}' }).then((r) => r.json())) as { text: string }).text
+    await soon(async () => assert.match(await read(), /taller than the 300x200 frame/))
+    await post('agent/edit', { canvas: 'web/fit', changes: [{ id: 'list', h: 460 }] })
+    await soon(async () => assert.doesNotMatch(await read(), /taller than/))
   })
   use('closes what is new on a phone', 'news', [box('a', 0, 0)], async ({ page, see, gone }) => {
     await post('agent/write', { canvas: 'web/news', items: [{ id: 'b', text: 'New' }] })
