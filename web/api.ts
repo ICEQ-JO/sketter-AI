@@ -31,9 +31,17 @@ export function measure(where: Where, m: { id: string; h: number; w?: number }) 
 
 export const ops = (w: Where, list: Op[], quiet?: (why: string) => void) => post<{ ids: string[]; links?: number; rev: number }>('ops', { ...w, ops: list }, quiet)
 
-/** A canvas someone sent opens as a project of its own. Null when the file is something else. */
-export async function openSent(f: File): Promise<Where | null> {
-  if (!/\.html?$/i.test(f.name) || !(await f.text()).includes('id="skitter-pack">{')) return null
+/** Canvases someone sent open as projects of their own. Returns the last one, and the files that are something else. */
+export async function openSent(files: File[]): Promise<{ sent: Where | null; rest: File[] }> {
+  let sent: Where | null = null
+  const rest: File[] = []
+  for (const f of files) {
+    if (!/\.html?$/i.test(f.name) || !(await f.text()).includes('id="skitter-pack">{')) rest.push(f)
+    else sent = (await openOne(f)) ?? sent
+  }
+  return { sent, rest }
+}
+async function openOne(f: File): Promise<Where | null> {
   const r = await fetch('/api/open', { method: 'POST', headers: { 'x-skitter': '1' }, body: f }).catch(() => null)
   const j = await r?.json().catch(() => null)
   if (!r?.ok) onError(j?.error ?? `Could not open ${f.name}.`)

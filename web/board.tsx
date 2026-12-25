@@ -685,10 +685,9 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const addFiles = async (files: File[], p = middle()) => {
     setPop(null)
     const ids: string[] = []
-    for (const f of files) {
+    const { sent, rest } = await openSent(files)
+    for (const f of rest) {
       setBusy(`Adding ${f.name}…`)
-      const sent = await openSent(f)
-      if (sent) return setBusy(''), refresh(), void (location.hash = `${sent.project}/${sent.canvas}`)
       let size: { w: number; h: number } | undefined
       if (f.type.startsWith('image/')) {
         const img = await createImageBitmap(f).catch(() => null)
@@ -698,6 +697,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       p = { x: p.x + (size?.w ?? 760) + 60, y: p.y }
     }
     setBusy('')
+    if (sent) return refresh(), void (location.hash = `${sent.project}/${sent.canvas}`)
     if (!ids.length) return
     setSel(ids)
     setTimeout(() => fit(ids), 80)

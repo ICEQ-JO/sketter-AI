@@ -133,10 +133,10 @@ export function Home({ info, refresh, open, say }: { info: Info; refresh: () => 
     ] })
   }
   /** A sent canvas opens as it is. Anything else starts a new canvas, which asks what to make of it. */
-  const take = async (files: File[]) => {
-    if (!files.length) return
-    const sent = await openSent(files[0])
-    if (sent) return refresh(), void (location.hash = `${sent.project}/${sent.canvas}`)
+  const take = async (all: File[]) => {
+    const { sent, rest: files } = await openSent(all)
+    if (sent) refresh()
+    if (!files.length) return void (sent && (location.hash = `${sent.project}/${sent.canvas}`))
     const w = { project: into, canvas: free(into, slug(files[0].name.replace(/\.[^.]+$/, '')).slice(0, 40) || 'untitled') }
     if (!(await post('create', w))) return
     for (const [n, f] of files.entries()) await upload(w, f, { x: n * 760, y: 0 })
