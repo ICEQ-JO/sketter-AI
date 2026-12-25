@@ -830,6 +830,16 @@ test('a sent file cannot bring an address that reaches into the app', () => {
   assert.equal(item('web', 'https://example.com/')?.src, 'https://example.com/')
 })
 
+test('a sent file brings only things the page can show', () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const odd = { pts: 'zz', color: 'ink);x:url(http://127.0.0.1/)', shape: 'zz', weight: 9, size: {}, w: 1e300, group: {}, more: 1, title: 'Odd' }
+  const items = [{ ...words('a'), ...odd }, { ...words('tube'), type: 'youtube' }, { ...words('site'), type: 'web', src: 'https://example.com/', meta: { title: { a: 1 }, site: 'Example' } }, { type: 'zz', id: 'b' }, null]
+  const arrows = [{ id: 'l', from: 'a', to: 'site', label: {}, line: 'zz' }, { id: 'm', from: null, to: 'a' }, { id: 'n', from: { x: 'z', y: 0 }, to: 'a' }, { id: 'o', from: 'a', to: 'a' }]
+  const { doc } = store.get(...(Object.values(unpack(store, asSent({ sheets: [{ name: 'main', items, arrows, html: {} }] }))) as [string, string])).snap
+  assert.deepEqual(doc.items, [{ ...words('a'), title: 'Odd', w: 260 }, { ...words('site'), type: 'web', src: 'https://example.com/', meta: { site: 'Example' } }])
+  assert.deepEqual(doc.arrows, [{ id: 'l', from: 'a', to: 'site' }])
+})
+
 test('frames draw as often as they can be seen', () => {
   const view = { x: 0, y: 0, w: 1600, h: 900, k: 1 }
   const box = (x: number, w: number) => ({ x, y: 0, w, h: w / 2 })
