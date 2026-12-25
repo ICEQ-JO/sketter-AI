@@ -15,6 +15,12 @@ const OPEN = '<script type="application/json" id="skitter-pack">'
 const local = (src?: string) => (src && !/^https?:/.test(src) ? [src] : [])
 const NET = new Set(['youtube', 'x', 'linkedin', 'embed', 'web'])
 
+const ROOM = 280e6 // of files. They grow by a third on the way, and what is sent has to open again
+/** A file with far more than anyone draws would keep Skitter busy for minutes. */
+function fits(sheets: Sheet[]) {
+  if (sheets.length > 500 || sheets.reduce((n, s) => n + s.items.length + s.arrows.length, 0) > 50_000) throw new Oops('That is too much for one file. 500 canvases, and 50,000 things and arrows, fit.')
+}
+
 /** What goes in. Chats, notes for agents and marks stay here. */
 export function pack(store: Store, project: string, canvas: string | undefined, frame: Pack['frame']): Pack {
   const tree = store.tree().find((t) => t.project === project)
@@ -27,11 +33,15 @@ export function pack(store: Store, project: string, canvas: string | undefined, 
     const items = b.snap.doc.items.filter((i) => i.type !== 'mark')
     return { name, items, arrows: b.snap.doc.arrows, html: b.snap.html, lives: Object.fromEntries(Object.entries(b.lives).filter(([id]) => b.snap.html[id] !== undefined)), leads: Object.fromEntries(Object.entries(store.leads(project, name)).map(([k, r]) => [k, inside(r)])) }
   })
+  fits(sheets)
   const files: Pack['files'] = {}
-  for (const src of new Set(sheets.flatMap((s) => s.items.flatMap((i) => [...local(i.src), ...local(i.meta?.snap)])))) {
-    const f = path.join(store.assets(project), path.basename(src))
-    if (fs.existsSync(f)) files[src] = { type: MIME[path.extname(f).toLowerCase()] ?? 'application/octet-stream', data: fs.readFileSync(f).toString('base64') }
+  const used = [...new Set(sheets.flatMap((s) => s.items.flatMap((i) => [...local(i.src), ...local(i.meta?.snap)])))].map((src) => ({ src, f: path.join(store.assets(project), path.basename(src)) })).filter(({ f }) => fs.existsSync(f)).map((x) => ({ ...x, size: fs.statSync(x.f).size }))
+  const all = used.reduce((n, u) => n + u.size, 0)
+  if (all > ROOM) {
+    const big = used.toSorted((a, b) => b.size - a.size)[0]
+    throw new Oops(`This is too big for one file. Its pictures, videos and documents are ${Math.round(all / 1e6)} MB, and ${ROOM / 1e6} MB fit. The biggest is ${big.src}, ${Math.round(big.size / 1e6)} MB. ${names.length > 1 ? 'Send fewer canvases, or' : 'You can'} put big videos online and add their link instead.`)
   }
+  for (const { src, f } of used) files[src] = { type: MIME[path.extname(f).toLowerCase()] ?? 'application/octet-stream', data: fs.readFileSync(f).toString('base64') }
   // What was last said to an agent is not for others.
   const canvases = tree.canvases.filter((c) => names.includes(c.name)).map((c) => ({ ...c, last: '', busy: false, marks: 0 }))
   return { skitter: 1, project, tree: { ...tree, canvases }, design: store.design(project), sheets, files, frame }
@@ -87,6 +97,7 @@ export function unpack(store: Store, text: string): { project: string; canvas: s
     throw new Oops('That is not a canvas sent from Skitter.')
   }
   if (at < 0 || p?.skitter !== 1 || !Array.isArray(p.sheets) || !p.sheets.length) throw new Oops('That is not a canvas sent from Skitter.')
+  if (p.sheets.every((s) => Array.isArray(s?.items) && Array.isArray(s.arrows))) fits(p.sheets)
   // It is made out of sight and moved in when it is whole. So a stop halfway leaves nothing, its links cannot lead to things that are here, and there is no step to undo.
   const dir = fs.mkdtempSync(path.join(store.dir, '.opening-'))
   try {

@@ -840,6 +840,16 @@ test('a sent file brings only things the page can show', () => {
   assert.deepEqual(doc.arrows, [{ id: 'l', from: 'a', to: 'site' }])
 })
 
+test('what does not fit in one file is said before anything is read', () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  store.get('p', 'c', true).apply([{ op: 'add', item: { ...words('film'), type: 'video', src: 'film.mp4' } }], 'user')
+  fs.mkdirSync(store.assets('p'))
+  fs.closeSync(fs.openSync(path.join(store.assets('p'), 'film.mp4'), 'w'))
+  fs.truncateSync(path.join(store.assets('p'), 'film.mp4'), 600e6)
+  assert.throws(() => pack(store, 'p', 'c', { css: '', js: '' }), /too big for one file.*film\.mp4, 600 MB/)
+  assert.throws(() => unpack(store, asSent({ sheets: Array(501).fill({ name: 'x', items: [], arrows: [] }) })), /too much for one file/)
+})
+
 test('the colors of a project cannot make the first page ask for something', () => {
   const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
   store.get('p', 'c', true).apply([{ op: 'design', css: ':root { --bg: url(http://127.0.0.1/x); --fg: light-dark(#111, oklch(0.9 0 0)); --accent: \\75rl(http://127.0.0.1/x); }' }], 'user')
