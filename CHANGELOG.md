@@ -5,7 +5,7 @@ What people will notice in each version. The newest is first.
 ## Next
 
 - Send a canvas, or a whole project, as one file. Whoever gets it opens it in any browser: they can look around, use the frames and present it, with nothing to install. Your chats, notes and marks stay with you.
-- Drop a file like that on the first page of Skitter, or press Open a file, to get your own copy to change.
+- Drop a file like that on the first page of Skitter, or press Open a file, to get your own copy to change. Up to 280 MB of pictures, videos and documents fit in one.
 - A project is a book: put its canvases in order as chapters, go from one to the next, and present all of them as one talk.
 - Put a PDF, picture, video, website or document on an empty canvas and choose what to make of it: Explain it, Map it or Make a talk.
 - Give the agent a picture: paste it, drop it on the chat box or press the picture button, on the first page too. Use this style takes its colors, type and mood for the whole project. Look can start from a picture as well, and a picture on the canvas can be selected and used the same way.

@@ -8,7 +8,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { after, before, describe, it } from 'node:test'
-import puppeteer, { type Browser, type Frame, type KeyInput, type Page } from 'puppeteer-core'
+import puppeteer, { type Browser, type ElementHandle, type Frame, type KeyInput, type Page } from 'puppeteer-core'
 import { findChrome } from '../../src/shot.ts'
 import type { Doc, Draft, Item, Op } from '../../src/types.ts'
 
@@ -700,6 +700,47 @@ describe('a person', { concurrency: 4 }, () => {
     await post('ops', { project: 'web', canvas: 'away', ops: [{ op: 'html', id: 'f0', html: '<p>New</p>' }] })
     await see(page0)
   }, { first: camera })
+
+  // ---------- sent and opened again ----------
+
+  const probe = '<p></p><script>const r = []; try { parent.document.title; r.push("parent") } catch {} try { localStorage.x = 1; r.push("storage") } catch {} fetch("/api/tree").then(() => r.push("network"), () => {}).then(() => document.querySelector("p").textContent = `reached: ${r}`)</script>'
+  use('opens a sent file in the browser, walled in, and drops several at once into Skitter', 'gift', [
+    { op: 'add', item: { type: 'note', id: 'early', text: 'early', x: 0, y: 600, w: 100, h: 100 } },
+    { op: 'add', item: { type: 'section', id: 'part', title: 'Part', x: 0, y: 0, w: 900, h: 500 } }, frame('game', 50, probe, [300, 200]),
+  ], async ({ page, see, inside, count }) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-sent-'))
+    const [gift, bad, text] = ['gift.html', 'bad.html', 'letter.txt'].map((n) => path.join(dir, n))
+    const sent = await fetch(`http://localhost:${main.port}/api/send?project=web&canvas=gift`).then((r) => r.text())
+    fs.writeFileSync(gift, sent)
+    fs.writeFileSync(bad, '<script type="application/json" id="skitter-pack">{"skitter":1,"sheets":[1]}</script>')
+    fs.writeFileSync(text, 'some words')
+    await page.goto(`file://${gift}`)
+    await soon(async () => assert.equal(await (await inside('game')).$eval('p', (p) => p.textContent), 'reached: '))
+    // A section comes with the first thing in it, not before everything else.
+    await page.click('.sent-bar ::-p-text(Watch it being made)')
+    await page.click('.rewind [aria-label=Pause]')
+    await page.$eval('.rewind input', (i) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(i, '1'); i.dispatchEvent(new Event('input', { bubbles: true })) })
+    await soon(async () => assert.equal(await count('.item:not(.later)'), 1))
+    await see('[data-id=early]:not(.later)')
+
+    await page.goto(`http://localhost:${main.port}/`)
+    const input = (await page.waitForSelector('.home > input[type=file]')) as ElementHandle<HTMLInputElement>
+    await input.uploadFile(gift, text, bad, gift)
+    await see('.stage')
+    const { tree } = await fetch(`http://localhost:${main.port}/api/tree`).then((r) => r.json()) as { tree: { project: string; canvases: { name: string; count: number }[] }[] }
+    assert.deepEqual(tree.map((t) => t.project).filter((p) => /^web-/.test(p)), ['web-2', 'web-3'])
+    assert.deepEqual(tree.flatMap((t) => t.canvases).filter((c) => /^(letter|bad)/.test(c.name)).map((c) => [c.name, c.count]), [['letter', 1]])
+    fs.rmSync(dir, { recursive: true })
+  })
+  use('closes what is new on a phone', 'news', [box('a', 0, 0)], async ({ page, see, gone }) => {
+    await post('agent/write', { canvas: 'web/news', items: [{ id: 'b', text: 'New' }] })
+    await page.goto('about:blank')
+    await page.evaluateOnNewDocument(() => { if (self === top && location.protocol === 'http:') localStorage.setItem('skitter-seen:web/news', '1000') })
+    await page.goto(`http://localhost:${main.port}/#web/news`)
+    await see('.away')
+    await page.click('.away [aria-label=Close]')
+    await gone('.away')
+  }, { width: 390, height: 780 })
 
   // ---------- getting there ----------
 
