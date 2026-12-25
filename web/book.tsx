@@ -28,7 +28,7 @@ export function SendDialog({ project, canvas, book, onClose }: { project: string
   return (
     <dialog className="send-out" ref={ref} aria-label="Send" onClose={onClose} onClick={(e) => e.target === ref.current && ref.current!.close()}>
       <header><h2>Send {whole ? pretty(project) : 'this canvas'}</h2><button className="icon" aria-label="Close" onClick={() => ref.current!.close()}><X /></button></header>
-      {canvas && book > 1 && <div className="pair" role="radiogroup" aria-label="How much">{[false, true].map((w) => <button key={String(w)} role="radio" aria-checked={whole === w} onClick={() => setWhole(w)}>{w ? `All ${book} in ${pretty(project)}` : 'This canvas'}</button>)}</div>}
+      {canvas && book > 1 && <div className="pair" role="radiogroup" aria-label="How much">{[false, true].map((w) => <button key={String(w)} role="radio" aria-checked={whole === w} onClick={() => setWhole(w)}><span>{w ? <>All {book} in <bdi>{pretty(project)}</bdi></> : 'This canvas'}</span></button>)}</div>}
       <p>One file that opens in any browser. No account, nothing to install.</p>
       <ul>
         <li><Check /><span>Everything on {whole ? 'the canvases' : 'the canvas'}<small>{facts ? `${many(facts.things, 'thing')}${facts.canvases > 1 ? ` on ${facts.canvases} canvases` : ''}, and the files it uses` : ' '}</small></span></li>
@@ -81,7 +81,7 @@ export function Book({ t, say, onSend, refresh, more }: { t: Tree[number]; say?:
                 const to = e.altKey && !PACK ? ({ ArrowLeft: n - 1, ArrowRight: n + 1 } as Record<string, number>)[e.key] : undefined
                 if (to !== undefined && t.canvases[to]) e.preventDefault(), void put(c.name, t.canvases[to].name)
               }}><Thumb c={card} />{c.busy && <span className="working">Agent at work</span>}</a>
-              <div>{(t.ordered || PACK) && <i>{n + 1}</i>}<b>{pretty(c.name)}</b>{!PACK && <small>{fresh(card) ? 'New from an agent' : ago(c.at)}</small>}{more?.(card)}</div>
+              <div>{(t.ordered || PACK) && <i>{n + 1}</i>}<b dir="auto">{pretty(c.name)}</b>{!PACK && <small>{fresh(card) ? 'New from an agent' : ago(c.at)}</small>}{more?.(card)}</div>
             </li>
           )
         })}
@@ -100,7 +100,7 @@ export function chapters(tree: Tree, w: Where) {
 export function Chapters({ where, at }: { where: Where; at: ReturnType<typeof chapters> }) {
   if (at.list.length < 2) return null
   const link = (name: string | undefined, label: string, icon: React.ReactNode) => <a className="icon" aria-label={name ? `${label}: ${pretty(name)}` : label} data-tip={name && pretty(name)} aria-disabled={!name || undefined} href={name && `#${where.project}/${name}`}>{icon}</a>
-  return <div className="ui chapters">{link(at.last, 'Previous chapter', <ArrowLeft />)}<a href={PACK ? '#' : `#`} onClick={() => sessionStorage.setItem('skitter-project', where.project)}><i>{at.n + 1}</i>{pretty(where.canvas)}<small>of {at.list.length}</small></a>{link(at.next, 'Next chapter', <ArrowRight />)}</div>
+  return <div className="ui chapters">{link(at.last, 'Previous chapter', <ArrowLeft />)}<a href={PACK ? '#' : `#`} onClick={() => sessionStorage.setItem('skitter-project', where.project)}><i>{at.n + 1}</i><span dir="auto">{pretty(where.canvas)}</span><small>of {at.list.length}</small></a>{link(at.next, 'Next chapter', <ArrowRight />)}</div>
 }
 
 /** The bar in a file someone was sent. */
