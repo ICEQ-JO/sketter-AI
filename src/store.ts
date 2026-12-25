@@ -438,7 +438,8 @@ export class Board {
     const doc = structuredClone(before.doc)
     const html = { ...before.html }
     const log: Omit<Entry, 'rev' | 'by' | 'at'>[] = []
-    const taken = () => new Set([...doc.items.map((i) => i.id), ...doc.arrows.map((a) => a.id), 'design'])
+    let used = new Set<string>() // empty: count again
+    const taken = () => (used.size ? used : (used = new Set([...doc.items.map((i) => i.id), ...doc.arrows.map((a) => a.id), 'design'])))
     const fresh = (want: string) => {
       const base = idOf(want) || 'item'
       const t = taken()
@@ -466,6 +467,7 @@ export class Board {
           // Sections sit behind what they hold.
           if (item.type === 'section') doc.items.unshift(item)
           else doc.items.push(item)
+          used.add(item.id)
           batch.push(item)
           if (item.type === 'html') (html[item.id] = o.html ?? ''), reborn.push(item.id)
           log.push({ id: item.id, text: item.type === 'mark' ? `+ ${markLine(doc, item)}` : `+ ${item.id} (${item.shape ?? item.type}${item.title || item.text ? ` ${JSON.stringify((item.title || item.text)!.slice(0, 80))}` : ''}) at ${item.x},${item.y} ${item.w}x${item.h}${item.type === 'ink' ? over(doc, item) : ''}` })
@@ -515,6 +517,7 @@ export class Board {
             doc.items = doc.items.filter((i) => i.id !== id)
             doc.arrows = doc.arrows.filter((a) => a.id !== id && a.from !== id && a.to !== id)
             delete html[id]
+            used.clear()
             log.push({ id, text: arrow ? `- arrow ${arrowName(arrow)}` : `- ${id}`, content: !arrow })
           }
           break
@@ -525,7 +528,7 @@ export class Board {
           const old = by === 'agent' ? doc.arrows.find((a) => a.from === from && a.to === to) : undefined
           const clean = Object.fromEntries(Object.entries(style).filter(([, v]) => v !== undefined)) as ArrowStyle
           if (old) Object.assign(old, clean)
-          else doc.arrows.push({ id: fresh(id || 'arrow'), from, to, ...clean })
+          else doc.arrows.push({ id: fresh(id || 'arrow'), from, to, ...clean }), used.add(doc.arrows.at(-1)!.id)
           log.push({ id: old?.id ?? doc.arrows.at(-1)!.id, text: `${old ? '~' : '+'} arrow ${arrowName({ from, to })}${style.label ? ` "${style.label}"` : ''}` })
           break
         }
