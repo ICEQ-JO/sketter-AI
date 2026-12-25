@@ -775,6 +775,39 @@ test('a project can be sent as one file, and opened again as a copy', () => {
   assert.deepEqual(store.order('book'), ['two', 'first'])
 })
 
+const asSent = (p: object) => wrap('<script type="application/json" id="skitter-pack"></script>', { skitter: 1, project: 'gift', design: '', files: {}, ...p } as never)
+const words = (id: string, text = id): Item => ({ id, type: 'note', title: '', text, x: 0, y: 0, w: 100, h: 100 })
+
+test('an opened copy keeps its own links, ids and frames, and has nothing to undo', () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const one = store.get('book', 'one', true)
+  const long = 'A title so long that its number does not fit in the id'
+  one.apply([{ op: 'add', item: { type: 'note', id: long, text: 'first' } }, { op: 'add', item: { type: 'html', id: long }, html: '<input name="q">' }, { op: 'add', item: { type: 'note', id: 'say', text: 'See [[two]] and [[book/two]]' } }], 'user')
+  const [first, frame] = one.snap.doc.items.map((i) => i.id)
+  one.apply([{ op: 'arrow', arrow: { from: frame, to: 'say' } }, { op: 'del', ids: [first] }], 'user')
+  one.hearLive({ [frame]: { set: { q: 'x' }, kept: {}, out: {} } }, 'page')
+  store.get('book', 'two', true).apply([{ op: 'add', item: words('b') }], 'user')
+  const got = unpack(store, wrap('<script type="application/json" id="skitter-pack"></script>', pack(store, 'book', undefined, { css: '', js: '' })))
+  const copy = store.get(got.project, 'one')
+  const { items, arrows } = copy.snap.doc
+  const at = items.find((i) => i.type === 'html')!.id
+  assert.equal(copy.snap.html[at], '<input name="q">')
+  assert.equal(copy.lives[at].set.q, 'x')
+  assert.equal(arrows[0].from, at)
+  assert.deepEqual(Object.values(store.leads(got.project, 'one')).map((r) => r!.project), ['book-2', 'book-2'])
+  assert.equal(copy.state().canUndo, false)
+})
+
+test('a damaged file leaves nothing behind, and a name that is in use is left alone', () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const good = { name: 'main', items: [words('a')], arrows: [], html: {} }
+  for (const bad of [{ sheets: [good], files: { a: null } }, { sheets: [good, { name: 'x', items: 3 }] }, { sheets: [null] }]) assert.throws(() => unpack(store, asSent(bad)), /damaged/)
+  assert.deepEqual(fs.readdirSync(store.dir), [])
+  fs.writeFileSync(path.join(store.dir, 'gift'), 'mine')
+  assert.equal(unpack(store, asSent({ sheets: [good] })).project, 'gift-2')
+  assert.equal(fs.readFileSync(path.join(store.dir, 'gift'), 'utf8'), 'mine')
+})
+
 test('a sent file cannot bring an address that reaches into the app', () => {
   const item = (type: ItemType, src: string) => safe({ id: 'a', type, title: '', x: 0, y: 0, w: 9, h: 9, src }, new Map([['mine.png', 'kept.png']]))
   for (const src of ['javascript:alert(1)', 'data:text/html,x', 'http://localhost:4747/', 'http://127.0.0.1/', 'http://[::1]/', 'http://router/', 'http://router./', 'http://app.localhost:4747/', 'http://localhost./', 'file:///etc/passwd', 'other.png']) assert.equal(item('embed', src), null, src)

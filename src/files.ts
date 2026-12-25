@@ -31,7 +31,7 @@ export const pictureType = (d: Buffer) => (d.subarray(1, 4).toString() === 'PNG'
 /** Save into the assets folder under a name that is safe and not taken. */
 export function keep(dir: string, name: string, data: Buffer) {
   fs.mkdirSync(dir, { recursive: true })
-  const ext = path.extname(name).toLowerCase().replace(/[^.a-z0-9]/g, '')
+  const ext = path.extname(name).toLowerCase().replace(/[^.a-z0-9]/g, '').slice(0, 20)
   const base = fileBase(path.basename(name, path.extname(name))) || 'file'
   let file = base + ext
   for (let n = 2; fs.existsSync(path.join(dir, file)); n++) file = `${base}-${n}${ext}`

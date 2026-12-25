@@ -4,7 +4,7 @@ import path from 'node:path'
 import { keep, MIME } from './files.ts'
 import type { Lives } from './live.ts'
 import { slug } from './names.ts'
-import { Oops, type Store } from './store.ts'
+import { Oops, Store } from './store.ts'
 import type { Arrow, Item, Op, Tree } from './types.ts'
 import type { Ref } from './wiki.ts'
 
@@ -69,34 +69,45 @@ export function unpack(store: Store, text: string): { project: string; canvas: s
     throw new Oops('That is not a canvas sent from Skitter.')
   }
   if (at < 0 || p?.skitter !== 1 || !Array.isArray(p.sheets) || !p.sheets.length) throw new Oops('That is not a canvas sent from Skitter.')
-  const base = slug(String(p.project)) || 'from-a-file'
-  const taken = new Set(store.names().map((t) => t.project))
-  let project = base
-  for (let n = 2; taken.has(project); n++) project = `${base}-${n}`
+  // It is made out of sight and moved in when it is whole. So a stop halfway leaves nothing, its links cannot lead to things that are here, and there is no step to undo.
+  const dir = fs.mkdtempSync(path.join(store.dir, '.opening-'))
+  try {
+    const aside = new Store(dir)
+    const project = slug(String(p.project)) || 'from-a-file'
+    const canvas = lay(aside, project, p)
+    return { project: store.adopt(aside, project), canvas }
+  } catch (e) {
+    // A full disk says so itself.
+    throw e instanceof Oops || (e as NodeJS.ErrnoException).code ? e : new Oops('That file is damaged. Nothing was opened.')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+/** Puts what is in a file on canvases, and returns the name of the first. */
+function lay(store: Store, project: string, p: Pack) {
   const names: string[] = []
   const files = new Map<string, string>()
-  try {
-    for (const s of p.sheets) {
-      let name = slug(String(s.name)) || 'canvas'
-      for (let n = 2; names.includes(name) || name === 'assets'; n++) name = `${slug(String(s.name)) || 'canvas'}-${n}`
-      const b = store.get(project, name, true)
-      if (!names.length) {
-        for (const [f, { data }] of Object.entries(p.files ?? {})) files.set(f, keep(store.assets(project), path.basename(f), Buffer.from(String(data), 'base64')))
-        b.apply([{ op: 'design', css: String(p.design) }], 'user')
-      }
-      names.push(name)
-      const items = s.items.filter((i) => i.type !== 'mark').flatMap((i) => safe(i, files) ?? [])
-      const has = new Set(items.map((i) => i.id))
-      const kept = s.arrows.filter((a) => [a.from, a.to].every((e) => typeof e !== 'string' || has.has(e)))
-      // Each section goes behind what is there, so the last one is added first.
-      const order = [...items.filter((i) => i.type === 'section').reverse(), ...items.filter((i) => i.type !== 'section')]
-      b.apply([...order.map((item): Op => ({ op: 'add', item, ...(item.type === 'html' && { html: String(s.html?.[item.id] ?? '') }) })), ...kept.map((arrow): Op => ({ op: 'arrow', arrow }))], 'user')
-      if (s.lives) b.hearLive(s.lives, 'file')
+  for (const s of p.sheets) {
+    const base = slug(String(s.name)) || 'canvas'
+    let name = base
+    for (let n = 2; names.includes(name) || name === 'assets'; n++) name = `${base}-${n}`
+    const b = store.get(project, name, true)
+    if (!names.length) {
+      for (const [f, { data }] of Object.entries(p.files ?? {})) files.set(f, keep(store.assets(project), path.basename(f), Buffer.from(String(data), 'base64')))
+      if (typeof p.design === 'string') b.apply([{ op: 'design', css: p.design }], 'user')
     }
-    if (names.length > 1) store.setOrder(project, names)
-  } catch (e) {
-    if (names.length) store.trash(project)
-    throw e
+    names.push(name)
+    const items = s.items.filter((i) => i.type !== 'mark').flatMap((i) => safe(i, files) ?? [])
+    // Each section goes behind what is there, so the last one is added first.
+    const order = [...items.filter((i) => i.type === 'section').reverse(), ...items.filter((i) => i.type !== 'section')]
+    const got = b.apply(order.map((item): Op => ({ op: 'add', item: { ...item, id: item.id }, ...(item.type === 'html' && { html: String(s.html?.[item.id] ?? '') }) })), 'user')
+    // An id can come out different, such as a long one that ends in a number.
+    const ids = new Map(order.map((i, n) => [i.id, got[n]]))
+    const end = (e: Arrow['from']) => (typeof e === 'string' ? ids.get(e) : e)
+    b.apply(s.arrows.flatMap((a): Op[] => { const [from, to] = [end(a.from), end(a.to)]; return from && to ? [{ op: 'arrow', arrow: { ...a, from, to } }] : [] }), 'user')
+    if (s.lives) b.hearLive(Object.fromEntries(Object.entries(s.lives).flatMap(([id, v]) => (ids.has(id) ? [[ids.get(id)!, v]] : []))), 'file')
   }
-  return { project, canvas: names[0] }
+  if (names.length > 1) store.setOrder(project, names)
+  return names[0]
 }

@@ -1062,6 +1062,17 @@ export class Store {
     this.hold(old, 'user', { moved: (p) => (p.project !== project || (canvas && p.canvas !== canvas) ? p : canvas ? { ...p, canvas: to } : { ...p, project: to }) })
   }
 
+  /** Takes in a project made in another folder, under a name nothing here has. Its own links follow. */
+  adopt(from: Store, project: string) {
+    let to = project
+    for (let n = 2; fs.existsSync(path.join(this.dir, to)); n++) to = `${project}-${n}`
+    if (to !== project) from.rename(project, undefined, to)
+    const old = this.links()
+    fs.renameSync(path.join(from.dir, to), path.join(this.dir, to))
+    this.hold(old, 'user')
+    return to
+  }
+
   assets(project: string) {
     if (!SLUG.test(project)) throw new Oops('bad project name')
     if (!fs.existsSync(path.join(this.dir, project))) throw new Oops(`no project "${project}"`)
