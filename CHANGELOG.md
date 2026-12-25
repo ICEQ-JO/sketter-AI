@@ -15,6 +15,8 @@ What people will notice in each version. The newest is first.
 - An empty canvas uses no power when nobody is moving: the dunes lie down after 12 seconds.
 - Agents can say where a diagram goes, and a section they move takes what is in it along. An arrow back goes around instead of over the first one.
 - Long section names use two lines instead of being cut off.
+- After a click on a slide, the arrow keys and Esc keep working.
+- On a touch screen, one finger moves the canvas. It moves a thing only when that is selected first.
 
 ## 0.7.0, 25 December 2026
 

@@ -365,6 +365,28 @@ describe('a person', { concurrency: 4 }, () => {
     assert.equal(file('view'), doc)
   })
 
+  use('moves the canvas with one finger, and a thing only when it is selected', 'finger', [box('one', 0, 0)], async ({ page, see, view, at }) => {
+    const swipe = async (x: number, y: number) => {
+      const t = await page.touchscreen.touchStart(x, y)
+      for (let i = 1; i <= 4; i++) await t.move(x + i * 20, y)
+      await t.end()
+    }
+    const before = file('finger')
+    let was = await view()
+    await swipe(500, 550)
+    await soon(async () => assert.notDeepEqual(await view(), was))
+    was = await view()
+    let p = await at('[data-id=one]')
+    await swipe(p.x, p.y)
+    await soon(async () => assert.notDeepEqual(await view(), was))
+    assert.equal(file('finger'), before)
+    p = await at('[data-id=one]')
+    await page.touchscreen.tap(p.x, p.y)
+    await see('[data-id=one].on')
+    was = await view()
+    await swipe(p.x, p.y)
+    await soon(() => assert.ok(one('finger', 'one').x > 20))
+  }, { touch: true })
   use('moves and zooms with two fingers, and a finger that was drawing leaves nothing', 'touch', [box('one', 0, 0)], async ({ page, see, gone, view, pick }) => {
     await see('.world:not(.moving)')
     const was = await view()
@@ -556,6 +578,11 @@ describe('a person', { concurrency: 4 }, () => {
     await inside('s1')
     const middle = async (id: string) => { await see(`[data-id=${id}].showing`); return at(`[data-id=${id}]`) }
     const tap = async (p: { x: number; y: number }) => page.mouse.click(p.x, p.y)
+    await tap(await middle('s1'))
+    await says('.deck .count', '2 / 4')
+    // The keys do not stay behind in the slide that was clicked.
+    await press('ArrowLeft')
+    await says('.deck .count', '1 / 4')
     await tap(await middle('s1'))
     await says('.deck .count', '2 / 4')
     const two = await inside('s2')

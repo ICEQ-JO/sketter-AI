@@ -850,6 +850,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     const { pan, drawBox, drawInk, erase, drawWire, resize, slide, marquee } = drags(cam, hand, { doc, all, tool, kind, find, itemAt, withGroup, fresh: (want) => nameFor(want, taken()), shapeItem, add, run, setSel, setTool })
     let click = () => {}
     let g: Drag
+    const finger = e.pointerType === 'touch'
     if (planning) {
       const stop = target.closest<HTMLElement>('[data-stop]')?.dataset.stop
       g = pan()
@@ -889,21 +890,22 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       const family = withGroup([id])
       const has = sel.includes(id)
       const now = e.shiftKey ? (has ? sel.filter((s) => !family.includes(s)) : [...sel, ...family]) : has ? sel : family
-      setSel(now)
-      g = slide(w0, now)
+      // A finger moves the canvas. It moves a thing only when that is selected already.
+      if (finger && !has) (g = pan()), (click = () => setSel(now))
+      else setSel(now), (g = slide(w0, now))
       // One click on a page, video or document puts it to use, once it is big enough on screen to work with.
       const item = find(id)
       const link = !e.shiftKey && document.elementsFromPoint(start.x, start.y).find((x) => x.matches('[data-wl], [data-href]') && x.closest('[data-id]')?.getAttribute('data-id') === id) as HTMLElement | undefined
       const use = !name && !e.shiftKey && family.length === 1 && item && !DRAWN.has(item.type) && item.type !== 'image'
       const alone = has && sel.length === 1
       // Too small to work with: the first click selects it, the next goes closer.
-      if (!e.shiftKey && (use || has)) click = () => (use && item.w * cam.k >= USABLE ? enter(item, 'use') : use && alone ? (cam.fly(item, 84, 3), enter(item, 'use')) : setSel(family))
+      if (!e.shiftKey && (has || (use && (!finger || item.w * cam.k >= USABLE)))) click = () => (use && item.w * cam.k >= USABLE ? enter(item, 'use') : use && alone ? (cam.fly(item, 84, 3), enter(item, 'use')) : setSel(family))
       // A card is picked first, like a page. The next click goes where it leads.
       const cardTo = item?.card && item.type !== 'shape' ? lone(item.text) : undefined
       if (cardTo && alone && !e.shiftKey) click = () => void follow_(cardTo, id)
       if (link) click = () => (link.dataset.wl ? void follow_(link.dataset.wl, id) : openWeb(link.dataset.href!))
     } else {
-      g = marquee(w0, e.shiftKey ? sel : [])
+      g = finger ? pan() : marquee(w0, e.shiftKey ? sel : [])
       if (!e.shiftKey) setSel([])
     }
 
@@ -1069,6 +1071,11 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
     // Esc closes the list first. The browser has left full screen by then, but the talk goes on.
     full: () => !document.fullscreenElement && (stops ? setStops(false) : void quit()),
   }
+  // A click on a slide leaves the keys in its frame. The next slide takes them back.
+  useEffect(() => {
+    const f = document.activeElement
+    if (f instanceof HTMLIFrameElement && !f.closest('.showing, .inside')) f.blur(), stage.current?.focus({ preventScroll: true })
+  }, [at])
   useEffect(() => {
     if (step === null) return
     const [refit, full] = [() => talk.current.refit(), () => talk.current.full()]
