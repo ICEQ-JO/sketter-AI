@@ -59,7 +59,7 @@ export function Composer(p: Props) {
     sent.current = true
     setError('')
     const r = await post<{ chat: string }>('chat', {
-      ...where, chat: n && !busy ? undefined : chat?.id, text: words, marks: sending, about: about.map((i) => i.id), pics: carry.length ? carry : undefined, ...brainNow(chat),
+      ...where, chat: chat?.id, text: words, marks: sending, about: about.map((i) => i.id), pics: carry.length ? carry : undefined, ...brainNow(chat),
       pick: pick ? `${pick.el} in ${pick.id}${pick.text ? `, "${pick.text}"` : ''}` : undefined, now: busy && now ? true : undefined, ways: n && !busy ? n : undefined,
     }, setError)
     sent.current = false
@@ -114,7 +114,7 @@ export function Composer(p: Props) {
       {(error || going.some((u) => u.error)) && <p className="wrong" role="alert">{error || going.find((u) => u.error)!.error}</p>}
       <textarea
         id="ask" ref={input} rows={1} value={text} dir="auto" aria-label="Message" enterKeyHint="send"
-        placeholder={!ready ? 'Chat needs Claude Code, Codex or OpenCode' : busy ? 'Working. Write what comes next' : sending.length ? 'Add a note, or just send the marks' : about.length ? 'What should change?' : chat ? 'Reply' : 'Ask for a diagram, slides, anything'}
+        placeholder={!ready ? 'Chat needs Claude Code, Codex or OpenCode' : busy ? 'Working. Write what comes next' : sending.length ? 'Add a note, or just send the marks' : about.length ? 'What should change?' : chat?.msgs.some((m) => m.ways && !m.kept) ? 'Ask for a mix, or keep one' : chat ? 'Reply' : 'Ask for a diagram, slides, anything'}
         onChange={(e) => (setError(''), setDraft(key, { text: e.target.value }))} onKeyDown={keys} onPaste={paste}
       />
       {busy && something && (
@@ -127,7 +127,7 @@ export function Composer(p: Props) {
       <div className="compose">
         <button type="button" className="icon" title="Add a picture or file" aria-label="Add a picture or file" onClick={() => file.current!.click()}><ImagePlus /></button>
         <input ref={file} type="file" multiple hidden onChange={(e) => (take(p, [...e.target.files!]), (e.target.value = ''), input.current?.focus())} />
-        {!busy && <button type="button" className="icon" title="Try 3 ways side by side" aria-label="Try 3 ways" aria-pressed={!!n} onClick={() => (setN(n ? 0 : 3), input.current?.focus())}><Split /></button>}
+        {!busy && <button type="button" className="icon" title="Get 3 different answers side by side" aria-label="Try 3 ways" aria-pressed={!!n} onClick={() => (setN(n ? 0 : 3), input.current?.focus())}><Split /></button>}
         <BrainPicker chat={chat} />
         <span className="gap" />
         {full > 0.6 && (

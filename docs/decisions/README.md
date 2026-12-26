@@ -13,5 +13,6 @@ Why Skitter is the way it is. If you want to change one of these, open an idea f
 | 7 | [Arrows carry values](0007-arrows-carry-values.md) | You can touch how something works, and rewire it |
 | 8 | [Links stay where they lead](0008-links-stay.md) | A link you cannot trust is worse than none |
 | 10 | [The chat keeps its agent open](0010-chat-stays-open.md) | You can steer it, stop it and fork it |
+| 11 | [Another way is a copy of the canvas](0011-versions-are-copies.md) | The chat and the canvas always match |
 
 To add one: the next number, one page at most, with **Decided**, **Why** and **What it costs us**.

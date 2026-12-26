@@ -6,9 +6,12 @@ import { LINK } from './desktop.ts'
 import { brains, pickBrain } from './brains.ts'
 import { heading, nameOf } from './areas.ts'
 import { draft } from './draft.ts'
-import { agentOf, Oops, type Board } from './store.ts'
+import { agentOf, Oops, type Board, type Snap } from './store.ts'
 import { open, type Heard, type Say, type Start, type Talk } from './talk.ts'
+import { baseOf } from './names.ts'
 import { EFFORTS, type Brain, type Chat, type Effort, type Msg, type Said } from './types.ts'
+import { carryFiles, moment, nameFor, snapAt } from './versions.ts'
+import { bounds, type Rect } from './geometry.ts'
 
 export const available = () => brains().some((b) => b.here)
 
@@ -31,35 +34,30 @@ const UNDOS = 8 // every change on the canvas is also made in each of these
 
 const find = (b: Board, id: unknown) => b.side.chats.find((c) => c.id === id) ?? fail('That thread is gone.')
 const fail = (why: string): never => { throw new Oops(why) }
-const show = (b: Board, c: Chat) => (b.saveSide(), b.pushChat(c))
+const show = (b: Board, c: Chat) => (c.way && mirror(b, c), b.saveSide(), b.pushChat(c))
 
 // ---------- saying something ----------
 
 export function ask(b: Board, a: Ask, port: number) {
   if (!available()) throw new Oops('The chat needs Claude Code, Codex or OpenCode on this computer. Install one and sign in, then try again. You can also connect any agent through MCP.')
   const said = hear(b, a)
-  const ways = Math.min(3, Math.floor(Number(a.ways) || 1))
-  if (ways > 1) {
-    const group = randomUUID()
-    const chats = Array.from({ length: ways }, (_, k) => {
-      const c = begin(b, `${said.text.slice(0, 44)} (${k + 1})`)
-      c.way = { group, n: k + 1, of: ways }
-      b.fence(c.id)
-      choose(c, a)
-      return c
-    })
-    b.saveSide()
-    for (const c of chats) run(b, c, { ...said, id: randomUUID() }, port)
-    return { chat: chats[0].id, chats: chats.map((c) => c.id) }
-  }
   const chat = a.chat ? b.side.chats.find((c) => c.id === a.chat) ?? begin(b, said.text) : begin(b, said.text)
   if (chat.busy) {
     a.now ? steer(b, chat, said, port) : ((chat.queue ??= []).push(said), show(b, chat))
     return { chat: chat.id }
   }
   choose(chat, a)
-  run(b, chat, said, port)
+  if (chat.unnamed) named(b, chat, said.text)
+  const ways = Math.min(3, Math.floor(Number(a.ways) || 1))
+  ways > 1 ? split(b, chat, said, ways, port) : run(b, chat, said, port)
   return { chat: chat.id }
+}
+
+/** A copy is called after the first thing that is different in it. */
+function named(b: Board, chat: Chat, text: string) {
+  delete chat.unnamed
+  chat.title = text.slice(0, 48)
+  if (b.side.try) (b.side.try.name = nameFor(text)), b.store.tell(b)
 }
 
 function hear(b: Board, a: Ask): Waiting {
@@ -93,10 +91,11 @@ function words(b: Board, chat: Chat, said: Said, first: boolean) {
     `Canvas: ${b.name}`,
     said.about?.length && `Selected by the user: ${said.about.join(', ')}`,
     said.pick && `Pointing at: ${said.pick}`,
-    chat.fork && 'This conversation is a copy that goes its own way from here. The canvas may have changed since. It is now:',
-    first ? `${memory(b)}\n\n${b.outline()}\n\ndesign.css:\n${b.store.design(b.project)}` : chat.fork ? b.outline() : agentOf.run(chat.id, () => b.news()),
+    chat.fork && !chat.way && 'This conversation is a copy that goes its own way from here, on its own copy of the canvas. The name above is for your tools only, the user just sees a copy. It is now:',
+    unpicked(b, chat),
+    first ? `${memory(b)}\n\n${b.outline()}\n\ndesign.css:\n${b.store.design(b.project, b.canvas)}` : chat.fork ? b.outline() : agentOf.run(chat.id, () => b.news()),
     said.marks?.length && !first && b.marks(said.marks.map((m) => m.id)),
-    chat.way && `You are trying direction ${chat.way.n} of ${chat.way.of}. Other agents try the others at the same moment, and the user keeps one. Take the ${['most obvious and clearest', 'boldest and least expected', 'simplest, with the fewest parts'][chat.way.n - 1]} approach, so they really differ. Give what you make a big heading that ends with "${chat.way.n}", and every id an ending of "-${chat.way.n}". Add new things only: what was there before cannot be changed.`,
+    chat.way && `You are one of ${chat.way.of} agents that each draw their own answer to this at the same moment. They stand side by side, and the user keeps one. Yours is number ${chat.way.n}: take the ${['most obvious and clearest', 'boldest and least expected', 'simplest, with the fewest parts'][chat.way.n - 1]} approach, so they really differ. Give it one heading: the subject, a colon, and two to four plain words that say what is different about yours, like "Login flow: who does what". End every id with "-${chat.way.n}". Add new things only: what was there before cannot be changed. Reply with one short sentence.`,
     first && chat.msgs.length > 0 && `Earlier in this conversation:\n${recap(chat)}`,
   ].filter(Boolean)
   if (known) agentOf.run(chat.id, () => b.news()) // the outline already covers it
@@ -114,8 +113,10 @@ function run(b: Board, chat: Chat, said: Waiting, port: number) {
   const mine = { ...said, role: 'user' as const, at: Date.now() }
   const turn: Turn = { board: b, chat, reply, had: new Set(b.snap.doc.items.map((i) => i.id)), rev: b.side.rev, seen: b.side.rev, t0: Date.now(), tool: '', written: '', sketched: 0, stopped: false, end: () => {} }
   turns.set(chat.id, turn)
+  if (!chat.way) moment(b, said.id)
   b.shadow(reply.id, chat.id)
   Object.assign(chat, { busy: true, status: 'Thinking', at: Date.now() })
+  if (!chat.way) b.store.tell(b)
   const start = async () => {
     const fresh = !chat.session && !chat.fork
     let say: Say
@@ -213,7 +214,7 @@ function on(t: Turn, h: Heard, port: number) {
 /** Many small pieces arrive each second. The page hears about them together. */
 const later = new Map<string, NodeJS.Timeout>()
 function soon({ board, chat }: Turn) {
-  if (!later.has(chat.id)) later.set(chat.id, setTimeout(() => (later.delete(chat.id), board.pushChat(chat)), 70))
+  if (!later.has(chat.id)) later.set(chat.id, setTimeout(() => (later.delete(chat.id), chat.way ? mirror(board, chat) : board.pushChat(chat)), 70))
 }
 
 /** Show the frame or diagram while it is being written. */
@@ -239,6 +240,8 @@ function finish(t: Turn, port: number) {
   clearTimeout(later.get(chat.id))
   later.delete(chat.id)
   placed(t)
+  // People know a version by its tab, not by what the tools call it.
+  if (b.base !== b.canvas) reply.text = reply.text.replace(/`?([\w\p{L}-]+\/[\w\p{L}-]+~\d+)`?/gu, (all, name) => (name === b.name ? 'this canvas' : all))
   chat.busy = false
   chat.at = Date.now()
   delete chat.status
@@ -262,6 +265,8 @@ function finish(t: Turn, port: number) {
   if (l) rest(chat.id, l)
   show(b, chat)
   b.pushDraft({ chat: chat.id, items: [], arrows: [], html: {} })
+  if (chat.way) return gathered(b, chat.way.in, port)
+  b.store.tell(b)
   next(b, chat, port)
 }
 
@@ -328,6 +333,7 @@ function heardSteer(t: Turn, id: string) {
   if (!said) return
   drop(chat, id)
   placed(t)
+  moment(b, said.id)
   const now: Msg = { ...said, role: 'user', steered: true, at: Date.now() }
   if (!reply.text && !reply.steps?.length) return void chat.msgs.splice(chat.msgs.indexOf(reply), 0, now)
   const { tokens, ...rest } = reply
@@ -360,6 +366,7 @@ export function goOn(b: Board, id: string, port: number) {
 
 export function stop(b: Board, id: string, port: number) {
   const chat = b.side.chats.find((c) => c.id === id)
+  for (const w of chat ? waysOf(b, id) : []) stop(b, w.id, port)
   const t = chat && turns.get(id)
   if (!t || t.stopped) return
   t.stopped = true
@@ -374,42 +381,203 @@ export function stop(b: Board, id: string, port: number) {
 
 // ---------- going another way ----------
 
+/** Go on from a message in a copy of the canvas, as it was then. The thread and the canvas it came from are never changed. */
 export function fork(b: Board, d: Ask & { chat: string; msg: string }, port: number) {
   const old = find(b, d.chat)
   const at = old.msgs.findIndex((m) => m.id === d.msg)
   if (at < 0) throw new Oops('That message is gone.')
   const m = old.msgs[at]
   const keep = old.msgs.slice(0, m.role === 'agent' ? at + 1 : at)
-  if (old.busy && keep.some((x) => x === turns.get(old.id)?.reply)) throw new Oops('Wait until the agent is done with this reply, or stop it first.')
+  if (old.busy && keep.some((x) => x === turns.get(old.id)?.reply || x.ways?.some((w) => w.busy))) throw new Oops('Wait until the agent is done with this reply, or stop it first.')
   const said = d.text !== undefined ? hear(b, { ...d, about: d.about ?? m.about, pics: d.pics ?? m.pics }) : undefined
-  const chat = begin(b, d.text && !at ? d.text : old.title)
-  Object.assign(chat, { brain: old.brain, model: old.model, effort: old.effort, from: { chat: old.id, msg: keep.at(-1)?.id ?? m.id } })
-  chat.msgs = keep.map(({ undo, ...x }) => structuredClone(x))
-  const last = keep.at(-1)
-  const following = old.msgs.slice(keep.length).find((x) => x.point && x.brain === old.brain)
-  // Only a place the agent itself knows can be copied from. Otherwise it is told what was said.
-  if (old.session && last?.point && last.brain === old.brain) chat.fork = { session: old.session, after: last.point, ...(following && { before: following.point }) }
+  // Nothing came of it, so there is nothing to keep: it is said again in the same place.
+  const rest = old.msgs.slice(at)
+  if (said && !old.busy && m.role === 'user' && rest.every((x) => x === m || (x.role === 'agent' && x.error && !x.undo && !x.made?.length))) {
+    old.msgs = keep
+    from(old, old, keep, rest)
+    choose(old, { brain: d.brain ?? old.brain, model: d.brain ? d.model : old.model, effort: d.brain ? d.effort : old.effort })
+    run(b, old, said, port)
+    return { chat: old.id, canvas: b.canvas }
+  }
+  const v = b.store.branch(b, snapAt(b, old, at), said ? nameFor(said.text) : 'New version')
+  const chat = begin(v, said?.text ?? old.title)
+  Object.assign(chat, { brain: old.brain, model: old.model, effort: old.effort, from: { chat: old.id, msg: keep.at(-1)?.id ?? m.id }, ...(!said && { unnamed: true }) })
+  chat.msgs = keep.map(({ undo, back, ways, kept, ...x }) => structuredClone(x))
+  from(old, chat, keep, old.msgs.slice(keep.length))
+  carryFiles(b, v, [chat, ...(said ? [{ ...chat, msgs: [{ ...said, role: 'user' as const }] }] : [])])
   if (d.brain || said) choose(chat, { brain: d.brain ?? old.brain, model: d.brain ? d.model : old.model, effort: d.brain ? d.effort : old.effort })
-  if (said) run(b, chat, said, port)
-  else b.saveSide(), b.push('user', [])
-  return { chat: chat.id }
+  if (said) run(v, chat, said, port)
+  else v.saveSide()
+  b.push('user', [])
+  b.store.tell(b)
+  return { chat: chat.id, canvas: v.canvas }
 }
 
-/** Keep one of several directions. What the others drew goes, and so do their threads. */
-export function keep(b: Board, id: string, port: number) {
-  const chat = find(b, id)
-  const group = chat.way?.group ?? fail('There is nothing to choose between any more.')
-  for (const c of b.side.chats.filter((c) => c.way?.group === group && c !== chat)) {
-    const t = turns.get(c.id)
-    shut(c.id)
-    if (t) (t.stopped = true), delete c.queue, finish(t, port)
-    const without = b.shadows.get(`way ${c.id}`)
-    if (without) b.revert(without, `The user kept direction ${chat.way!.n} and took back direction ${c.way!.n}`)
-    remove(b, c.id, port)
+/** Where the agent's own copy starts. Only a place the agent itself knows can be copied from. Otherwise it is told what was said. */
+function from(old: Chat, chat: Chat, keep: Msg[], after: Msg[]) {
+  const last = keep.findLast((m) => m.role === 'agent')
+  const following = after.find((x) => x.point && x.brain === old.brain)
+  const fork = old.session && last?.point && last.brain === old.brain ? { session: old.session, after: last.point, ...(following && { before: following.point }) } : undefined
+  delete chat.session
+  delete chat.full
+  fork ? (chat.fork = fork) : delete chat.fork
+}
+
+// ---------- several ways at once ----------
+
+const waysOf = (b: Board, id: string) => b.side.chats.filter((c) => c.way?.in === id)
+/** Ways that went, for as long as Skitter runs, so they can be brought back. */
+const gone = new Map<string, { board: Board; had: Snap; without: Snap; msg: Msg; ways: Chat[]; was: Pick_ }>()
+type Pick_ = Partial<{ session: Chat['session']; fork: Chat['fork']; full: Chat['full'] }>
+const memoryOf = ({ session, fork, full }: Chat): Pick_ => ({ session, fork, full })
+
+/** Several agents answer the same message, each beside the others. In the thread they are one reply. */
+function split(b: Board, chat: Chat, said: Waiting, of: number, port: number) {
+  const last = chat.msgs.findLast((m) => m.role === 'agent')
+  const copy = chat.fork ?? (chat.session && last?.point && last.brain === chat.brain ? { session: chat.session, after: last.point } : undefined)
+  const ways = Array.from({ length: of }, (_, k): Chat => ({
+    id: randomUUID(), title: '', at: Date.now(), brain: chat.brain, model: chat.model, effort: chat.effort, way: { in: chat.id, n: k + 1, of },
+    msgs: chat.msgs.map(({ undo, back, ways, kept, ...m }) => structuredClone(m)), ...(copy && { fork: { ...copy } }),
+  }))
+  const reply: Msg = { id: randomUUID(), role: 'agent', text: '', at: Date.now(), brain: chat.brain, ...(chat.model && { model: chat.model }), ...(chat.effort && { effort: chat.effort }), ways: ways.map((w) => ({ chat: w.id, busy: true, ids: [] })) }
+  moment(b, said.id)
+  chat.msgs.push({ ...said, role: 'user', at: Date.now() }, reply)
+  Object.assign(chat, { busy: true, status: 'Drawing side by side', at: Date.now() })
+  b.side.chats.push(...ways)
+  for (const w of ways) b.fence(w.id)
+  show(b, chat)
+  for (const w of ways) run(b, w, { ...said, id: randomUUID() }, port)
+}
+
+/** The thread shows how each way is doing. */
+function mirror(b: Board, w: Chat) {
+  const chat = b.side.chats.find((c) => c.id === w.way!.in)
+  const row = chat?.msgs.flatMap((m) => m.ways ?? []).find((x) => x.chat === w.id)
+  const reply = w.msgs.at(-1)
+  if (!chat || !row) return
+  const here = new Set([...b.snap.doc.items, ...b.snap.doc.arrows].map((i) => i.id))
+  const made = b.made.get(w.id)
+  if (made) row.ids = [...made].filter((id) => here.has(id))
+  if (reply?.role === 'agent') {
+    const head = b.snap.doc.items.find((i) => row.ids.includes(i.id) && heading(i))
+    const name = head ? nameOf(head) : reply.made?.[0]?.name
+    if (name) row.name = (name.split(/:\s+/).slice(1).join(': ') || name).replace(/^\p{Ll}/u, (c) => c.toUpperCase()).slice(0, 48)
+    if (reply.error) row.error = reply.text
   }
-  b.unfence(chat.id)
-  delete chat.way
-  chat.title = chat.title.replace(/ \(\d\)$/, '')
+  if (w.busy) row.status = w.status
+  else delete row.busy, delete row.status
+  b.pushChat(chat)
+}
+
+/** All of them are done. They are put in a row, so they can be compared. */
+function gathered(b: Board, id: string, port: number) {
+  const chat = b.side.chats.find((c) => c.id === id)
+  const msg = chat?.msgs.findLast((m) => m.ways)
+  const ways = waysOf(b, id)
+  if (!chat?.busy || !msg || turns.has(id) || ways.some((w) => w.busy)) return
+  row(b, ways.map((w) => ({ id: w.id, ids: new Set(msg.ways!.find((x) => x.chat === w.id)?.ids) })))
+  const replies = ways.map((w) => w.msgs.at(-1)!)
+  chat.busy = false
+  chat.at = Date.now()
+  delete chat.status
+  msg.secs = Math.max(0, ...replies.map((r) => r.secs ?? 0))
+  const spent = replies.flatMap((r) => r.tokens ?? [])
+  if (spent.length) msg.tokens = { fresh: spent.reduce((n, t) => n + t.fresh, 0), cached: spent.reduce((n, t) => n + t.cached, 0), out: spent.reduce((n, t) => n + t.out, 0) }
+  if (replies.every((r) => r.stopped)) msg.stopped = true
+  if (!msg.ways!.some((w) => w.ids.length)) {
+    // Nobody drew anything, so there is nothing to choose. Say why, or give the first answer.
+    const r = replies.find((x) => x.text && !x.error) ?? replies.find((x) => x.text) ?? replies[0]
+    Object.assign(msg, { text: r.text, ...(r.error && { error: true }) })
+    delete msg.ways
+    for (const w of ways) lose(b, w)
+  }
+  if (chat.queue?.length && (msg.stopped || msg.error)) chat.held = true
+  show(b, chat)
+  b.store.tell(b)
+  next(b, chat, port)
+}
+
+function row(b: Board, ways: { id: string; ids: Set<string> }[]) {
+  const { items, arrows } = b.snap.doc
+  const sets = ways.map((w) => ({ ...w, items: items.filter((i) => w.ids.has(i.id)) })).filter((w) => w.items.length)
+  // Someone already moved or changed them, so they stay where they are.
+  if (sets.length < 2 || b.side.log.some((e) => e.by === 'user' && sets.some((w) => w.ids.has(e.id)))) return
+  const others = bounds(items.filter((i) => i.type !== 'mark' && !sets.some((w) => w.ids.has(i.id))))
+  let x = others?.x ?? 0
+  const y = others ? others.y + others.h + 240 : 0
+  for (const w of sets) {
+    const r = bounds(w.items) as Rect
+    const [dx, dy] = [Math.round(x - r.x), Math.round(y - r.y)]
+    x += r.w + 320
+    if (!dx && !dy) continue
+    const end = (e: string | { x: number; y: number }) => (typeof e === 'string' ? e : { x: e.x + dx, y: e.y + dy })
+    agentOf.run(w.id, () => b.apply([
+      ...w.items.map((i) => ({ op: 'set' as const, id: i.id, props: { x: i.x + dx, y: i.y + dy } })),
+      ...arrows.filter((a) => w.ids.has(a.id) && (typeof a.from !== 'string' || typeof a.to !== 'string')).map((a) => ({ op: 'set-arrow' as const, id: a.id, props: { from: end(a.from), to: end(a.to) } })),
+    ], 'agent'))
+  }
+}
+
+const choice = (b: Board, id: string) => {
+  const chat = find(b, id)
+  return { chat, msg: chat.msgs.findLast((m) => m.ways) }
+}
+/** What the agent of the thread has to know about drawings that others made. */
+function unpicked(b: Board, chat: Chat) {
+  const open = chat.way ? undefined : chat.msgs.findLast((m) => m.ways && !m.kept)
+  if (!open) return
+  const lines = open.ways!.filter((w) => w.ids.length).map((w, n) => `  ${n + 1}. ${w.name ?? 'No name'}: ${w.ids.slice(0, 40).join(', ')}${w.ids.length > 40 ? ` and ${w.ids.length - 40} more` : ''}`)
+  return `Other agents drew ${lines.length} answers to the last question side by side. The user has not kept one yet:\n${lines.join('\n')}`
+}
+
+function lose(b: Board, w: Chat) {
+  shut(w.id)
+  b.unfence(w.id)
+  b.side.chats = b.side.chats.filter((c) => c !== w)
+}
+
+/** Keep one of them. What the others drew goes, and the thread goes on from the one that was kept. */
+export function keep(b: Board, d: { chat: string; way: string }, port: number) {
+  const { chat, msg } = choice(b, d.chat)
+  const mine = msg?.ways?.find((w) => w.chat === d.way)
+  if (!msg || !mine || msg.kept) throw new Oops('There is nothing to choose between any more.')
+  if (mine.busy) throw new Oops('This one is still being drawn. Wait until it is done.')
+  const ways = waysOf(b, chat.id)
+  for (const w of ways) if (w.id !== d.way && turns.has(w.id)) shut(w.id), (turns.get(w.id)!.stopped = true), finish(turns.get(w.id)!, port)
+  const [had, before] = [b.snap, structuredClone(msg)]
+  const not = new Set(msg.ways!.filter((w) => w !== mine).flatMap((w) => w.ids))
+  const items = had.doc.items.filter((i) => not.has(i.id)).map((i) => i.id)
+  const tied = new Set(items)
+  const arrows = had.doc.arrows.filter((a) => not.has(a.id) && !tied.has(a.from as string) && !tied.has(a.to as string)).map((a) => a.id)
+  if (items.length + arrows.length) b.apply([{ op: 'del', ids: [...items, ...arrows] }], 'user')
+  const kept = ways.find((w) => w.id === d.way)
+  const reply = kept?.msgs.at(-1)
+  if (reply) {
+    const { text, steps, made, error, stopped, point } = reply
+    Object.assign(msg, { text, ...(steps && { steps }), ...(made && { made }), ...(error && { error }), ...(stopped && { stopped }), ...(point && { point }) })
+  }
+  gone.set(msg.id, { board: b, had, without: b.snap, msg: before, ways, was: memoryOf(chat) })
+  // Its agent knows what it drew, so it goes on with the thread. If something else was said since, the thread's own agent does.
+  if (kept && chat.msgs.at(-1) === msg && !chat.busy) Object.assign(chat, { session: undefined, fork: undefined, full: undefined }, memoryOf(kept))
+  if (reply && b.shadows.has(reply.id)) b.renameShadow(reply.id, msg.id), b.settle(msg.id, true, UNDOS), (msg.undo = true)
+  Object.assign(msg, { kept: d.way, back: true })
+  for (const w of ways) lose(b, w)
+  b.saveSide()
+  b.push('user', [])
+}
+
+/** Bring back the ways that went, beside everything that was done since. */
+export function back(b: Board, d: { chat: string; msg: string }) {
+  const chat = find(b, d.chat)
+  const n = chat.msgs.findIndex((m) => m.id === d.msg)
+  const g = gone.get(d.msg)
+  if (n < 0 || !g || g.board !== b) throw new Oops('They cannot be brought back any more. Use undo at the bottom left.')
+  gone.delete(d.msg)
+  b.regain(g.without, g.had, 'The user brought back the other answers')
+  b.shadows.delete(d.msg)
+  chat.msgs[n] = g.msg
+  if (n === chat.msgs.length - 1 && !chat.busy) Object.assign(chat, g.was)
+  b.side.chats.push(...g.ways)
   b.saveSide()
   b.push('user', [])
 }
@@ -437,13 +605,24 @@ export function remove(b: Board, id: string, port: number) {
   if (t) (t.stopped = true), delete chat.queue
   shut(id)
   if (t) finish(t, port)
+  for (const w of waysOf(b, id)) {
+    const t = turns.get(w.id)
+    if (t) (t.stopped = true), turns.delete(w.id)
+    lose(b, w)
+  }
   b.side.chats = b.side.chats.filter((c) => c !== chat)
-  for (const m of chat.msgs) b.shadows.delete(m.id)
+  for (const m of chat.msgs) b.shadows.delete(m.id), gone.delete(m.id)
   b.unfence(id)
   const used = new Set(b.side.chats.flatMap((c) => [...c.msgs, ...(c.queue ?? [])].flatMap((m) => m.pics ?? [])))
   for (const n of [...chat.msgs, ...(chat.queue ?? [])].flatMap((m) => m.pics ?? [])) if (!used.has(n)) fs.rmSync(picture(b, n), { force: true })
   b.saveSide()
   b.push('user', [])
+}
+
+/** An agent may still call its canvas by the name it had before a copy was made, or before the copy took its place. Its own canvas is the one it works on. */
+export function homeOf(agent: string, project: string, canvas: string) {
+  const b = turns.get(agent)?.board
+  return b && b.project === project && b.base === baseOf(canvas) ? b : undefined
 }
 
 // ---------- pictures ----------

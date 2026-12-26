@@ -1,15 +1,17 @@
 // The messages of one thread. Stays at the end only while you are there, and remembers where you were.
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowDown, ChevronLeft, ChevronRight, GitFork } from 'lucide-react'
-import type { Chat } from '../../src/types.ts'
+import { ArrowDown, Undo2 } from 'lucide-react'
+import type { Chat, State } from '../../src/types.ts'
 import type { Where } from '../api.ts'
 import { Live, Message, type Act } from './message.tsx'
 import { jump, places } from './store.ts'
-import { splits } from './tree.ts'
+import { versionOf } from '../../src/names.ts'
+import { useVersion } from '../versions.tsx'
+import type { Say } from '../util.ts'
 
-type Props = { chat?: Chat; chats: Chat[]; where: Where; act: Act; editing: string | null; sent: number; open: (id: string) => void; empty: ReactNode }
+type Props = { chat?: Chat; state: State; say: Say; where: Where; act: Act; editing: string | null; sent: number; empty: ReactNode }
 
-export function Flow({ chat, chats, where, act, editing, sent, open, empty }: Props) {
+export function Flow({ chat, state, say, where, act, editing, sent, empty }: Props) {
   const box = useRef<HTMLDivElement>(null)
   const inner = useRef<HTMLDivElement>(null)
   const stick = useRef(true)
@@ -17,8 +19,8 @@ export function Flow({ chat, chats, where, act, editing, sent, open, empty }: Pr
   const [news, setNews] = useState(false)
   const id = chat?.id ?? ''
   const msgs = chat?.msgs ?? []
-  const at = chat ? splits(chats, chat) : new Map<string, { ids: string[]; n: number }>()
-  const parent = chat?.from && chats.find((c) => c.id === chat.from!.chat)
+  const version = !!versionOf(where.canvas) && !!chat?.from
+  const before = chat?.from ? state.before : undefined
   const reply = msgs.findLast((m) => !m.steered)
   const writing = chat?.busy && reply?.role === 'agent' ? reply : undefined
   const tail = `${msgs.length}:${msgs.at(-1)?.text.length}:${reply?.steps?.length}`
@@ -90,39 +92,20 @@ export function Flow({ chat, chats, where, act, editing, sent, open, empty }: Pr
     note()
   }
 
-  /** The quiet line where a thread splits: where this one came from, and the other versions. */
-  const split = (msg: string, from: boolean) => {
-    const v = at.get(msg)
-    if (!v && !from) return null
-    const turn = (by: number) => {
-      const next = v!.ids[v!.n + by]
-      if (msg) jump.msg = msg
-      open(next)
-    }
-    return (
-      <div className="split">
-        {from && parent ? <button type="button" className="from" onClick={() => ((jump.msg = chat!.from!.msg), open(parent.id))}><GitFork aria-hidden /><span>Forked from {parent.title}</span></button> : <i />}
-        {v && (
-          <span role="group" aria-label="Versions">
-            <button type="button" className="icon" aria-label="Previous version" disabled={!v.n} onClick={() => turn(-1)}><ChevronLeft /></button>
-            <b>{v.n + 1} of {v.ids.length}</b>
-            <button type="button" className="icon" aria-label="Next version" disabled={v.n === v.ids.length - 1} onClick={() => turn(1)}><ChevronRight /></button>
-          </span>
-        )}
-      </div>
-    )
-  }
+  /** The quiet line where this copy starts to go its own way. */
+  const split = version ? <p className="split"><span>A copy from here on. The original stays as it is.</span></p>
+    : before ? <p className="split"><span>This took the place of the original.</span><button type="button" onClick={() => void useVersion(where, before.canvas, say, undefined, true)}><Undo2 />Go back to the original</button></p> : null
   const forked = chat?.from && msgs.some((m) => m.id === chat.from!.msg) ? chat.from.msg : ''
 
   return (
     <div className="flow">
       <div className="msgs" ref={box} onScroll={scrolled} tabIndex={-1}>
         <div className="inner" ref={inner}>
-          {!chat ? empty : split('', !!chat.from && !forked)}
+          {!chat ? empty : !forked && split}
           {msgs.map((m, i) => (
             <Fragment key={m.id ?? i}>
-              <Message m={m} where={where} act={act} working={m === writing ? chat : undefined} last={i === msgs.length - 1} editing={editing === m.id} />
-              {split(m.id, forked === m.id)}
+              <Message m={m} state={m.ways ? state : undefined} where={where} act={act} working={m === writing ? chat : undefined} last={i === msgs.length - 1} editing={editing === m.id} />
+              {forked === m.id && split}
             </Fragment>
           ))}
           {chat?.busy && !writing && <p className="trail on"><Live chat={chat} /></p>}

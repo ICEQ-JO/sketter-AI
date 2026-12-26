@@ -127,7 +127,7 @@ export async function read(b: Board, ids?: string[]) {
   const back = b.store.backlinks(b.project, b.canvas)
   for (const id of ids) {
     if (id === 'design') {
-      out.push(`design.css\n${b.store.design(b.project)}`)
+      out.push(`design.css\n${b.store.design(b.project, b.canvas)}`)
       continue
     }
     const i = b.need(b.snap.doc, id)
@@ -301,7 +301,7 @@ export async function edit(b: Board, changes: Change[] = [], links?: string[], a
     if (arrow && !del) ops.push({ op: 'set-arrow', id: arrow.id, props: { ...(props.text !== undefined && { label: props.text }), ...(props.color && { color: props.color }) } })
     else if (del) ops.push({ op: 'del', ids: [arrow?.id ?? id] })
     else if (id === 'design' && find !== undefined) {
-      const css = b.store.design(b.project)
+      const css = b.store.design(b.project, b.canvas)
       if (css.split(find).length !== 2) throw new Oops(`"${find.slice(0, 60)}" must appear exactly once in design.css`)
       ops.push({ op: 'design', css: css.replace(find, () => replace ?? '') })
     } else {

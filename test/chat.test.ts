@@ -9,6 +9,7 @@ import { after, before, test } from 'node:test'
 process.env.SKITTER_CLAUDE = path.join(import.meta.dirname, 'agents/claude.mjs')
 process.env.SKITTER_FAKE_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-fake-'))
 const chat = await import('../src/chat.ts')
+const versions = await import('../src/versions.ts')
 const { diagram } = await import('../src/agent.ts')
 const { agentOf, Store } = await import('../src/store.ts')
 type Board = InstanceType<typeof Store>['names'] extends never ? never : ReturnType<InstanceType<typeof Store>['get']>
@@ -23,7 +24,7 @@ const server = http.createServer(async (req, res) => {
   const d = JSON.parse(s || '{}')
   const [p, c] = String(d.canvas ?? 'p/c').split('/')
   try {
-    const text = req.url!.endsWith('/diagram') ? await agentOf.run(String(req.headers['x-agent']), () => diagram(store.get(p, c), d.text, d)) : 'Nothing here.'
+    const text = req.url!.endsWith('/diagram') ? await agentOf.run(String(req.headers['x-agent']), () => diagram(chat.homeOf(String(req.headers['x-agent']), p, c) ?? store.get(p, c), d.text, d)) : 'Nothing here.'
     res.end(JSON.stringify({ text }))
   } catch (e) {
     res.writeHead(400).end(JSON.stringify({ error: (e as Error).message }))
@@ -99,23 +100,78 @@ test('stopping keeps what waits, until the person says so', async () => {
   assert.ok(!thread(b, id).held)
 })
 
-test('a fork remembers what came before it, and the first thread stays as it was', async () => {
+test('a fork is a copy of the canvas as it was, with its own thread', async () => {
   const b = canvas()
-  const id = await say(b, 'apple')
-  await say(b, 'pear', id)
-  const was = JSON.stringify(thread(b, id).msgs)
+  const id = await say(b, 'draw apple')
+  await say(b, 'draw pear', id)
+  const was = [JSON.stringify(thread(b, id).msgs), JSON.stringify(b.snap)]
   const first = thread(b, id).msgs[1]
-  const { chat: copy } = chat.fork(b, { chat: id, msg: first.id }, port)
-  assert.deepEqual(lines(b, copy), ['apple', 'ok: apple'])
-  await say(b, 'recall', copy)
-  assert.match(lines(b, copy).at(-1)!, /apple/)
-  assert.doesNotMatch(lines(b, copy).at(-1)!, /pear/)
-  // Changing a message is a fork from before it.
-  const { chat: changed } = chat.fork(b, { chat: id, msg: thread(b, id).msgs[2].id, text: 'plum' }, port)
-  await idle(b, changed)
-  assert.deepEqual(lines(b, changed), ['apple', 'ok: apple', 'plum', 'ok: plum'])
-  assert.deepEqual(thread(b, changed).from, { chat: id, msg: first.id })
-  assert.equal(JSON.stringify(thread(b, id).msgs), was)
+  const made = chat.fork(b, { chat: id, msg: first.id }, port)
+  const v = store.get('p', made.canvas)
+  assert.equal(made.canvas, `${b.canvas}~2`)
+  assert.deepEqual(boxes(v), ['apple'])
+  assert.deepEqual(lines(v, made.chat), ['draw apple', 'Drew apple.'])
+  await say(v, 'recall', made.chat)
+  assert.match(lines(v, made.chat).at(-1)!, /apple/)
+  assert.doesNotMatch(lines(v, made.chat).at(-1)!, /pear/)
+  assert.deepEqual(b.state().versions.map((x) => [x.canvas, x.name]), [[b.canvas, 'Original'], [v.canvas, 'Recall']])
+  // Changing a message starts from before it was said.
+  const again = chat.fork(b, { chat: id, msg: thread(b, id).msgs[2].id, text: 'draw plum' }, port)
+  const w = store.get('p', again.canvas)
+  await idle(w, again.chat)
+  assert.deepEqual(boxes(w), ['apple', 'plum'])
+  assert.deepEqual([JSON.stringify(thread(b, id).msgs), JSON.stringify(b.snap)], was)
+  // Versions are part of their canvas, not canvases of their own.
+  assert.ok(!store.names().some((t) => t.canvases.some((c) => c.includes('~'))))
+  // It opens again from its files alone, also where it was not remembered.
+  const later = new Store(dir)
+  assert.deepEqual(boxes(later.get('p', w.canvas) as Board), ['apple', 'plum'])
+  assert.equal(later.get('p', b.canvas).state().versions.length, 3)
+})
+
+test('a message that only failed is said again in the same place', async () => {
+  const b = canvas()
+  const id = await say(b, 'fail')
+  const r = chat.fork(b, { chat: id, msg: thread(b, id).msgs[0].id, text: 'draw fig' }, port)
+  assert.deepEqual(r, { chat: id, canvas: b.canvas })
+  await idle(b, id)
+  assert.deepEqual(lines(b, id), ['draw fig', 'Drew fig.'])
+  assert.deepEqual(b.state().versions, [])
+})
+
+test('a version can take the place of the canvas, and everything can go back', async () => {
+  const b = canvas()
+  const id = await say(b, 'draw apple')
+  const other = await say(b, 'hello')
+  const { chat: copy, canvas: name } = chat.fork(b, { chat: id, msg: thread(b, id).msgs[1].id, text: 'draw pear' }, port)
+  const v = store.get('p', name)
+  assert.throws(() => versions.use(v), /still working/)
+  await idle(v, copy)
+  agentOf.run('x', () => v.apply([{ op: 'design', css: ':root{--bg:red}' }], 'agent'))
+  assert.notEqual(store.design('p'), ':root{--bg:red}')
+  const look = store.design('p')
+  versions.use(v)
+  assert.deepEqual(boxes(b), ['apple', 'pear'])
+  assert.equal(store.design('p'), ':root{--bg:red}')
+  assert.deepEqual(b.side.chats.map((c) => c.id), [copy, other])
+  assert.deepEqual(b.state().versions, [])
+  assert.equal(b.state().before?.canvas, name)
+  // The thread goes on where it now is, also when its agent uses the old name.
+  await say(b, 'draw kiwi', copy)
+  assert.deepEqual(boxes(b), ['apple', 'kiwi', 'pear'])
+  versions.use(v)
+  assert.deepEqual(boxes(b), ['apple'])
+  assert.equal(store.design('p'), look)
+  assert.deepEqual(b.side.chats.map((c) => c.id).sort(), [id, other].sort())
+  assert.deepEqual(boxes(v), ['apple', 'kiwi', 'pear'])
+  assert.equal(b.state().versions.length, 2)
+  const { token } = versions.drop(b, name)
+  assert.deepEqual(b.state().versions, [])
+  versions.bring(b, token, name)
+  assert.deepEqual(boxes(store.get('p', name)), ['apple', 'kiwi', 'pear'])
+  // It goes where its canvas goes.
+  store.rename('p', b.canvas, `${b.canvas}-new`)
+  assert.deepEqual(boxes(store.get('p', `${b.canvas}-new~2`)), ['apple', 'kiwi', 'pear'])
 })
 
 test('any reply can be taken back, and what came after it stays', async () => {
@@ -137,20 +193,68 @@ test('any reply can be taken back, and what came after it stays', async () => {
   assert.deepEqual(boxes(b), ['three', 'two'])
 })
 
-test('several directions draw side by side, and keeping one removes the others', async () => {
+test('several ways are one reply, and the one that is kept goes on', async () => {
   const b = canvas()
   b.apply([{ op: 'add', item: { type: 'note', id: 'mine', text: 'mine' } }], 'user')
-  const { chats } = chat.ask(b, { text: 'draw way', ways: 3 }, port) as { chats: string[] }
-  for (const id of chats) await idle(b, id)
-  assert.equal(boxes(b).length, 3)
-  const agent = (id: string, ops: Parameters<Board['apply']>[0]) => agentOf.run(id, () => b.apply(ops, 'agent'))
-  assert.throws(() => agent(chats[0], [{ op: 'del', ids: ['mine'] }]), /cannot be changed/)
-  const kept = thread(b, chats[1]).msgs.at(-1)!.made!.map((m) => m.id)
-  chat.keep(b, chats[1], port)
-  assert.deepEqual(b.snap.doc.items.filter((i) => i.type === 'shape').map((i) => i.id), kept)
-  assert.deepEqual(b.side.chats.map((c) => c.id), [chats[1]])
-  assert.ok(b.snap.doc.items.some((i) => i.id === 'mine'))
-  agent(chats[1], [{ op: 'set', id: 'mine', props: { color: 'red' } }])
+  const id = await say(b, 'apple')
+  chat.ask(b, { text: 'draw way', ways: 3, chat: id }, port)
+  const msg = () => thread(b, id).msgs.findLast((m) => m.ways)!
+  const way = msg().ways![1].chat
+  assert.throws(() => chat.keep(b, { chat: id, way }, port), /still being drawn/)
+  chat.ask(b, { text: 'draw mix', chat: id }, port)
+  await until(() => boxes(b).includes('mix'), 'what waited is done after all of them')
+  await idle(b, id)
+  assert.equal(boxes(b).length, 4)
+  assert.equal(b.state().chats.length, 1)
+  // They stand in a row, below what was there.
+  const at = msg().ways!.map((w) => b.snap.doc.items.find((i) => w.ids.includes(i.id))!)
+  assert.ok(at[0].x < at[1].x && at[1].x < at[2].x && at.every((i) => i.y === at[0].y && i.y > 200))
+  const agent = (who: string, ops: Parameters<Board['apply']>[0]) => agentOf.run(who, () => b.apply(ops, 'agent'))
+  assert.throws(() => agent(way, [{ op: 'del', ids: ['mine'] }]), /cannot be changed/)
+  chat.keep(b, { chat: id, way }, port)
+  assert.equal(boxes(b).length, 2)
+  assert.ok(b.snap.doc.items.some((i) => i.id === at[1].id))
+  assert.equal(b.side.chats.length, 1)
+  chat.back(b, { chat: id, msg: msg().id })
+  assert.equal(boxes(b).length, 4)
+  chat.keep(b, { chat: id, way: msg().ways![0].chat }, port)
+  assert.equal(boxes(b).length, 2)
+  assert.throws(() => chat.keep(b, { chat: id, way }, port), /nothing to choose/)
+})
+
+test('the thread remembers the way that was kept, and it can be taken back', async () => {
+  const b = canvas()
+  const { chat: id } = chat.ask(b, { text: 'draw way', ways: 2 }, port)
+  await idle(b, id)
+  const msg = thread(b, id).msgs[1]
+  chat.keep(b, { chat: id, way: msg.ways![1].chat }, port)
+  assert.ok(msg.undo && msg.text)
+  await say(b, 'recall', id)
+  assert.match(lines(b, id).at(-1)!, /draw way/)
+  chat.takeBack(b, msg.id)
+  assert.deepEqual(boxes(b), [])
+})
+
+test('ways that were not chosen yet can still be chosen after a restart, and go with their thread', async () => {
+  const b = canvas()
+  const { chat: id } = chat.ask(b, { text: 'draw way', ways: 2 }, port)
+  await idle(b, id)
+  const later = new Store(dir).get('p', b.canvas) as Board
+  const w = thread(later, id).msgs[1].ways!
+  chat.keep(later, { chat: id, way: w[0].chat }, port)
+  assert.equal(boxes(later).length, 1)
+  chat.remove(b, id, port)
+  assert.deepEqual(b.side.chats, [])
+})
+
+test('stopping stops every way', async () => {
+  const b = canvas()
+  const { chat: id } = chat.ask(b, { text: 'slow', ways: 3 }, port)
+  await until(() => b.side.chats.filter((c) => c.way).every((c) => c.msgs.at(-1)?.text), 'all of them are at work')
+  chat.stop(b, id, port)
+  await idle(b, id)
+  assert.ok(thread(b, id).msgs[1].stopped)
+  assert.equal(thread(b, id).msgs[1].ways, undefined)
 })
 
 test('an agent that dies says so, holds what waits, and goes on after', async () => {

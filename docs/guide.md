@@ -17,11 +17,10 @@ Pick who answers next to the message box: [Claude Code](https://claude.com/claud
 
 #### Going another way
 
-- **Edit** a message, press **Try again**, or **Fork from here**. Each makes a new thread that remembers everything up to that point. The old thread stays as it was, and small arrows go between the versions.
+- **Try something else from here** opens a copy of the canvas, with a chat that remembers everything up to that point. **Edit** and **Try again** do the same, and start from the canvas as it was at that message. The original is never touched.
+- The copies stand as tabs above the canvas. Click one to look, click its name again to rename it. **Use this one** puts it in the place of the original, and **Go back to the original** undoes that. The `×` deletes a copy.
 - **Undo what this drew** takes back one reply, also an older one. What you and others did since stays. It works for the last eight replies that drew something, until Skitter restarts.
-- **Try 3 ways** asks three agents at once. Each draws its own version beside the others and cannot change what was there. **Keep this one** removes the rest. Three agents also use three times the tokens.
-
-Forks share one canvas. Only the conversation is copied, not the drawing.
+- **Try 3 ways** asks three agents at once. Their drawings stand side by side, each with a name that says how it differs. **Keep** the one you like, and bring the others back if you change your mind. Or ask for a mix. Three agents also use three times the tokens.
 
 ### Any agent through MCP
 

@@ -4,12 +4,7 @@ export type Rect = { x: number; y: number; w: number; h: number }
 export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 /** The new picture takes over from the old one, however far apart they are. */
 export const crossfade = (change: () => void) => ('startViewTransition' in document && !calm() ? void document.startViewTransition(change).ready.catch(() => {}) : void requestAnimationFrame(change))
-export const bounds = (r: Rect[]): Rect | null => {
-  if (!r.length) return null
-  const x = Math.min(...r.map((b) => b.x))
-  const y = Math.min(...r.map((b) => b.y))
-  return { x, y, w: Math.max(...r.map((b) => b.x + b.w)) - x, h: Math.max(...r.map((b) => b.y + b.h)) - y }
-}
+export { bounds } from '../src/geometry.ts'
 
 /** x, y is the world point in the middle of the stage. Moves the DOM directly, without React. */
 export class Camera {

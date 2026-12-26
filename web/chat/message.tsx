@@ -1,11 +1,12 @@
 // One message: what was asked, or what the agent did and said.
 import { memo, useEffect, useRef, useState } from 'react'
 import { Check, ChevronRight, Copy, GitFork, Pencil, RotateCcw, Undo2 } from 'lucide-react'
-import type { Brain, Chat, Effort, Msg } from '../../src/types.ts'
+import type { Brain, Chat, Effort, Msg, State } from '../../src/types.ts'
 import type { Where } from '../api.ts'
 import { brainsHere, byline } from '../brain.tsx'
 import { copyText, Markdown } from '../md.tsx'
 import { Pop } from './pop.tsx'
+import { Ways } from './ways.tsx'
 import { picUrl } from './pics.ts'
 import { lasted, plural, since } from './store.ts'
 
@@ -15,8 +16,9 @@ export type Act = {
   go: (id: string) => void; goName: (name: string) => (() => void) | undefined
   fork: (m: Msg) => Promise<unknown>; edit: (m: Msg, text: string) => Promise<unknown>; again: (reply: Msg, how?: Again) => Promise<unknown>; undo: (m: Msg) => Promise<unknown>
   editing: (id: string | null) => void
+  keep: (way: string) => Promise<unknown>; back: (m: Msg) => Promise<unknown>; see: (ids: string[]) => void
 }
-type Props = { m: Msg; where: Where; act: Act; working?: Chat; last: boolean; editing: boolean }
+type Props = { m: Msg; state?: State; where: Where; act: Act; working?: Chat; last: boolean; editing: boolean }
 
 const k = (n: number) => (n < 1000 ? String(n) : `${n < 10_000 ? (n / 1000).toFixed(1) : Math.round(n / 1000)}k`)
 
@@ -80,19 +82,18 @@ function Edit({ m, act }: { m: Msg; act: Act }) {
         if (e.key === 'Escape') e.stopPropagation(), done()
         if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) e.preventDefault(), send()
       }} />
-      <div><small>The old thread is kept.</small><button type="button" onClick={done}>Cancel</button><button type="button" className="solid" disabled={!text.trim() || sending} onClick={send}>Send</button></div>
+      <div><small>Goes on in a copy of the canvas.</small><button type="button" onClick={done}>Cancel</button><button type="button" className="solid" disabled={!text.trim() || sending} onClick={send}>Send</button></div>
     </div>
   )
 }
 
-function Actions({ m, act }: { m: Msg; act: Act }) {
+function Actions({ m, act, last }: { m: Msg; act: Act; last: boolean }) {
   const [copied, setCopied] = useState(false)
   const [undoing, setUndoing] = useState(false)
   if (m.role === 'user')
     return (
       <div className="acts">
         <button type="button" className="icon" title="Edit and send again" aria-label="Edit" onClick={() => act.editing(m.id)}><Pencil /></button>
-        <button type="button" className="icon" title="Fork from here" aria-label="Fork from here" onClick={() => act.fork(m)}><GitFork /></button>
       </div>
     )
   const others = () => brainsHere().filter((b) => b.brain !== m.brain || (b.model && b.model !== m.model))
@@ -100,20 +101,20 @@ function Actions({ m, act }: { m: Msg; act: Act }) {
     <div className="acts">
       {m.undo && <button type="button" className="undo" disabled={undoing} title="Takes back what this reply did to the canvas. Everything after it stays." onClick={async () => (setUndoing(true), await act.undo(m), setUndoing(false))}><Undo2 />Undo what this drew</button>}
       {m.text && <button type="button" className="icon" title="Copy" aria-label={copied ? 'Copied' : 'Copy reply'} onClick={async () => (await copyText(m.text)) && (setCopied(true), setTimeout(() => setCopied(false), 1200))}>{copied ? <Check /> : <Copy />}</button>}
-      {!m.error && <Pop className="icon" label="Try again" button={<RotateCcw />}>
+      {!m.error && !m.ways && <Pop className="icon" label="Try again" button={<RotateCcw />}>
         {(close) => <>
           <p>Try again with</p>
           <button type="button" role="menuitem" onClick={() => (close(), act.again(m))}>Same agent<small>{byline(m.brain, m.model)}</small></button>
           {others().map((b) => <button type="button" role="menuitem" key={b.brain} onClick={() => (close(), act.again(m, { brain: b.brain, model: b.model, effort: b.effort }))}>{b.name}</button>)}
         </>}
       </Pop>}
-      <button type="button" className="icon" title="Fork from here" aria-label="Fork from here" onClick={() => act.fork(m)}><GitFork /></button>
+      {!m.error && !last && <button type="button" className="icon" title="Try something else from here, in a copy of the canvas" aria-label="Try something else from here" onClick={() => act.fork(m)}><GitFork /></button>}
       {m.brain && <span className="who">{byline(m.brain, m.model)}</span>}
     </div>
   )
 }
 
-export const Message = memo(function Message({ m, where, act, working, last, editing }: Props) {
+export const Message = memo(function Message({ m, state, where, act, working, last, editing }: Props) {
   const mine = m.role === 'user'
   const said = m.stopped ? m.text.replace(/\n*Stopped\.$/, '') : m.text
   return (
@@ -128,11 +129,13 @@ export const Message = memo(function Message({ m, where, act, working, last, edi
       {!!m.marks?.length && (m.marks.length > 1 || m.text !== m.marks[0].text) && <ol className="sent">{m.marks.map((x) => <li key={x.id}><b>{x.id.replace(/\D+/g, '') || 1}</b><span dir="auto">{x.text}{x.on && <i> {x.on}</i>}</span></li>)}</ol>}
       {m.stopped && <p className="aside">Stopped</p>}
       {m.steered && <p className="aside">Said while working</p>}
-      {!!m.made?.length && !working && <div className="made">{m.made.map((x) => <button type="button" key={x.id} title="Show on the canvas" onClick={() => act.go(x.id)}>{x.name}</button>)}</div>}
-      {!working && !editing && <Actions m={m} act={act} />}
+      {m.ways && state && <Ways m={m} act={act} state={state} />}
+      {!!m.made?.length && !working && (!m.ways || m.kept) && <div className="made">{m.made.map((x) => <button type="button" key={x.id} title="Show on the canvas" onClick={() => act.go(x.id)}>{x.name}</button>)}</div>}
+      {!working && !editing && <Actions m={m} act={act} last={last} />}
+      {!mine && last && !working && !m.error && (!m.ways || m.kept) && <button type="button" className="other" title="Opens a copy of the canvas. This one stays as it is." onClick={() => act.fork(m)}><GitFork />Try something else from here</button>}
     </div>
   )
-}, (a, b) => a.act === b.act && a.last === b.last && a.editing === b.editing && !a.working && !b.working && shape(a.m) === shape(b.m))
+}, (a, b) => a.act === b.act && a.last === b.last && a.editing === b.editing && !a.working && !b.working && a.state?.doc === b.state?.doc && shape(a.m) === shape(b.m))
 
 /** Everything that can change about a message. Each push brings new objects for the same ones. */
-const shape = (m: Msg) => `${m.id}|${m.text}|${m.steps?.length}|${m.made?.length}|${m.secs}|${m.error}|${m.stopped}|${m.undo}|${m.steered}|${m.tokens?.out}`
+const shape = (m: Msg) => `${m.id}|${m.text}|${m.steps?.length}|${m.made?.length}|${m.secs}|${m.error}|${m.stopped}|${m.undo}|${m.steered}|${m.tokens?.out}|${m.kept}|${m.back}|${m.ways && JSON.stringify(m.ways)}`

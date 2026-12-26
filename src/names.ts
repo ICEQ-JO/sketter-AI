@@ -39,5 +39,8 @@ export const fileBase = (s: string) =>
   cut(s.normalize('NFC').replace(new RegExp(UNSEEN, 'gu'), ' ').replace(/[^\p{L}\p{N}\p{M}_-]+/gu, '-').replace(/^-+|-+$/g, ''), 60, 120)
 
 const NAME = /^(?!.*\p{Default_Ignorable_Code_Point})[\p{L}\p{N}][\p{L}\p{N}\p{M}-]{0,60}$/u
+/** A version of a canvas is called after it: login~2. No canvas can have that name itself. */
+export const versionOf = (canvas: string) => { const m = canvas.match(/^([^~]+)~([1-9]\d{0,3})$/); return m && SLUG.test(m[1]) ? { base: m[1], n: m[2] } : null }
+export const baseOf = (canvas: string) => canvas.split('~')[0]
 /** What may be a folder or an id. It guards paths, and two names must never differ only in capitals. */
 export const SLUG = { test: (s: string) => NAME.test(s) && s === s.toLowerCase() && bytes(s) <= 120 }

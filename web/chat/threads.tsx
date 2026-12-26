@@ -1,11 +1,11 @@
 // Every thread: what is at work, what waits for you, then by day.
 import { useEffect, useRef, useState } from 'react'
-import { GitFork, Pencil, Search, Trash2 } from 'lucide-react'
+import { Pencil, Search, Trash2 } from 'lucide-react'
 import type { Chat } from '../../src/types.ts'
 import { post, type Where } from '../api.ts'
 import { gist } from '../md.tsx'
-import { remove, unseen } from './store.ts'
-import { families, group, GROUPS } from './tree.ts'
+import { remove, unseen, when } from './store.ts'
+import { group, GROUPS } from './tree.ts'
 
 export function Threads({ chats, where, open, pick, close, removed }: { chats: Chat[]; where: Where; open: string | null; pick: (id: string) => void; close: () => void; removed: (id: string) => void }) {
   const [q, setQ] = useState('')
@@ -20,8 +20,8 @@ export function Threads({ chats, where, open, pick, close, removed }: { chats: C
     const hay = `${c.title}\n${c.msgs.map((m) => m.text).join('\n')}`.toLowerCase()
     return words.every((w) => hay.includes(w))
   }
-  const list = families(chats).map((f) => ({ ...f, rows: words.length ? f.rows.filter((r) => found(r.chat)) : f.rows })).filter((f) => f.rows.length)
-  const sections = GROUPS.map((name) => ({ name, list: list.filter((f) => group(f, fresh, open) === name) })).filter((s) => s.list.length)
+  const list = chats.filter((c) => !words.length || found(c)).sort((a, b) => when(b) - when(a))
+  const sections = GROUPS.map((name) => ({ name, list: list.filter((c) => group(c, fresh, open) === name) })).filter((s) => s.list.length)
 
   const rename = async (c: Chat, title: string) => {
     setNaming(null)
@@ -47,13 +47,13 @@ export function Threads({ chats, where, open, pick, close, removed }: { chats: C
 
   return (
     <div className="threads" ref={box} onKeyDown={keys}>
-      {chats.length > 6 && <label className="seek"><Search aria-hidden /><input value={q} placeholder="Search threads" aria-label="Search threads" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && list[0] && pick(list[0].rows[0].chat.id)} /></label>}
+      {chats.length > 6 && <label className="seek"><Search aria-hidden /><input value={q} placeholder="Search threads" aria-label="Search threads" onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && list[0] && pick(list[0].id)} /></label>}
       {sections.map((s) => (
         <section key={s.name}>
           <h3>{s.name}</h3>
           <ul>
-            {s.list.map((f) => f.rows.map(({ chat: c, depth }) => (
-              <li key={c.id} data-id={c.id} className={`row ${c.id === open ? 'on' : ''}`} style={{ '--depth': words.length ? 0 : depth } as React.CSSProperties}>
+            {s.list.map((c) => (
+              <li key={c.id} data-id={c.id} className={`row ${c.id === open ? 'on' : ''}`}>
                 {naming === c.id ? (
                   <input autoFocus defaultValue={c.title} aria-label="Thread name" onFocus={(e) => e.target.select()} onBlur={(e) => rename(c, e.target.value)} onKeyDown={(e) => {
                     if (e.key === 'Enter') e.preventDefault(), e.currentTarget.blur()
@@ -62,7 +62,7 @@ export function Threads({ chats, where, open, pick, close, removed }: { chats: C
                 ) : (
                   <>
                     <button type="button" aria-current={c.id === open || undefined} onClick={() => pick(c.id)} onKeyDown={(e) => e.key === 'F2' && setNaming(c.id)}>
-                      <b dir="auto">{c.from && !words.length && <GitFork aria-label="Fork" />}{c.way && <em>{c.way.n}</em>}<span>{c.title}</span>{(c.busy || c.held || (c.id !== open && fresh(c))) && <i className={c.busy ? 'live' : 'new'} />}</b>
+                      <b dir="auto"><span>{c.title}</span>{(c.busy || c.held || (c.id !== open && fresh(c))) && <i className={c.busy ? 'live' : 'new'} />}</b>
                       <small dir="auto">{sub(c)}</small>
                     </button>
                     <button type="button" className="icon" aria-label={`Rename ${c.title}`} title="Rename" onClick={() => setNaming(c.id)}><Pencil /></button>
@@ -70,7 +70,7 @@ export function Threads({ chats, where, open, pick, close, removed }: { chats: C
                   </>
                 )}
               </li>
-            )))}
+            ))}
           </ul>
         </section>
       ))}

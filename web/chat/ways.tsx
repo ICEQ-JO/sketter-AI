@@ -1,47 +1,73 @@
-// Ways tried side by side: see each one, and keep one.
-import { useState } from 'react'
-import { Check } from 'lucide-react'
-import type { Chat } from '../../src/types.ts'
-import { post, type Where } from '../api.ts'
+// Several answers to one message, drawn side by side: a row for each in the thread, and a label on each drawing.
+import { useMemo } from 'react'
+import { Undo2 } from 'lucide-react'
+import type { Doc, Item, Msg, State, Way } from '../../src/types.ts'
+import { mini } from '../../src/areas.ts'
+import { bounds } from '../camera.ts'
+import { Thumb } from '../thumb.tsx'
+import { readable, type Act } from './message.tsx'
+import { looking, lookAt, useStore } from './store.ts'
 
-const others = (all: Chat[], me: Chat) => {
-  const n = all.filter((c) => c.id !== me.id).map((c) => c.way!.n)
-  return n.length > 1 ? `ways ${n.slice(0, -1).join(', ')} and ${n.at(-1)}` : `way ${n[0]}`
+const nameOf = (w: Way, n: number) => w.name ?? `Number ${n + 1}`
+const drawing = (doc: Doc, w: Way): Item[] => doc.items.filter((i) => w.ids.includes(i.id))
+const COUNT = ['no', 'one', 'two', 'three']
+
+function Small({ way, state }: { way: Way; state: State }) {
+  const items = drawing(state.doc, way)
+  const c = useMemo(() => {
+    const mid = new Map(items.map((i) => [i.id, [i.x + i.w / 2, i.y + i.h / 2]]))
+    return {
+      project: state.project, name: state.canvas, count: items.length, parts: [], look: { bg: '', fg: '', accent: '' }, mini: items.filter((i) => i.type !== 'text').map(mini),
+      lines: state.doc.arrows.flatMap((a) => (mid.has(a.from as string) && mid.has(a.to as string) ? [[...mid.get(a.from as string)!, ...mid.get(a.to as string)!].map(Math.round)] : [])),
+    }
+  }, [items.map((i) => `${i.id}${i.x},${i.y},${i.w},${i.h}`).join()])
+  return items.length ? <Thumb c={c} few={1} spot={bounds(c.mini) ?? undefined} /> : <span className="thumb" />
 }
-const drawn = (c: Chat) => c.msgs.findLast((m) => m.made?.length)?.made![0].id ?? c.msgs.flatMap((m) => m.steps ?? []).findLast((s) => s.ids?.length)?.ids![0]
 
-export function Ways({ all, chat, where, open, onGo }: { all: Chat[]; chat: Chat; where: Where; open: (id: string) => void; onGo: (id: string) => void }) {
-  const [sure, setSure] = useState('')
-  if (all.length < 2) return null
-  const see = (c: Chat) => {
-    setSure('')
-    open(c.id)
-    const id = drawn(c)
-    if (id) onGo(id)
+export function Ways({ m, act, state }: { m: Msg; act: Act; state: State }) {
+  useStore()
+  const ways = m.ways!
+  if (m.kept) {
+    const n = ways.findIndex((w) => w.chat === m.kept)
+    const rest = ways.length - 1
+    return <p className="kept"><span>You kept <b>{nameOf(ways[n], n)}</b>.</span>{m.back && <button type="button" onClick={() => act.back(m)}><Undo2 />Bring back the other{rest > 1 ? ` ${COUNT[rest]}` : ''}</button>}</p>
   }
-  const keep = async () => {
-    if (await post('chat-keep', { ...where, chat: chat.id })) setSure(''), document.getElementById('ask')?.focus()
-  }
+  const done = ways.every((w) => !w.busy)
   return (
-    <section className="ways" aria-label="Ways tried side by side">
-      <div role="tablist" onKeyDown={(e) => {
-        const by = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
-        if (!by) return
-        const i = (all.findIndex((c) => c.id === chat.id) + by + all.length) % all.length
-        see(all[i])
-        ;(e.currentTarget.children[i] as HTMLElement).focus()
-      }}>
-        {all.map((c) => (
-          <button type="button" role="tab" key={c.id} aria-selected={c.id === chat.id} tabIndex={c.id === chat.id ? 0 : -1} title={c.title} onClick={() => see(c)}>
-            <b>{c.way!.n}</b>{c.busy ? <><i className="live" />Working</> : <><Check aria-hidden />{c.msgs.at(-1)?.error ? 'Failed' : 'Done'}</>}
-          </button>
+    <div className="ways">
+      {done && <p>Here are {COUNT[ways.filter((w) => w.ids.length).length]}. Look at one, keep one, or ask for a mix.</p>}
+      <ul>
+        {ways.map((w, n) => (
+          <li key={w.chat} className={looking.way === w.chat ? 'on' : ''}>
+            <button type="button" className="see" disabled={!w.ids.length} aria-label={`Look at ${nameOf(w, n)}`} onClick={() => (lookAt(w.chat), act.see(w.ids))}>
+              <Small way={w} state={state} />
+              <span><b dir="auto">{nameOf(w, n)}</b><small>{w.busy ? w.status ?? 'Starting' : w.error ? readable(w.error) : w.ids.length ? '' : 'Drew nothing'}</small></span>
+              {w.busy && <i className="live" />}
+            </button>
+            {!w.busy && !!w.ids.length && <button type="button" className="keep" aria-label={`Keep ${nameOf(w, n)}`} onClick={() => act.keep(w.chat)}>Keep</button>}
+          </li>
         ))}
-      </div>
-      {sure === chat.id ? (
-        <p><span>Keeping way {chat.way!.n} removes {others(all, chat)}, and what was drawn there.</span><button type="button" autoFocus onClick={() => setSure('')}>Cancel</button><button type="button" className="solid" onClick={keep}>Keep way {chat.way!.n}</button></p>
-      ) : (
-        <p><span>Looking at way {chat.way!.n} of {all.length}</span><button type="button" className="keep" onClick={() => setSure(chat.id)}>Keep this one</button></p>
-      )}
-    </section>
+      </ul>
+    </div>
   )
+}
+
+/** On the canvas, above each drawing that can still be kept. */
+/** Drawings to choose from carry their own label, so the names of places leave them alone. */
+export const choosing = (state: State) => new Set(state.chats.flatMap((c) => c.msgs.flatMap((m) => (m.ways && !m.kept && m.ways.every((w) => !w.busy) ? m.ways.flatMap((w) => w.ids) : []))))
+
+export function WayTags({ state, onKeep }: { state: State; onKeep: (chat: string, way: string) => void }) {
+  useStore()
+  return state.chats.flatMap((c) => c.msgs.filter((m) => m.ways && !m.kept && m.ways.every((w) => !w.busy)).flatMap((m) => m.ways!.map((w, n) => {
+    const r = bounds(drawing(state.doc, w))
+    if (!r) return null
+    // As wide as it needs, up to the next one.
+    const next = m.ways!.flatMap((o) => bounds(drawing(state.doc, o))?.x ?? []).filter((x) => x > r.x)
+    const room = next.length ? Math.min(...next) - r.x : 1e5
+    return (
+      <div key={w.chat} className={`ui way-tag ${looking.way === w.chat ? 'on' : ''}`} style={{ left: r.x, top: r.y, '--w': `${room}px` } as React.CSSProperties}>
+        <b dir="auto">{nameOf(w, n)}</b><button type="button" onClick={() => onKeep(c.id, w.chat)}>Keep</button>
+      </div>
+    )
+  })))
 }

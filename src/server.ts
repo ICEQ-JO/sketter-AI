@@ -6,6 +6,7 @@ import os from 'node:os'
 import path from 'node:path'
 import * as agent from './agent.ts'
 import * as chat from './chat.ts'
+import * as versions from './versions.ts'
 import { active, LINK } from './desktop.ts'
 import { PRESETS } from './design.ts'
 import { MIME } from './files.ts'
@@ -75,7 +76,7 @@ const server = http.createServer(async (req, res) => {
       const html = board.snap.html[c]
       if (html === undefined) return json({ error: 'not found' }, 404)
       res.writeHead(200, FRAME_HEAD)
-      const design = store.design(a).replace(/<\/style/gi, '')
+      const design = store.design(a, b).replace(/<\/style/gi, '')
       // design.css goes first so its @import lines are valid.
       // Its values come with it, so it opens as it was left, also in a picture of it.
       const began = JSON.stringify({ ...board.lives[c], got: arriving(board.snap.doc, board.lives, c) }).replace(/</g, '\\u003c')
@@ -85,7 +86,7 @@ const server = http.createServer(async (req, res) => {
       if (!store.names().some((t) => t.project === a)) return json({ error: 'not found' }, 404)
       // A frame that is still being written. The same walls, and its script tags do not run yet.
       res.writeHead(200, FRAME_HEAD)
-      return res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${store.design(a).replace(/<\/style/gi, '')}</style><style>@layer base{${FRAME_CSS}}</style><script>${FRAME_JS}</script></head><body><script>addEventListener('message', (e) => { if (e.source === parent && typeof e.data?.draft === 'string') document.body.innerHTML = e.data.draft }); parent.postMessage({ sk: 'draft' }, '*')</script></body></html>`)
+      return res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${store.design(a, b).replace(/<\/style/gi, '')}</style><style>@layer base{${FRAME_CSS}}</style><script>${FRAME_JS}</script></head><body><script>addEventListener('message', (e) => { if (e.source === parent && typeof e.data?.draft === 'string') document.body.innerHTML = e.data.draft }); parent.postMessage({ sk: 'draft' }, '*')</script></body></html>`)
     }
     if (root === 'files') return file(path.join(store.assets(a), path.basename(b)), req, res, true)
     if (root === 'pics') return file(chat.picture(store.get(a, b), c), req, res, true)
@@ -105,14 +106,15 @@ const server = http.createServer(async (req, res) => {
       if (a === 'models') return json(await models(q.get('brain')).then((list) => ({ models: list }), (e) => ({ models: [], error: e.message })))
       if (a === 'joined') return json({ joined: joined(MINE) })
       if (a === 'links') return json({ back: store.backlinks(q.get('project')!, q.get('canvas')!), out: store.leads(q.get('project')!, q.get('canvas')!) })
-      if (a === 'picks') return json(picks(store.all(), store.links(), { project: q.get('project')!, canvas: q.get('canvas')! }, q.get('q') ?? '', q.get('not') || undefined))
-      if (a === 'address') return json({ link: address(store.get(q.get('project')!, q.get('canvas')!), q.get('id') ?? '', store.all(), store.links().go) })
+      const from = { project: q.get('project') ?? '', canvas: q.get('canvas') ?? '' }
+      if (a === 'picks') return json(picks(store.all(from), store.links(from), { project: q.get('project')!, canvas: q.get('canvas')! }, q.get('q') ?? '', q.get('not') || undefined))
+      if (a === 'address') return json({ link: address(store.get(q.get('project')!, q.get('canvas')!), q.get('id') ?? '', store.all(from), store.links(from).go) })
       if (a === 'peek') {
-        const is = peek(store.resolve(q.get('project')!, q.get('canvas')!, q.get('to') ?? ''), store.all(), store.links())
+        const is = peek(store.resolve(q.get('project')!, q.get('canvas')!, q.get('to') ?? ''), store.all(from), store.links(from))
         // Words say what a note is. Anything else is easier to recognise as a picture.
         return json({ peek: is && !/^(note|text|file|docx|audio|x|linkedin)$/.test(is.type ?? '') && !SHAPES.includes(is.type as never) ? { ...is, sketch: store.sketch(is.project, is.canvas) } : is })
       }
-      if (a === 'linked') return json(linked(store.get(q.get('project')!, q.get('canvas')!), q.get('id') || undefined, store.all(), store.links()))
+      if (a === 'linked') return json(linked(store.get(q.get('project')!, q.get('canvas')!), q.get('id') || undefined, store.all(from), store.links(from)))
       if (a === 'linkmap') return json(linkMap(store.all(), store.links()))
       if (a === 'resolve') return json({ to: store.resolve(q.get('project')!, q.get('canvas')!, q.get('to') ?? '') })
       if (a === 'events') {
@@ -153,7 +155,7 @@ const server = http.createServer(async (req, res) => {
       if (b === 'list') return json({ text: store.names().map((t) => `${t.project}/\n${t.canvases.map((x) => `  ${x}`).join('\n')}`).join('\n') || 'No projects yet. write to "project/canvas" to create one.' })
       const [p, name, extra] = String(d.canvas ?? '').split('/')
       if (!name || extra) throw new Oops('canvas must be "project/canvas"')
-      const board = store.get(p, name, b === 'write' || b === 'edit' || b === 'diagram')
+      const board = chat.homeOf(String(req.headers['x-agent'] ?? ''), p, name) ?? store.get(p, name, b === 'write' || b === 'edit' || b === 'diagram')
       if (b === 'read') return json({ text: await agent.read(board, d.ids) })
       if (b === 'write') return json({ text: await agent.write(board, d.items ?? [], d.arrows, d.localFiles === true) })
       if (b === 'diagram') return json({ text: await agent.diagram(board, String(d.text ?? ''), d) })
@@ -179,7 +181,7 @@ const server = http.createServer(async (req, res) => {
     switch (a) {
       case 'create': return json({ ok: true })
       case 'ops': return json({ ids: board.apply(d.ops as Op[], 'user'), links: board.followed, rev: board.side.rev })
-      case 'link-mention': return json({ ok: linkMention(board, String(d.id), store.get(d.to.project, d.to.canvas), d.to.id, store.links().go) })
+      case 'link-mention': return json({ ok: linkMention(board, String(d.id), store.get(d.to.project, d.to.canvas), d.to.id, store.links(d).go) })
       case 'live': board.hearLive(d.lives ?? {}, String(d.from)); return json({ ok: true })
       case 'undo':
         // The Undo in a message takes back that one change, not whatever came after it.
@@ -203,7 +205,12 @@ const server = http.createServer(async (req, res) => {
       case 'chat-go': chat.goOn(board, d.chat, PORT); return json({ ok: true })
       case 'chat-stop': chat.stop(board, d.chat, PORT); return json({ ok: true })
       case 'chat-undo': chat.takeBack(board, String(d.msg)); return json({ ok: true })
-      case 'chat-keep': chat.keep(board, d.chat, PORT); return json({ ok: true })
+      case 'chat-keep': chat.keep(board, d, PORT); return json({ ok: true })
+      case 'chat-back': chat.back(board, d); return json({ ok: true })
+      case 'version-use': return json(versions.use(board))
+      case 'version-drop': return json(versions.drop(board, String(d.version)))
+      case 'version-bring': versions.bring(board, String(d.token), String(d.version)); return json({ ok: true })
+      case 'version-rename': versions.rename(board, d.name); return json({ ok: true })
       case 'chat-rename': chat.rename(board, d.chat, d.title); return json({ ok: true })
       case 'chat-delete': chat.remove(board, d.chat, PORT); return json({ ok: true })
     }

@@ -115,3 +115,10 @@ export const inside = (o: Rect, r: Rect) => r.x >= o.x && r.y >= o.y && r.x + r.
 
 /** How long text is, counted in Latin letters. Chinese, Japanese, Korean and emoji take nearly twice the room, and marks take none. */
 export const wide = (s: string) => [...s].reduce((n, c) => n + (/\p{Mn}/u.test(c) ? 0 : /[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uf900-\ufaff\ufe30-\ufe4f\uff00-\uff60\uffe0-\uffe6\u{1f300}-\u{1faff}\u{20000}-\u{3fffd}]/u.test(c) ? 1.8 : 1), 0)
+
+export const bounds = (r: Rect[]): Rect | null => {
+  if (!r.length) return null
+  const x = Math.min(...r.map((b) => b.x))
+  const y = Math.min(...r.map((b) => b.y))
+  return { x, y, w: Math.max(...r.map((b) => b.x + b.w)) - x, h: Math.max(...r.map((b) => b.y + b.h)) - y }
+}

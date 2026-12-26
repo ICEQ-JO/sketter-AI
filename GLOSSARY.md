@@ -4,6 +4,10 @@ One word for each thing, in the code, the app, the docs and issues. If the right
 
 **Canvas**: one endless page of items and arrows. Written `project/canvas`, such as `biology/photosynthesis`. In code, `Board` is a canvas that is open. Not "file", "document" or "whiteboard".
 
+**Version**: a copy of a canvas to try something else in, with its own chat. A tab above the canvas. Written `project/canvas~2` in code. Not "fork" or "branch" in anything people read.
+
+**Way**: one of two or three drawings made side by side for the same message, to keep one of.
+
 **Project**: a folder of canvases that share a look and a memory. Not "workspace".
 
 **Item**: anything placed on a canvas: a shape, note, frame, video, PDF. It has an id, a type, a place and a size. Not "node", "element" or "block".

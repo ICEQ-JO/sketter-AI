@@ -6,9 +6,9 @@ What people will notice in each version. The newest is first.
 
 - The chat is new. The agent stays open between messages, so it answers sooner.
 - Write while the agent works: your message waits in line, or `Ctrl+Enter` lets the agent hear it right away and change course. What waits can be changed, removed or sent at once.
-- Edit a message, try again, or fork from any point. The old thread is kept, and arrows go between the versions.
+- Try something else from any reply: you get a copy of the canvas with its own chat, as a tab above the canvas. The original stays as it was. Use the one you like, and go back if you change your mind. Editing a message works the same way.
 - Undo what any of the last eight replies drew, not only the last one. What came after stays.
-- Try 2 or 3 ways: several agents draw their own version side by side, and you keep one.
+- Try 2 or 3 ways: several agents draw side by side in one reply, each with a name that says how it differs. Keep one, ask for a mix, or bring the others back.
 - Give the agent pictures: paste, drop or pick them.
 - OpenCode's free models do not work in the chat, and it now says why instead of blaming your usage limit.
 - Choose how hard the agent thinks, and see when its memory is almost full.

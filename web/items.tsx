@@ -30,7 +30,7 @@ function Frame({ item, where, v, held }: { item: Item; where: Where; v: string; 
 }
 
 /** A frame while an agent writes it. The page inside swaps in what there is so far. */
-export function Sketch({ item, html, code, project }: { item: Item; html: string; code: boolean; project: string }) {
+export function Sketch({ item, html, code, where: { project, canvas } }: { item: Item; html: string; code: boolean; where: Where }) {
   const ref = useRef<HTMLIFrameElement>(null)
   const [on, setOn] = useState(false)
   useEffect(() => {
@@ -42,7 +42,7 @@ export function Sketch({ item, html, code, project }: { item: Item; html: string
   return (
     <div className={`item is-html sketch ${html ? '' : 'blank'} ${code ? 'code' : ''}`} style={{ left: item.x, top: item.y, width: item.w, height: item.h }}>
       <div className="tag">{item.title || item.id}{code && ', making it work'}</div>
-      <div className="body"><iframe ref={ref} src={`/draft/${project}`} title={item.title || 'Being drawn'} sandbox="allow-scripts" tabIndex={-1} /></div>
+      <div className="body"><iframe ref={ref} src={`/draft/${project}/${canvas}`} title={item.title || 'Being drawn'} sandbox="allow-scripts" tabIndex={-1} /></div>
     </div>
   )
 }

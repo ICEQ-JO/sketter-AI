@@ -35,7 +35,8 @@ On a canvas with more than 200 things, `web/cull.ts` hides the shapes, notes and
 | `project/canvas/<id>.html` | One file for each frame |
 | `project/canvas/values.json` | What people set in frames, and the values frames send |
 | `project/canvas/.local.json` | The log and chats. Private to this computer, and ignored by git |
-| `project/canvas/.chat/` | Pictures given to the agent. Private too, and gone with their thread |
+| `project/canvas/.chat/` | Pictures given to the agent, and how the canvas was at the last messages. Private too |
+| `project/canvas/.versions/2/` | A copy of the canvas to try something else in, with the same files inside. Written `project/canvas~2` ([decision 11](decisions/0011-versions-are-copies.md)) |
 | `project/design.css`, `project/notes.md`, `project/assets/` | The look, the memory, added files |
 
 `upgrade` in `src/store.ts` opens canvases made by older versions. Undo history lives in memory only.
@@ -57,7 +58,7 @@ They are kept apart from `canvas.json`, and are not steps to undo.
 - In the desktop app a website on the canvas is a `<webview>`: its own page with its own storage, no preload and no Node. It cannot reach your computer or local network. Only the app's own page can open one, so frames cannot (`websites` in `desktop/main.js`).
 - Previews of web links refuse addresses on your computer or local network (`src/links.ts`).
 - Agents started by the chat get Skitter's tools and web search, and nothing else (`src/brains.ts`). They stay open between messages, with the same limits ([decision 10](decisions/0010-chat-stays-open.md)).
-- Several agents trying different directions can add things, but only change what they made themselves (`Board.fence`).
+- Several agents answering side by side can add things, but only change what they made themselves (`Board.fence`). An agent in a version cannot reach the original by its old name (`homeOf` in `src/chat.ts`).
 
 ## Keeping it light for agents
 

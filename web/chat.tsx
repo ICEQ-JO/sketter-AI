@@ -1,7 +1,7 @@
 /** Asks from the middle of the canvas. Opens beside it when there is something to read. */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ChevronRight, History, Plus, Undo2, X } from 'lucide-react'
-import type { Chat, Msg } from '../src/types.ts'
+import type { Chat, Msg, State } from '../src/types.ts'
 import { post, type Where } from './api.ts'
 import { brainNow } from './brain.tsx'
 import { Wave } from './dither.tsx'
@@ -12,8 +12,8 @@ import { Live, readable, type Act, type Again } from './chat/message.tsx'
 import { Queue } from './chat/queue.tsx'
 import { deleting, draftKey, jump, look, meet, setDraft, unremove, unseen, useStore } from './chat/store.ts'
 import { Threads } from './chat/threads.tsx'
-import { ways } from './chat/tree.ts'
-import { Ways } from './chat/ways.tsx'
+import { goVersion } from './versions.tsx'
+import type { Say } from './util.ts'
 
 export const IDEAS = [
   'Draw how a web request travels from browser to database',
@@ -34,13 +34,13 @@ const tall = (el: HTMLElement | null) => {
 const hushed = new Set<string>() // replies that were read and put away
 
 type Props = Asking & {
-  where: Where; chats: Chat[]; ready: boolean; blank: boolean
+  where: Where; state: State; say: Say; onVersion: (canvas: string, chat: string) => void; onSee: (ids: string[]) => void; chats: Chat[]; ready: boolean; blank: boolean
   docked: boolean; setDocked: (on: boolean) => void; width: number; setWidth: (w: number) => void; open: string | null; setOpen: (id: string | null) => void
   onGo: (id: string) => void; goName: (name: string) => (() => void) | undefined; onConnect: () => void
 }
 
 export function ChatPanel(p: Props) {
-  const { where, ready, blank, docked, setDocked, open, setOpen, onGo } = p
+  const { where, ready, blank, docked, setDocked, open, setOpen } = p
   useStore()
   const chats = p.chats.filter((c) => !deleting.has(c.id))
   const chat = chats.find((c) => c.id === open)
@@ -53,7 +53,6 @@ export function ChatPanel(p: Props) {
   latest.current = { p, chat, chats }
   const busy = !!chat?.busy
   const last = chat?.msgs.at(-1)
-  const tried = ways(chats, chat)
   const others = chats.filter((c) => c.id !== chat?.id && (c.busy || c.held))
 
   // A reload comes back to the thread that was open, and so to what was being written in it.
@@ -62,6 +61,12 @@ export function ChatPanel(p: Props) {
     meet(where, p.chats)
     const id = localStorage.getItem(kept)
     if (!open && p.chats.some((c) => c.id === id)) setOpen(id)
+  }, [])
+  // Another version came in place of this canvas, with its own thread.
+  useEffect(() => {
+    const hear = (e: Event) => setOpen((e as CustomEvent<string>).detail)
+    addEventListener('skitter-thread', hear)
+    return () => removeEventListener('skitter-thread', hear)
   }, [])
   const opened = useRef(false)
   useEffect(() => {
@@ -91,11 +96,12 @@ export function ChatPanel(p: Props) {
   const fresh = () => (setOpen(null), setListing(false), toAsk())
   const use = (say: string) => (setDraft(draftKey(where, chat?.id), { text: say }), toAsk())
 
-  /** A fork is a new thread. The one it came from is never changed. */
+  /** Another way is a copy of the canvas with its own thread. What it came from is never changed. */
   const forkAt = async (msg: Msg, more: object = {}) => {
     const { p, chat } = latest.current
-    const r = await post<{ chat: string }>('chat-fork', { ...p.where, chat: chat!.id, msg: msg.id, ...more })
-    if (r) p.setOpen(r.chat), setSent((n) => n + 1), toAsk()
+    const r = await post<{ chat: string; canvas: string }>('chat-fork', { ...p.where, chat: chat!.id, msg: msg.id, ...more })
+    if (r && r.canvas !== p.where.canvas) p.onVersion(r.canvas, r.chat)
+    else if (r) p.setOpen(r.chat), setSent((n) => n + 1), toAsk()
     return r
   }
   const [act] = useState<Act>(() => ({
@@ -110,6 +116,9 @@ export function ChatPanel(p: Props) {
     },
     undo: (m) => post('chat-undo', { ...latest.current.p.where, msg: m.id }),
     editing: (id) => setEditing(id),
+    keep: (way) => post('chat-keep', { ...latest.current.p.where, chat: latest.current.chat!.id, way }),
+    back: (m) => post('chat-back', { ...latest.current.p.where, chat: latest.current.chat!.id, msg: m.id }),
+    see: (ids) => latest.current.p.onSee(ids),
   }))
   /** Arrow up goes back to what you said last: what still waits, or what was sent. */
   const editLast = () => {
@@ -149,10 +158,9 @@ export function ChatPanel(p: Props) {
     <Composer {...p} chat={chat} others={!!others.length || chats.some((c) => c.id !== chat?.id && unseen(where)(c))} openPanel={show} editLast={editLast} onFresh={fresh}
       onSent={(id) => (setOpen(id), setListing(false), setSent((n) => n + 1))} />
   )
-  const tabs = chat && <Ways all={tried} chat={chat} where={where} open={setOpen} onGo={onGo} />
 
   if (!docked)
-    return <Bar p={p} chat={chat} show={show} use={use} drops={drops} over={over} tabs={tabs} below={below} composer={composer} />
+    return <Bar p={p} chat={chat} show={show} use={use} drops={drops} over={over} below={below} composer={composer} />
 
   const about = p.about.length ? CHOSEN : blank ? IDEAS : NEXT
   const empty = (
@@ -177,8 +185,7 @@ export function ChatPanel(p: Props) {
           pick={(id) => (delete jump.msg, setOpen(id), setListing(false), toAsk())} />
       ) : (
         <>
-          {tabs}
-          <Flow key={chat?.id ?? 'new'} chat={chat} chats={chats} where={where} act={act} editing={editing} sent={sent} open={setOpen} empty={empty} />
+          <Flow key={chat?.id ?? 'new'} chat={chat} state={p.state} say={p.say} where={where} act={act} editing={editing} sent={sent} empty={empty} />
         </>
       )}
       <div className="foot">
@@ -191,7 +198,7 @@ export function ChatPanel(p: Props) {
 }
 
 /** The form at the bottom of the canvas: enough to ask and follow along without leaving it. */
-function Bar({ p, chat, show, use, drops, over, tabs, below, composer }: { p: Props; chat?: Chat; show: () => void; use: (say: string) => void; drops: object; over: boolean; tabs: React.ReactNode; below: React.ReactNode; composer: React.ReactNode }) {
+function Bar({ p, chat, show, use, drops, over, below, composer }: { p: Props; chat?: Chat; show: () => void; use: (say: string) => void; drops: object; over: boolean; below: React.ReactNode; composer: React.ReactNode }) {
   const [, redraw] = useState(0)
   const last = chat?.msgs.findLast((m) => !m.steered)
   const key = `${chat?.id}${last?.id}`
@@ -199,13 +206,14 @@ function Bar({ p, chat, show, use, drops, over, tabs, below, composer }: { p: Pr
   const more = !!last && last.text.replace(/\*\*|`/g, '').trim().length > short.length + 2
   // A reply that was already on screen beside the canvas has been read.
   useLayoutEffect(() => () => { hushed.add(key) }, [])
-  const answer = !chat?.busy && last?.role === 'agent' && !hushed.has(key) && !chat?.held
+  const picking = !chat?.busy && last?.ways && !last.kept ? last : undefined
+  const answer = !picking && !chat?.busy && last?.role === 'agent' && !hushed.has(key) && !chat?.held
   const working = [...p.chats].some((c) => c.busy)
   return (
     <section className={`ui chat bar-chat ${over ? 'dropping' : ''}`} aria-label="Agent chat" ref={tall} {...drops}>
       <div className="above">
         {chat?.busy && <button type="button" className="now" onClick={show} title="Open the chat"><Live chat={chat} />{!!last?.steps?.length && <small>step {last.steps.length}</small>}<ChevronRight /></button>}
-        {tabs}
+        {picking && <button type="button" className="now" onClick={show}>{picking.ways!.filter((w) => w.ids.length).length} to choose from<small>Keep one on the canvas</small><ChevronRight /></button>}
         {answer && (
           <div className={`answer ${last.error ? 'bad' : ''}`}>
             <p dir="auto">{short || last.text.slice(0, 200) || (last.stopped ? 'Stopped' : 'Done')}</p>
