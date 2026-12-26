@@ -1557,7 +1557,7 @@ function Welcome() {
   return (
     <div className="hello">
       <Dunes className="at-board" />
-      <div className="hint"><svg viewBox="0 0 60 70" aria-hidden><path d="M12 66C40 60 46 36 34 8M22 20L34 7L45 22" /></svg><span>Pick a shape and drag</span></div>
+      <div className="draw-hint"><svg viewBox="0 0 60 70" aria-hidden><path d="M12 66C40 60 46 36 34 8M22 20L34 7L45 22" /></svg><span>Pick a shape and drag</span></div>
       <h1>Draw it, drop it in, or ask for it</h1>
       <p>Double-click anywhere to type. Paste a link, a picture or a file. It all goes on the canvas.</p>
     </div>

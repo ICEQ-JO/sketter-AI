@@ -475,12 +475,12 @@ dialog::backdrop { color: light-dark(#1a202466, #000b); background: var(--half) 
 .hello { isolation: isolate; }
 .hello h1 { font: 400 clamp(36px, 5.4vw, 68px)/0.86 var(--pixel); letter-spacing: 0; }
 .hello p { max-width: 44ch; color: var(--soft); font-size: 15px; text-wrap: balance; }
-.hint { position: absolute; display: flex; font: 450 18px/1.2 var(--hand); color: var(--ink); }
-.hint span { align-self: center; padding: 3px 8px; border-radius: 6px; background: var(--canvas); }
-.hint svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-.hint { top: calc(50% - 178px); left: 62px; }
-.hint svg { width: 40px; margin: 0 4px 0 0; rotate: -90deg; }
-.hint span { align-self: flex-end; }
+.draw-hint { position: absolute; display: flex; font: 450 18px/1.2 var(--hand); color: var(--ink); }
+.draw-hint span { align-self: center; padding: 3px 8px; border-radius: 6px; background: var(--canvas); }
+.draw-hint svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.draw-hint { top: calc(50% - 178px); left: 62px; }
+.draw-hint svg { width: 40px; margin: 0 4px 0 0; rotate: -90deg; }
+.draw-hint span { align-self: flex-end; }
 
 /* ---------- while an agent draws ---------- */
 .sketches { display: contents; }
@@ -1056,7 +1056,7 @@ p.trail, .trail summary { display: flex; align-items: center; gap: 7px; min-heig
 @container stage (min-width: 761px) { .shapes, .insert { left: calc(100% + 10px); right: auto; top: 50%; translate: 0 -50%; animation-name: none; } }
 @container stage (max-width: 760px) {
   .top.left { max-width: calc(100cqw - 120px); }
-  .help-button, .zoom button:nth-child(n+3), .hint { display: none; }
+  .help-button, .zoom button:nth-child(n+3), .draw-hint { display: none; }
   .tools { flex-direction: row; margin: 0; top: auto; bottom: calc(var(--ask, 48px) + 20px); left: 12px; right: 12px; translate: 0; overflow-x: auto; scrollbar-width: none; }
   .tools::before, .zoom::before { display: none; }
   .tools [data-tip]::after { display: none; }
