@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowRight, Circle, Cloud, CornerDownRight, Cylinder, Diamond, FileUp, Frame, Hexagon, Link, Monitor, Presentation, Slash, Smartphone, Spline, Square, SquareRoundCorner, Triangle, UserRound, X } from 'lucide-react'
 import { COLORS, FILLS, type Arrow, type ArrowStyle, type Item, type ShapeKind } from '../src/types.ts'
-import { AddPicture, type Pictures } from './pictures.tsx'
+import { AddPicture } from './pictures.tsx'
 import { post, type Where } from './api.ts'
 
 export const SHAPE_ICONS: [ShapeKind, string, ReactNode][] = [
@@ -179,14 +179,14 @@ export function Help({ onClose }: { onClose: () => void }) {
 
 const read = (css: string, k: string) => css.match(new RegExp(`--${k}:\\s*([^;]+);`))?.[1].trim() ?? ''
 
-export function LookPanel({ css, presets, pics, onSave, onClose }: { css: string; pics?: Pictures; presets: Record<string, string>; onSave: (css: string) => void; onClose: () => void }) {
+export function LookPanel({ css, presets, onPictures, onSave, onClose }: { css: string; onPictures?: (files: File[]) => void; presets: Record<string, string>; onSave: (css: string) => void; onClose: () => void }) {
   const [draft, setDraft] = useState(css)
   const [raw, setRaw] = useState(false)
   return (
     <div className="ui popover side-panel">
       <header><h2>Project look</h2><button className="icon" aria-label="Close" onClick={onClose}><X /></button></header>
       <p>Slides and designs in this project follow these. You can also ask the agent for a new look.</p>
-      {pics && <AddPicture p={pics}>Take it from a picture</AddPicture>}
+      {onPictures && <AddPicture add={onPictures}>Take it from a picture</AddPicture>}
       <div className="presets">
         {Object.entries(presets).map(([n, p]) => (
           <button key={n} aria-pressed={p === css} style={{ background: read(p, 'bg'), color: read(p, 'fg'), borderRadius: `min(${read(p, 'radius')}, 12px)` }} onClick={() => onSave(p)}><i style={{ background: read(p, 'accent') }} />{n}</button>

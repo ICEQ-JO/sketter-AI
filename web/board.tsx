@@ -32,7 +32,8 @@ import { Update } from './update.tsx'
 import { useUpdates } from './updates.ts'
 import { CodePanel, NotesPanel, Help, InsertMenu, lookOf, LookPanel, Menu, Palette, SHAPE_ICONS, StyleBar, type Action, type Look } from './panels.tsx'
 import { drags, hit, RATIO, usePointer, type Drag, type Tool } from './pointer.ts'
-import { usePictures } from './pictures.tsx'
+import { addPicture } from './chat/pics.ts'
+import { draftKey } from './chat/store.ts'
 import { headed, Planner, Presenting, Route, type Veil } from './present.tsx'
 import { MapPanel, placeAt, Signs, type Saved } from './places.tsx'
 import { ArrowLabel, ArrowView, inkPath } from './shapes.tsx'
@@ -86,7 +87,6 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const [here, setHere] = useState<{ area?: string; section?: string; name?: string }>({})
   const spot = `${where.project}/${where.canvas}`
   const [saved, setSaved] = useState<Saved[]>(() => JSON.parse(localStorage.getItem(`skitter-saved:${spot}`) ?? '[]'))
-  const pics = usePictures()
   const [chat, setChat] = useState<string | null>(null)
   const [at, setAt] = useState<At | null>(null) // the slide being shown
   const step = at?.n ?? null
@@ -638,7 +638,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const sendMark = async (text: string) => {
     const id = await saveMark(text)
     const free = !state?.chats.some((c) => c.id === chat && c.busy)
-    const r = id && (await post<{ chat: string }>('chat', { ...where, chat: free ? (chat ?? undefined) : undefined, text: '', marks: [id], ...brainNow() }))
+    const r = id && (await post<{ chat: string }>('chat', { ...where, chat: free ? (chat ?? undefined) : undefined, text: '', marks: [id], ...brainNow(free ? state?.chats.find((c) => c.id === chat) : undefined) }))
     if (r) setChat(r.chat)
   }
 
@@ -697,10 +697,11 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       p = { x: p.x + (size?.w ?? 760) + 60, y: p.y }
     }
     setBusy('')
-    if (sent) return refresh(), void (location.hash = `${sent.project}/${sent.canvas}`)
-    if (!ids.length) return
+    if (sent) return refresh(), void (location.hash = `${sent.project}/${sent.canvas}`), []
+    if (!ids.length) return ids
     setSel(ids)
     setTimeout(() => fit(ids), 80)
+    return ids
   }
   const addFrame = async (w: number, h: number, title: string) => {
     setPop(null)
@@ -1113,7 +1114,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const one = sel.length === 1 ? find(sel[0]) : undefined
   const ask = () => void setTimeout(() => document.getElementById('ask')?.focus(), 30)
   // A picture picked in the Look panel goes on in the chat.
-  useEffect(() => { if (pics.list.length && pop === 'look') setPop(null), ask() }, [pics.list.length])
+  const fromPicture = (files: File[]) => (setPop(null), files.forEach((f) => void addPicture(where, draftKey(where, chat), f)), ask())
   const choose = (t: Tool, k?: ShapeKind) => {
     if (inside) leave()
     if (k) setKind(k)
@@ -1577,7 +1578,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
 
             {linksOn && !(pop === 'notes' || pop === 'look' || (pop && typeof pop === 'object')) && <LinksPanel where={where} id={one?.id} rev={state.rev} arrows={one ? tiesOf(one.id, true) : []} onGo={openRef} onFollow={(t, from) => void follow_(t, from ?? one?.id)} onAll={() => setSel([])} onMap={() => setDialog('linkmap')} onClose={() => setLinksOn(false)} />}
             {pop === 'notes' && <NotesPanel project={where.project} notes={state.notes} onSave={async (text) => !!(await post('notes', { ...where, text }))} onClose={() => setPop(null)} />}
-            {pop === 'look' && <LookPanel key={state.design} css={state.design} presets={info.presets} pics={info.chat ? pics : undefined} onSave={(css) => run({ op: 'design', css })} onClose={() => setPop(null)} />}
+            {pop === 'look' && <LookPanel key={state.design} css={state.design} presets={info.presets} onPictures={info.chat ? fromPicture : undefined} onSave={(css) => run({ op: 'design', css })} onClose={() => setPop(null)} />}
             {pop && typeof pop === 'object' && <CodePanel key={pop.code} id={pop.code} where={where} onSave={(html) => run({ op: 'html', id: pop.code, html })} onClose={() => setPop(null)} />}
           </>
         )}
@@ -1591,7 +1592,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       </div>
       <input ref={fileInput} type="file" multiple hidden onChange={(e) => (addFiles([...e.target.files!]), (e.target.value = ''))} />
       {!bare && (
-        <ChatPanel where={where} pics={pics} chats={state.chats} ready={info.chat} docked={chatOn} setDocked={(v) => (setChatOn(v), localStorage.setItem('skitter-dock', v ? '1' : '0'))} width={dockW} setWidth={(w) => (setDockW(Math.round(w)), localStorage.setItem('skitter-dock-w', String(Math.round(w))))} goName={goName} onConnect={() => setDialog('connect')} marks={marks.map((m) => m.id)} blank={!all.length && !sketches.some((d) => d.items.length)} about={chosen.map((i) => ({ id: i.id, title: linkName(i) === i.id ? kindOf(i.type) : linkName(i).slice(0, 40), image: i.type === 'image' }))} pick={pick} open={chat} setOpen={setChat}
+        <ChatPanel where={where} chats={state.chats} ready={info.chat} docked={chatOn} setDocked={(v) => (setChatOn(v), localStorage.setItem('skitter-dock', v ? '1' : '0'))} width={dockW} setWidth={(w) => (setDockW(Math.round(w)), localStorage.setItem('skitter-dock-w', String(Math.round(w))))} goName={goName} onConnect={() => setDialog('connect')} marks={marks.map((m) => m.id)} blank={!all.length && !sketches.some((d) => d.items.length)} about={chosen.map((i) => ({ id: i.id, title: linkName(i) === i.id ? kindOf(i.type) : linkName(i).slice(0, 40), image: i.type === 'image' }))} pick={pick} open={chat} setOpen={setChat} onFiles={(files) => addFiles(files)}
           onDrop={(id) => (leave(), setSel(id ? sel.filter((s) => s !== id) : []))} onClearPick={() => setPick(null)} onGo={(id) => { const a = parts.find((x) => x.id === id) ?? find(id); if (a) visit(a) }} />
       )}
       {!SHOT && <PeekCard where={where} off={!!inside || moving || step !== null} />}

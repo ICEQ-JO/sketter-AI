@@ -104,9 +104,9 @@ export function Home({ info, refresh, open, say }: { info: Info; refresh: () => 
     const words = slug(text.replace(/^(please\s+)?(draw|make|create|explain|map|show|build|design|help me)\s+(me\s+)?(a|an|the|how|with)?\s*/i, '')).split('-').slice(0, 5).join('-')
     const w = { project: into, canvas: free(into, words || 'untitled') }
     const flight = new Promise((done) => setTimeout(done, calm() ? 0 : 900))
-    const pictures = (await post('create', w)) && (await pics.send(w))
-    if (pictures) {
-      const r = await post<{ chat: string }>('chat', { ...w, text: make === null ? text : `${text}\n\n${MAKE[make][2]}`, pictures, ...brainNow() })
+    const given = (await post('create', w)) && (await pics.send(w))
+    if (given) {
+      const r = await post<{ chat: string }>('chat', { ...w, text: make === null ? text : `${text}\n\n${MAKE[make][2]}`, pics: given, ...brainNow() })
       if (r) sessionStorage.setItem('skitter-chat', r.chat)
       await flight
       location.hash = `${w.project}/${w.canvas}`
@@ -203,7 +203,7 @@ export function Home({ info, refresh, open, say }: { info: Info; refresh: () => 
                 </div>
                 <Pics p={pics} />
                 <div className="how">
-                  <AddPicture p={pics} />
+                  <AddPicture add={pics.add} />
                   {!shown && projects.length > 1 && <label className="into" title="The project it goes in"><Tile name={into} /><select aria-label="Project" value={into} onChange={(e) => setTarget(e.target.value)}>{projects.map((t) => <option key={t.project} value={t.project}>{pretty(t.project)}</option>)}</select><ChevronDown aria-hidden /></label>}
                   <BrainPicker />
                   <button className="send word" disabled={!idea.trim() || starting}>{starting ? 'On the way' : 'Make it'}<ArrowUp /></button>

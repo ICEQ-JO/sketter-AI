@@ -10,7 +10,7 @@ import { tellValues } from './live.ts'
 import { idOf } from './names.ts'
 import { article, download, nameOf, preview, recognise, CARD, PAGE } from './links.ts'
 import { picture, shoot } from './shot.ts'
-import { arrowName, Oops, SIZES, type Board, type Store } from './store.ts'
+import { agentOf, arrowName, Oops, SIZES, type Board, type Store } from './store.ts'
 import { linkName, linksIn } from './wiki.ts'
 import type { Arrange, Item, Op } from './types.ts'
 
@@ -188,11 +188,12 @@ export function drawing(b: Board, text: string, o: Drawing = {}): Op[] {
   const d = parsed(text)
   if (!d.nodes.length) throw new Oops('The diagram is empty.')
   const have = new Map(b.snap.doc.items.map((i) => [i.id, i]))
-  // A new card never takes over something that already has its name.
+  // A new card never takes over something that already has its name, and neither does one of several directions.
+  const me = agentOf.getStore()
   const renamed = new Map<string, string>()
   const used = new Set([...have.keys(), ...d.nodes.map((n) => n.id)])
   for (const n of d.nodes) {
-    if (!n.style.card || !have.has(n.id) || have.get(n.id)!.card) continue
+    if (!have.has(n.id) || !(n.explicit && me && b.fenced(me, n.id)) && (!n.style.card || have.get(n.id)!.card)) continue
     let k = 2
     while (used.has(`${n.id}-${k}`)) k++
     renamed.set(n.id, `${n.id}-${k}`)
@@ -280,10 +281,8 @@ export async function write(b: Board, items: WriteItem[], links: string[] | unde
       }
     } else if (exists) throw new Oops(`"${i.id}" already exists. Use edit to change it`)
     else if (i.url) ops.push(await anyLink(b, i.url, place))
-    else if (i.file && pictureOf(b, i.file)) {
-      const { near, ...item } = place
-      ops.push({ op: 'add', item: { ...item, title: i.title ?? i.file, type: 'image', src: i.file }, near })
-    } else if (i.file) {
+    else if (i.file && pictureOf(b, i.file)) ops.push(await fileOp(b, `${i.title ?? 'picture'}${path.extname(i.file)}`, fs.readFileSync(chatFile(b, i.file)), place))
+    else if (i.file) {
       if (!localFiles) throw new Oops('files from this computer can only be added by the user in this chat. Ask them to drop it on the canvas')
       const file = path.resolve(i.file.replace(/^~(?=\/)/, os.homedir()))
       if (!fs.existsSync(file) || !fs.statSync(file).isFile()) throw new Oops(`no file at ${file}`)
@@ -388,10 +387,11 @@ async function finish(b: Board, touched: string[], rev: number) {
   return join(`ok: ${items.map((i) => `${i.id} @${i.x},${i.y} ${i.w}x${i.h}`).join(', ') || touched.join(', ')}`, state, b.news())
 }
 
-/** A picture the user gave in the chat. It has a name in the project, and no place on the canvas. */
+const chatFile = (b: Board, name: string) => path.join(b.dir, '.chat', name)
+/** A picture the user gave in the chat. It has a name there, and no place on the canvas. */
 export function pictureOf(b: Board, name: string) {
   if (name !== path.basename(name) || b.snap.doc.items.some((i) => i.id === name)) return null
-  const f = path.join(b.store.assets(b.project), name)
+  const f = chatFile(b, name)
   const data = /\.(png|jpe?g|webp)$/i.test(name) && fs.existsSync(f) ? fs.readFileSync(f) : null
   const mime = data && pictureType(data)
   return mime ? { data: data.toString('base64'), mime } : null

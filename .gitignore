@@ -4,6 +4,7 @@ lib
 *.tgz
 .skitter
 .local.json
+.chat/
 .env*
 # Your own canvases and chats stay on your computer.
 /projects

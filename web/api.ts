@@ -48,14 +48,6 @@ async function openOne(f: File): Promise<Where | null> {
   return r?.ok ? j : null
 }
 
-/** A picture for the agent. It is kept with the project, but not put on the canvas. */
-export async function attach(w: Where, f: File): Promise<string | null> {
-  const r = await fetch(`/api/attach?${new URLSearchParams({ ...w, name: f.name })}`, { method: 'POST', headers: { 'x-skitter': '1' }, body: f }).catch(() => null)
-  const j = await r?.json().catch(() => null)
-  if (!r?.ok) onError(j?.error ?? `Could not add ${f.name}.`)
-  return j?.name ?? null
-}
-
 export async function upload(w: Where, f: File, at: { x: number; y: number }, size?: { w: number; h: number }) {
   const q = new URLSearchParams({ ...w, name: f.name, x: String(Math.round(at.x)), y: String(Math.round(at.y)), ...(size && { w: String(size.w), h: String(size.h) }) })
   const r = await fetch(`/api/upload?${q}`, { method: 'POST', headers: { 'x-skitter': '1' }, body: f }).catch(() => null)

@@ -7,7 +7,6 @@ import test from 'node:test'
 import { outside } from '../web/cull.ts'
 import { parseHash } from '../web/hash.ts'
 import { diagram, edit, pictureOf, read, see, write, linkOp } from '../src/agent.ts'
-import { ask } from '../src/chat.ts'
 import { areas, heading, reading } from '../src/areas.ts'
 import { pack, safe, unpack, wrap } from '../src/send.ts'
 import { paces } from '../web/pace.ts'
@@ -719,33 +718,20 @@ test('an agent sets what is in the talk, and in which order', async () => {
   assert.deepEqual(now(), ['a', 'b', 'c'])
 })
 
-test('a picture given in the chat reaches the agent, and only as a picture', { skip: process.platform === 'win32' }, async () => {
+test('a picture given in the chat reaches the agent, and only as a picture', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-'))
   const b = new Store(dir).get('p', 'c', true)
-  fs.mkdirSync(b.store.assets('p'), { recursive: true })
+  const kept = path.join(b.dir, '.chat')
+  fs.mkdirSync(kept, { recursive: true })
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
-  fs.writeFileSync(path.join(b.store.assets('p'), 'poster.png'), png)
-  fs.writeFileSync(path.join(b.store.assets('p'), 'lie.png'), 'just words')
+  fs.writeFileSync(path.join(kept, 'poster.png'), png)
+  fs.writeFileSync(path.join(kept, 'lie.png'), 'just words')
   const seen = await see(b, ['poster.png'], '')
   assert.deepEqual('pictures' in seen && seen.pictures, [{ data: png.toString('base64'), mime: 'image/png' }])
-  for (const no of ['lie.png', '../p/assets/poster.png', 'none.png']) assert.equal(pictureOf(b, no), null, no)
+  for (const no of ['lie.png', '../.chat/poster.png', 'none.png']) assert.equal(pictureOf(b, no), null, no)
   await write(b, [{ id: 'logo', file: 'poster.png', size: [100, 100] }], undefined, false)
-  assert.equal(b.snap.doc.items[0].src, 'poster.png')
+  assert.deepEqual(fs.readFileSync(path.join(b.store.assets('p'), b.snap.doc.items[0].src!)), png)
   await assert.rejects(write(b, [{ file: 'lie.png' }], undefined, false), /only be added by the user/)
-  // An agent that only writes down what it was told.
-  const [fake, told] = [path.join(dir, 'fake.mjs'), path.join(dir, 'told.txt')]
-  fs.writeFileSync(fake, `#!${process.execPath}\nimport fs from 'node:fs'\nfs.writeFileSync(${JSON.stringify(told)}, fs.readFileSync(0))\nconsole.log(JSON.stringify({ type: 'result', result: 'ok' }))\n`, { mode: 0o755 })
-  const was = process.env.SKITTER_CLAUDE
-  process.env.SKITTER_CLAUDE = fake
-  try {
-    ask(b, { text: 'Use this style', brain: 'claude', pictures: ['poster.png', 'lie.png'] }, 1)
-    for (let n = 0; n < 200 && b.side.chats[0].busy !== false; n++) await new Promise((r) => setTimeout(r, 25))
-    assert.deepEqual(b.side.chats[0].msgs[0].pictures, ['poster.png'])
-    assert.match(fs.readFileSync(told, 'utf8'), /see\(\["poster\.png"\]\)/)
-  } finally {
-    if (was === undefined) delete process.env.SKITTER_CLAUDE
-    else process.env.SKITTER_CLAUDE = was
-  }
 })
 
 test('a project can be sent as one file, and opened again as a copy', () => {

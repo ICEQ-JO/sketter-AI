@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { areas, mini, nameOf, slides } from './areas.ts'
@@ -196,6 +196,17 @@ function carry(on: Snap, before: Snap, after: Snap): Snap {
   return { doc, html }
 }
 
+/** A thread as it was left, also by an older version. Nothing runs in it, and what was still waiting waits for the person. */
+function mend(c: Chat) {
+  c.busy = false
+  delete c.status
+  delete c.way
+  if (c.queue?.length) c.held = true
+  for (const m of c.msgs) (m.id ??= randomUUID()), delete m.undo
+  const last = c.msgs.at(-1)
+  if (last?.role === 'agent' && last.secs === undefined && !last.error) last.stopped = true
+}
+
 /** Drawings used to be kept apart from other items. */
 function upgrade(raw: Partial<Doc> & { ink?: { id: string; pts: number[] }[] }): Doc {
   const { ink = [], items = [], arrows = [] } = raw
@@ -241,8 +252,9 @@ export class Board {
   dead = false
   /** Pages that are watching, to be let go when it is. */
   ends = new Set<() => void>()
-  /** The canvas as it would be without what one agent did in its turn, by agent. */
+  /** The canvas as it would be without what one agent did in one turn. While the turn runs, by says whose it is. */
   shadows = new Map<string, Snap>()
+  private by = new Map<string, string>()
 
   constructor(store: Store, project: string, canvas: string) {
     this.store = store
@@ -251,7 +263,7 @@ export class Board {
     this.dir = path.join(store.dir, project, canvas)
     if (fs.existsSync(this.file('canvas.json'))) this.snap = this.load()
     this.side = { ...this.side, ...(helper(this.file('.local.json')) as Partial<Side>) }
-    for (const c of this.side.chats) c.busy = false
+    for (const c of this.side.chats) mend(c)
     this.loadLives()
   }
   private file = (name: string) => path.join(this.dir, name)
@@ -409,7 +421,48 @@ export class Board {
 
   /** Everyone else's changes also happen on the canvas without an agent's turn. */
   private shade(before: Snap, by?: string) {
-    for (const [who, s] of this.shadows) if (who !== by) this.shadows.set(who, carry(s, before, this.snap))
+    for (const [who, s] of this.shadows) if ((this.by.get(who) ?? who) !== by) this.shadows.set(who, carry(s, before, this.snap))
+  }
+  shadow(id: string, agent: string) {
+    this.shadows.set(id, this.snap)
+    this.by.set(id, agent)
+  }
+  renameShadow(from: string, to: string) {
+    this.shadow(to, this.by.get(from)!)
+    this.shadows.set(to, this.shadows.get(from)!)
+    this.shadows.delete(from)
+    this.by.delete(from)
+  }
+  /** The turn is over: what this agent does next is someone else's work to it. Only the newest are kept. */
+  settle(id: string, keep: boolean, most: number) {
+    this.by.set(id, '')
+    if (!keep) this.shadows.delete(id), this.by.delete(id)
+    const done = [...this.shadows.keys()].filter((k) => this.by.get(k) === '')
+    for (const k of done.slice(0, Math.max(0, done.length - most))) {
+      this.shadows.delete(k), this.by.delete(k)
+      for (const c of this.side.chats) for (const m of c.msgs) if (m.id === k) delete m.undo
+    }
+  }
+  /** One of several agents that try different directions at once may only change what it made itself. */
+  fence(agent: string) {
+    this.shadow(`way ${agent}`, agent)
+  }
+  unfence(agent: string) {
+    this.shadows.delete(`way ${agent}`)
+    this.by.delete(`way ${agent}`)
+  }
+  /** Whether this belongs to someone else, for an agent that may only change its own. */
+  fenced(agent: string, id: string) {
+    const { items = [], arrows = [] } = this.shadows.get(`way ${agent}`)?.doc ?? {}
+    return items.some((i) => i.id === id) || arrows.some((a) => a.id === id)
+  }
+  private outside(ops: Op[], agent: string) {
+    if (!this.shadows.has(`way ${agent}`)) return
+    for (const o of ops) {
+      const ids = o.op === 'design' ? ['the look'] : 'ids' in o ? o.ids : 'id' in o ? [o.id] : []
+      const not = ids.find((id) => o.op === 'design' || this.fenced(agent, id))
+      if (not) this.fail(`you are trying one of several directions, so ${not} cannot be changed. Add new things instead, or change what you made`)
+    }
   }
 
   need(doc: Doc, id: string): Item {
@@ -434,6 +487,8 @@ export class Board {
   /** Apply a list of changes. All or nothing. Returns the ids that were touched. */
   apply(ops: Op[], by: By): string[] {
     this.alive()
+    const me = by === 'agent' && agentOf.getStore()
+    if (me) this.outside(ops, me)
     const before = this.snap
     const doc = structuredClone(before.doc)
     const html = { ...before.html }
@@ -737,11 +792,11 @@ export class Board {
   }
 
   /** Take back everything since a moment, as one step that can itself be undone. */
-  revert(to: Snap) {
+  revert(to: Snap, why = 'The user took back everything you did in your last turn') {
     const before = this.snap
     this.remember(before)
     this.become(to, 'user', [], false)
-    this.commit(before, 'user', [{ id: 'canvas', text: 'The user took back everything you did in your last turn', content: true }])
+    this.commit(before, 'user', [{ id: 'canvas', text: why, content: true }])
     this.told()
   }
 

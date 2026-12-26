@@ -1,4 +1,4 @@
-# 10. Sent as a file
+# 11. Sent as a file
 
 **Decided:** to show a canvas to someone, you send one HTML file. It holds the canvas and the real Skitter viewer, and opens in any browser. Dropped into Skitter it becomes a copy they can change.
 
