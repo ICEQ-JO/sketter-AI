@@ -371,14 +371,19 @@ describe('a person', { concurrency: 4 }, () => {
       for (let i = 1; i <= 4; i++) await t.move(x + i * 20, y)
       await t.end()
     }
+    /** On a slow computer a swipe goes on arriving after it was sent, and what is measured before that has moved. */
+    const moved = async () => {
+      await soon(async () => assert.notDeepEqual(await view(), was))
+      for (let last = was, now = await view(); JSON.stringify(now) !== JSON.stringify(last); now = await view()) (last = now), await new Promise((r) => setTimeout(r, 400))
+    }
     const before = file('finger')
     let was = await view()
     await swipe(500, 550)
-    await soon(async () => assert.notDeepEqual(await view(), was))
+    await moved()
     was = await view()
     let p = await at('[data-id=one]')
     await swipe(p.x, p.y)
-    await soon(async () => assert.notDeepEqual(await view(), was))
+    await moved()
     assert.equal(file('finger'), before)
     p = await at('[data-id=one]')
     await page.touchscreen.tap(p.x, p.y)
