@@ -5,6 +5,7 @@ import { post, type Where } from './api.ts'
 import { brainNow } from './brain.tsx'
 import { PACK } from './sent.ts'
 import { Thumb } from './thumb.tsx'
+import { baseOf } from '../src/names.ts'
 import { ago, pretty, type Say } from './util.ts'
 
 type Facts = { things: number; canvases: number; net: number; bytes: number; big: { name: string; bytes: number }[] }
@@ -39,7 +40,7 @@ export function SendDialog({ project, canvas, book, onClose }: { project: string
       {!!facts?.net && <p className="soft">{many(facts.net, 'video, post or website').replace(/video, post or websites/, 'videos, posts and websites')} {facts.net === 1 ? 'needs' : 'need'} the internet to show.</p>}
       {facts?.big.map((f) => <p className="soft" key={f.name}>{f.name} takes {mb(f.bytes)} of it.</p>)}
       {why && <p role="alert">{why}</p>}
-      <footer><span className="soft">{facts ? `About ${mb(facts.bytes)}` : why ? '' : 'Looking…'}</span>{facts && <a className="solid" href={`/api/send?${q}`} download={`${whole ? project : canvas}.html`} onClick={() => setTimeout(() => ref.current?.close(), 200)}><Download />Save file</a>}</footer>
+      <footer><span className="soft">{facts ? `About ${mb(facts.bytes)}` : why ? '' : 'Looking…'}</span>{facts && <a className="solid" href={`/api/send?${q}`} download={`${whole ? project : baseOf(canvas!)}.html`} onClick={() => setTimeout(() => ref.current?.close(), 200)}><Download />Save file</a>}</footer>
     </dialog>
   )
 }

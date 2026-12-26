@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { keep, MIME } from './files.ts'
 import type { Lives } from './live.ts'
-import { apart, slug } from './names.ts'
+import { apart, baseOf, slug } from './names.ts'
 import { Oops, Store } from './store.ts'
 import { COLORS, FILLS, SHAPES, TYPES, type Arrow, type Item, type Op, type Tree } from './types.ts'
 import type { Ref } from './wiki.ts'
@@ -25,13 +25,14 @@ function fits(sheets: Sheet[]) {
 export function pack(store: Store, project: string, canvas: string | undefined, frame: Pack['frame']): Pack {
   const tree = store.tree().find((t) => t.project === project)
   if (!tree) throw new Oops(`no project "${project}"`)
+  // A version goes as a canvas of its own, under the name of the one it was copied from.
   const names = (canvas ? [canvas] : tree.canvases.filter((c) => c.count && !c.broken).map((c) => c.name))
   if (!names.length) throw new Oops('There is nothing to send yet.')
-  const inside = (r: Ref | null) => (r && r.project === project && names.includes(r.canvas) ? r : null)
+  const inside = (r: Ref | null) => (r && r.project === project && names.includes(r.canvas) ? { ...r, canvas: baseOf(r.canvas) } : null)
   const sheets = names.map((name): Sheet => {
     const b = store.get(project, name)
     const items = b.snap.doc.items.filter((i) => i.type !== 'mark')
-    return { name, items, arrows: b.snap.doc.arrows, html: b.snap.html, lives: Object.fromEntries(Object.entries(b.lives).filter(([id]) => b.snap.html[id] !== undefined)), leads: Object.fromEntries(Object.entries(store.leads(project, name)).map(([k, r]) => [k, inside(r)])) }
+    return { name: baseOf(name), items, arrows: b.snap.doc.arrows, html: b.snap.html, lives: Object.fromEntries(Object.entries(b.lives).filter(([id]) => b.snap.html[id] !== undefined)), leads: Object.fromEntries(Object.entries(store.leads(project, name)).map(([k, r]) => [k, inside(r)])) }
   })
   fits(sheets)
   const files: Pack['files'] = {}
@@ -43,8 +44,9 @@ export function pack(store: Store, project: string, canvas: string | undefined, 
   }
   for (const { src, f } of used) files[src] = { type: MIME[path.extname(f).toLowerCase()] ?? 'application/octet-stream', data: fs.readFileSync(f).toString('base64') }
   // What was last said to an agent is not for others.
-  const canvases = tree.canvases.filter((c) => names.includes(c.name)).map((c) => ({ ...c, last: '', busy: false, marks: 0 }))
-  return { skitter: 1, project, tree: { ...tree, canvases }, design: store.design(project), sheets, files, frame }
+  const cards = canvas && canvas !== baseOf(canvas) ? [{ ...store.sketch(project, canvas), name: baseOf(canvas) }] : tree.canvases.filter((c) => names.includes(c.name))
+  const canvases = cards.map((c) => ({ ...c, last: '', busy: false, marks: 0 }))
+  return { skitter: 1, project, tree: { ...tree, canvases }, design: store.design(project, canvas), sheets, files, frame }
 }
 
 /** The viewer with a pack in it. */

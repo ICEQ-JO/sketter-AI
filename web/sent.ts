@@ -25,7 +25,7 @@ export function framePage(canvas: string, id: string) {
 if (PACK) {
   const state = (canvas: string): State => {
     const { items, arrows, html } = sheet(canvas)!
-    return { project: PACK.project, canvas, rev: 1, doc: { items, arrows }, v: Object.fromEntries(Object.keys(html).map((id) => [id, '1'])), design: PACK.design, notes: '', canUndo: false, canRedo: false, log: [], chats: [] }
+    return { project: PACK.project, canvas, rev: 1, doc: { items, arrows }, v: Object.fromEntries(Object.keys(html).map((id) => [id, '1'])), design: PACK.design, notes: '', canUndo: false, canRedo: false, log: [], chats: [], versions: [] }
   }
   const answer = (action: string, q: URLSearchParams): unknown => {
     const s = sheet(q.get('canvas') ?? '')

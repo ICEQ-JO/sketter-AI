@@ -796,6 +796,21 @@ test('a damaged file leaves nothing behind, and a name that is in use is left al
   assert.deepEqual(unpack(store, asSent({ project: 'CON', sheets: [{ ...good, name: 'nul' }] })), { project: 'con-1', canvas: 'nul-1' })
 })
 
+test('a version is sent as a canvas of its own, with its own look', () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const a = store.get('p', 'c', true)
+  a.apply([{ op: 'add', item: { type: 'note', id: 'one', text: 'original [[two]]', x: 0, y: 0 } }, { op: 'add', item: { type: 'note', id: 'two', text: 'two', x: 0, y: 300 } }], 'user')
+  const v = store.branch(a, a.snap, 'Another')
+  v.apply([{ op: 'set', id: 'one', props: { text: 'changed [[two]]' } }, { op: 'design', css: ':root { --bg: #123456; }' }], 'user')
+  const p = pack(store, 'p', v.canvas, { css: '', js: '' })
+  assert.deepEqual([p.sheets.map((s) => s.name), p.tree.canvases.map((c) => c.name), p.tree.canvases[0].count], [['c'], ['c'], 2])
+  assert.match(p.sheets[0].items[0].text!, /changed/)
+  assert.match(p.design, /#123456/)
+  assert.ok(Object.values(p.sheets[0].leads).every((r) => !r || r.canvas === 'c'))
+  // The project itself goes without its versions.
+  assert.doesNotMatch(JSON.stringify(pack(store, 'p', undefined, { css: '', js: '' })), /changed|#123456/)
+})
+
 test('what was typed in a frame that is gone is not sent', () => {
   const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
   const b = store.get('p', 'c', true)

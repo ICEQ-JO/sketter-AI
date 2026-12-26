@@ -2,7 +2,7 @@
 
 What people will notice in each version. The newest is first.
 
-## Next
+## 0.8.0, 26 December 2026
 
 - Send a canvas, or a whole project, as one file. Whoever gets it opens it in any browser: they can look around, use the frames and present it, with nothing to install. Your chats, notes and marks stay with you.
 - Drop a file like that on the first page of Skitter, or press Open a file, to get your own copy to change. Up to 280 MB of pictures, videos and documents fit in one.
@@ -19,9 +19,9 @@ What people will notice in each version. The newest is first.
 - On a touch screen, one finger moves the canvas. It moves a thing only when that is selected first.
 - The chat is new. The agent stays open between messages, so it answers sooner.
 - Write while the agent works: your message waits in line, or `Ctrl+Enter` lets the agent hear it right away and change course. What waits can be changed, removed or sent at once.
-- Edit a message, try again, or fork from any point. The old thread is kept, and arrows go between the versions.
+- Try something else from any reply: you get a copy of the canvas with its own chat, as a tab above the canvas. The original stays as it was. Use the one you like, and go back if you change your mind. Editing a message works the same way.
 - Undo what any of the last eight replies drew, not only the last one. What came after stays.
-- Try 2 or 3 ways: several agents draw their own version side by side, and you keep one.
+- Try 2 or 3 ways: several agents draw side by side in one reply, each with a name that says how it differs. Keep one, ask for a mix, or bring the others back.
 - OpenCode's free models do not work in the chat, and it now says why instead of blaming your usage limit.
 - Choose how hard the agent thinks, and see when its memory is almost full.
 - Each step of a reply leads to its place on the canvas. Threads can be searched and renamed, and a deleted one can be brought back for a moment.

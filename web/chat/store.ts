@@ -76,6 +76,10 @@ if (typeof window !== 'undefined') addEventListener('pagehide', () => deleting.f
 
 /** Where each thread was being read: the message at the top, or nothing for the end. */
 export const places = new Map<string, { msg: string; off: number }>()
+/** The way that is being looked at, here and on the canvas. */
+export const looking: { way?: string } = {}
+export const lookAt = (way?: string) => ((looking.way = way), changed())
+
 /** A message to show when its thread is opened next. */
 export const jump: { msg?: string } = {}
 
