@@ -1,4 +1,6 @@
 // A canvas in small, for the home page and for cards that link to one.
+import { framePage, PACK } from './sent.ts'
+import { fileUrl } from './util.ts'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { AtSign, FileText, Globe, Link2, Music } from 'lucide-react'
 import type { Mini, Sketch as Card } from '../src/types.ts'
@@ -14,7 +16,7 @@ const around = (r: Rect, by: number, ratio: number): Rect => {
   return { x: r.x + r.w / 2 - w / 2, y: r.y + r.h / 2 - w / ratio / 2, w, h: w / ratio }
 }
 
-type Small = Omit<Card, 'at' | 'last' | 'busy' | 'marks'>
+type Small = Omit<Card, 'at' | 'news' | 'last' | 'busy' | 'marks'>
 
 /** What to show of a canvas: all of it, or on a big one the part you were in, or else the part that says the most. */
 function frameOf(c: Small, ratio: number): Rect {
@@ -59,7 +61,7 @@ export function Thumb({ c, box: part, spot, few = 4 }: { c: Small; box?: Rect; s
   const inView = c.mini.filter((m) => m.x < r.x + r.w && m.x + m.w > r.x && m.y < r.y + r.h && m.y + m.h > r.y)
   // Live frames cost something, so only a few, and only where they are big enough to recognise.
   const live = inView.filter((m) => m.t === 'html' && m.id && m.w / r.w > 0.1).slice(0, few)
-  const file = (src: string) => (/^https?:/.test(src) ? src : `/files/${c.project}/${encodeURIComponent(src)}`)
+  const file = (src: string) => fileUrl(c, src)
   const signs = inView.filter((m) => SIGN[m.t] && m.w * k > 26 && m.h * k > 18)
   // Headings stay readable however small the canvas gets, as long as nothing sits to their right.
   const heads = inView.filter((m) => m.t === 'text' && m.s && m.h >= 40 && m.x >= r.x && (m.y + m.h - r.y) * k > 11 && (r.y + r.h - m.y - m.h) * k > 14 && k > 0.08).flatMap((m) => {
@@ -80,7 +82,7 @@ export function Thumb({ c, box: part, spot, few = 4 }: { c: Small; box?: Rect; s
       {signs.map((m, n) => { const Icon = SIGN[m.t]!; return <span key={n} className="sign" style={at(m)}><Icon />{m.w * k > 56 && <b>{m.s!.replace(/^Post by /, '')}</b>}{m.p && <img src={file(m.p)} alt="" loading="lazy" onError={(e) => e.currentTarget.remove()} />}</span> })}
       {named.map((m, n) => <span key={n} className="named" style={at(m)}><b>{m.s}</b></span>)}
       {heads.map(({ m, room }, n) => <b key={n} className="head" style={{ left: (m.x - r.x) * k, bottom: `${(1 - (m.y + m.h - r.y) / r.h) * 100}%`, maxWidth: room, fontSize: Math.max(10.5, Math.min(22, m.h * k * 0.72)) }}>{m.s}</b>)}
-      {!!px && live.map((m) => <span key={m.id} style={{ ...at(m), background: c.look.bg }}><iframe src={`/frame/${c.project}/${c.name}/${m.id}`} title="" tabIndex={-1} loading="lazy" sandbox="allow-scripts" style={{ width: m.w, height: m.h, transform: `scale(${k})` }} /></span>)}
+      {!!px && live.map((m) => <span key={m.id} style={{ ...at(m), background: c.look.bg }}><iframe {...(PACK ? { srcDoc: framePage(c.name, m.id!) } : { src: `/frame/${c.project}/${c.name}/${m.id}` })} title="" tabIndex={-1} loading="lazy" sandbox="allow-scripts" style={{ width: m.w, height: m.h, transform: `scale(${k})` }} /></span>)}
     </span>
   )
 }

@@ -174,6 +174,37 @@ function Renaming() {
   )
 }
 
+// What Claude made from "Attention Is All You Need" with Explain it, in the order it came.
+const PIECES = ['slow', 'weights', 'scale', 'heads', 'position', 'rate', 'results']
+const SPOTS = ['pdf', ...PIECES].map((id, n) => ({ ...box(id, '', (n > 2 && n < 6 ? 5 - n : n % 3) * 420, Math.floor(n / 3) * 350, 360, 290), title: id === 'pdf' ? 'The paper' : `Piece ${n}` }))
+const AWAY = box('away', 'While you were away', 840, 700, 360, 290)
+/** One line to drag, from the paper alone to all that came out of it. */
+function Replay() {
+  const [n, setN] = useState(PIECES.length + 1)
+  const doc = useMemo<Doc>(() => ({ items: [...SPOTS, AWAY], arrows: SPOTS.slice(1, n + 1).map((s, i) => ({ id: `p${i}`, from: SPOTS[i].id, to: s.id, line: 'curve' })) }), [n])
+  const content = Object.fromEntries(SPOTS.map((s, i) => [s.id, <div className={`body piece ${i > n ? 'later' : ''}`} key={s.id}>{i ? <img src={`paper-${s.id}.webp`} alt="" loading="lazy" draggable={false} /> : <div className="sheet"><b>Attention Is All You Need</b><i /><i /><i /><i /><i /><small>PDF, 15 pages</small></div>}</div>]))
+  return (
+    <>
+      <input type="range" min={0} max={PIECES.length + 1} value={n} onChange={(e) => setN(+e.target.value)} aria-label="Watch it being made" aria-valuetext={n > PIECES.length ? 'All of it' : `${n} of ${PIECES.length} pieces`} />
+      <p className="fine">{n ? `${Math.min(n, PIECES.length)} of ${PIECES.length} pieces` : 'Only the paper'}. In Skitter each one is live: sliders move and choices answer.</p>
+      {createPortal(<Board doc={doc} label="What came out of the paper" content={{ ...content, away: <div className={`news piece ${n > PIECES.length ? '' : 'later'}`}><b>While you were away</b><p>Come back later and Skitter shows what your agent added.</p><span>Added {PIECES.length} things</span></div> }} />, $('pieces'))}
+    </>
+  )
+}
+
+const STYLES = [['swiss', 'A garden poster'], ['deco', 'A railway poster'], ['riso', 'A flower print']]
+/** The same request with three pictures. */
+function Styles() {
+  const [on, setOn] = useState('deco')
+  return (
+    <>
+      <div className="posters" role="group" aria-label="Pictures">{STYLES.map(([id, name]) => <button key={id} type="button" aria-pressed={on === id} aria-label={name} onClick={() => setOn(id)}><img src={`style-${id}.webp`} alt="" loading="lazy" /></button>)}</div>
+      <p className="fine">The same request each time: one slide about how bees find flowers. Claude made all three.</p>
+      {createPortal(STYLES.map(([id, name]) => <img key={id} className={on === id ? 'on' : ''} src={`slide-${id}.webp`} alt={on === id ? `The slide in the style of ${name.toLowerCase()}` : ''} aria-hidden={on !== id} loading="lazy" />), $('styled'))}
+    </>
+  )
+}
+
 const JSON_CMD = '{ "mcpServers": { "skitter": { "command": "node", "args": ["/full/path/skitter/src/mcp.ts"] } } }'
 const AGENTS: [string, string, string, string][] = [
   ['claude', 'Claude Code', 'Run this in the skitter folder', 'claude mcp add --scope user skitter -- node "$PWD/src/mcp.ts"'],
@@ -215,6 +246,8 @@ sk > you`)), [on])
 createRoot($('editor')).render(<Writer />)
 createRoot($('agents')).render(<Agents />)
 createRoot($('renamer')).render(<Renaming />)
+createRoot($('replay')).render(<Replay />)
+createRoot($('styles')).render(<Styles />)
 createRoot($('hears')).render(<Pointing />)
 createRoot(document.createElement('div')).render(<Heap />)
 

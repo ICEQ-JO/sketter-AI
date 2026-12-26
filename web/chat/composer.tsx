@@ -14,8 +14,11 @@ const QUICK = [
   ['Go deeper', 'Expand on this with the next level of detail, beside it.'],
   ['Explain', 'Explain this to me in chat, in plain words. Do not change the canvas.'],
 ]
+/** One tap, instead of finding words for a look. */
+const STYLE = ['Use this style', 'Take the look of this project from this picture: its colors, type, shapes and mood. Put it in design.css first, then bring what is on the canvas in line with it. If the canvas is empty, show the look in one frame.']
+const FROM_PICTURE = [STYLE, ['Rebuild it here', 'Rebuild what this picture shows here, as real things I can move and change.'], ['Explain it', 'Explain what this picture shows, on the canvas, beside what is there.']]
 
-export type Asking = { about: { id: string; title: string }[]; pick: { id: string; el: string; text: string } | null; marks: string[]; onDrop: (id?: string) => void; onClearPick: () => void; onFiles: (files: File[]) => Promise<string[]> }
+export type Asking = { about: { id: string; title: string; image?: boolean }[]; pick: { id: string; el: string; text: string } | null; marks: string[]; onDrop: (id?: string) => void; onClearPick: () => void; onFiles: (files: File[]) => Promise<string[]> }
 type Props = Asking & {
   where: Where; chat?: Chat; ready: boolean; docked: boolean; width: number; others: boolean
   onSent: (chat: string) => void; openPanel: () => void; editLast: () => void; onFresh: () => void
@@ -54,22 +57,19 @@ export function Composer(p: Props) {
 
   const send = async (say?: string, now?: boolean) => {
     const words = say ?? text
-    const carry = say === undefined ? pics : []
-    if ((!words.trim() && !carry.length && !sending.length) || sent.current || (say === undefined && waiting)) return
+    if ((!words.trim() && !pics.length && !sending.length) || sent.current || waiting) return
     sent.current = true
     setError('')
     const r = await post<{ chat: string }>('chat', {
-      ...where, chat: chat?.id, text: words, marks: sending, about: about.map((i) => i.id), pics: carry.length ? carry : undefined, ...brainNow(chat),
+      ...where, chat: chat?.id, text: words, marks: sending, about: about.map((i) => i.id), pics: pics.length ? pics : undefined, ...brainNow(chat),
       pick: pick ? `${pick.el} in ${pick.id}${pick.text ? `, "${pick.text}"` : ''}` : undefined, now: busy && now ? true : undefined, ways: n && !busy ? n : undefined,
     }, setError)
     sent.current = false
     if (!r) return
     if (chat) settle(chat.id)
     // Only what was sent goes. Anything written meanwhile stays.
-    if (say === undefined) {
-      const d = draftOf(key)
-      setDraft(key, { text: d.text === words ? '' : d.text, pics: d.pics.filter((x) => !carry.includes(x)) })
-    }
+    const d = draftOf(key)
+    setDraft(key, { text: d.text === words ? '' : d.text, pics: d.pics.filter((x) => !pics.includes(x)) })
     setN(0)
     p.onSent(r.chat)
   }
@@ -86,10 +86,11 @@ export function Composer(p: Props) {
     if (files.length) e.preventDefault(), take(p, files)
   }
   const full = chat?.full ?? 0
+  const quick = pics.length ? FROM_PICTURE : about.length === 1 && about[0].image ? [STYLE, ...QUICK] : about.length ? QUICK : []
 
   return (
     <form className="composer" onSubmit={(e) => (e.preventDefault(), send())}>
-      {!!about.length && !busy && <div className="quick">{QUICK.map(([name, say]) => <button type="button" key={name} onClick={() => send(say)}>{name}</button>)}</div>}
+      {!!quick.length && !busy && !waiting && <div className={`quick ${pics.length ? 'stay' : ''}`}>{quick.map(([name, say]) => <button type="button" key={name} onClick={() => send(say)}>{name}</button>)}</div>}
       {(!!about.length || pick || !!sending.length || !!n) && (
         <div className="chips">
           {!!n && !busy && <span className="hot ways-n">Try {[2, 3].map((x) => <button type="button" key={x} aria-pressed={n === x} aria-label={`${x} ways`} onClick={() => setN(x)}>{x}</button>)} ways<button type="button" aria-label="Just one way" onClick={() => (setN(0), input.current?.focus())}><X /></button></span>}
@@ -114,7 +115,7 @@ export function Composer(p: Props) {
       {(error || going.some((u) => u.error)) && <p className="wrong" role="alert">{error || going.find((u) => u.error)!.error}</p>}
       <textarea
         id="ask" ref={input} rows={1} value={text} dir="auto" aria-label="Message" enterKeyHint="send"
-        placeholder={!ready ? 'Chat needs Claude Code, Codex or OpenCode' : busy ? 'Working. Write what comes next' : sending.length ? 'Add a note, or just send the marks' : about.length ? 'What should change?' : chat?.msgs.some((m) => m.ways && !m.kept) ? 'Ask for a mix, or keep one' : chat ? 'Reply' : 'Ask for a diagram, slides, anything'}
+        placeholder={!ready ? 'Chat needs Claude Code, Codex or OpenCode' : busy ? 'Working. Write what comes next' : sending.length ? 'Add a note, or just send the marks' : pics.length ? 'What is it for?' : about.length ? 'What should change?' : chat?.msgs.some((m) => m.ways && !m.kept) ? 'Ask for a mix, or keep one' : chat ? 'Reply' : 'Ask for a diagram, slides, anything'}
         onChange={(e) => (setError(''), setDraft(key, { text: e.target.value }))} onKeyDown={keys} onPaste={paste}
       />
       {busy && something && (

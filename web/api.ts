@@ -1,7 +1,7 @@
 import type { Op } from '../src/types.ts'
 
 export type Where = { project: string; canvas: string }
-let onError = (_: string) => {}
+export let onError = (_: string) => {}
 export const setOnError = (f: (m: string) => void) => (onError = f)
 
 export async function post<T = Record<string, unknown>>(action: string, data: object, quiet: boolean | ((m: string) => void) = false): Promise<T | null> {
@@ -30,6 +30,23 @@ export function measure(where: Where, m: { id: string; h: number; w?: number }) 
 }
 
 export const ops = (w: Where, list: Op[], quiet?: (why: string) => void) => post<{ ids: string[]; links?: number; rev: number }>('ops', { ...w, ops: list }, quiet)
+
+/** Canvases someone sent open as projects of their own. Returns the last one, and the files that are something else. */
+export async function openSent(files: File[]): Promise<{ sent: Where | null; rest: File[] }> {
+  let sent: Where | null = null
+  const rest: File[] = []
+  for (const f of files) {
+    if (!/\.html?$/i.test(f.name) || !(await f.text()).includes('id="skitter-pack">{')) rest.push(f)
+    else sent = (await openOne(f)) ?? sent
+  }
+  return { sent, rest }
+}
+async function openOne(f: File): Promise<Where | null> {
+  const r = await fetch('/api/open', { method: 'POST', headers: { 'x-skitter': '1' }, body: f }).catch(() => null)
+  const j = await r?.json().catch(() => null)
+  if (!r?.ok) onError(j?.error ?? `Could not open ${f.name}.`)
+  return r?.ok ? j : null
+}
 
 export async function upload(w: Where, f: File, at: { x: number; y: number }, size?: { w: number; h: number }) {
   const q = new URLSearchParams({ ...w, name: f.name, x: String(Math.round(at.x)), y: String(Math.round(at.y)), ...(size && { w: String(size.w), h: String(size.h) }) })

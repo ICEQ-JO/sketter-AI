@@ -6,7 +6,7 @@ import { wall } from './text.ts'
 
 type Stop = { el: HTMLElement; name: string; x: number; y: number; hold: number; from: number; to: number }
 // Where each place sits, in windows across and down, and how long the camera rests there.
-const AT: Record<string, [number, number, number]> = { top: [0, 0, 0.35], film: [1.75, -0.12, 0.45], write: [3.3, 1.05, 0.5], things: [3.25, 2.75, 0.45], links: [3.3, 4.4, 0.5], point: [1.7, 4.15, 0.5], cost: [0.05, 4.05, 1.7], load: [-1.6, 3.0, 0.6], run: [-1.65, 1.35, 0.5], connect: [-1.75, -0.3, 0.5] }
+const AT: Record<string, [number, number, number]> = { top: [0, 0, 0.35], film: [1.75, -0.12, 0.45], write: [3.3, 1.05, 0.5], things: [3.25, 2.75, 0.45], paper: [3.3, 4.4, 0.55], links: [3.25, 6.05, 0.5], point: [1.7, 5.85, 0.5], style: [0.35, 5.95, 0.5], send: [-1.05, 5.75, 0.5], cost: [0.05, 4.05, 1.7], load: [-1.6, 3.0, 0.6], run: [-1.65, 1.35, 0.5], connect: [-1.75, -0.3, 0.5] }
 // The published types leave out rho, which sets how far a flight pulls back.
 const interpolateZoom = zoom as typeof zoom & { rho(r: number): (a: ZoomView, b: ZoomView) => ZoomInterpolator }
 const TRAVEL = 1.15
@@ -84,7 +84,7 @@ export function fly(play: () => void) {
     // Room is left for the closing words: at the left on a wide window, at the bottom on a phone.
     const phone = vw < 760
     const s = phone ? 0.128 : Math.min(0.8 / (x1 - x0), 0.86 / (y1 - y0))
-    whole = { x: ((x0 + x1) / 2 - (phone ? 0 : 0.085 / s)) * vw, y: ((y0 + y1) / 2 + (phone ? 0.16 : -0.022) / s) * vh, w: vw / s }
+    whole = { x: ((x0 + x1) / 2 - (phone ? 0 : 0.115 / s)) * vw, y: ((y0 + y1) / 2 + (phone ? 0.16 : -0.022) / s) * vh, w: vw / s }
     const spots = [...stops.map((p) => [(p.x + 0.5) * vw, (p.y + 0.5) * vh, vw] as [number, number, number]), [whole.x, whole.y, whole.w] as [number, number, number]]
     legs = stops.map((_, i) => interpolateZoom.rho(0.9)(spots[i], spots[i + 1]))
     wires()
@@ -102,7 +102,7 @@ export function fly(play: () => void) {
     lines.length = 0
     const gen = rough.generator()
     const side = (s: Stop, dx: number, dy: number) => ({ x: (s.x + 0.5 + dx * 0.5) * vw, y: (s.y + 0.5 + dy * 0.5) * vh })
-    const DIRS: [number, number, number, number][] = [[1, 0, -1, 0], [0.7, 1, 0.1, -1], [0.2, 1, 0.2, -1], [0, 1, 0, -1], [-1, 0, 1, 0], [-1, 0, 1, 0], [-0.3, -1, 0.3, 1], [0, -1, 0, 1], [0, -1, 0, 1]]
+    const DIRS: [number, number, number, number][] = [[1, 0, -1, 0], [0.7, 1, 0.1, -1], [0.2, 1, 0.2, -1], [0.2, 1, 0.2, -1], [0, 1, 0, -1], [-1, 0, 1, 0], [-1, 0, 1, 0], [-1, 0, 1, 0], [0.5, -1, -0.3, 1], [-0.3, -1, 0.3, 1], [0, -1, 0, 1], [0, -1, 0, 1]]
     DIRS.forEach(([ax, ay, bx, by], i) => {
       const [a, b] = [side(stops[i], ax * 1.03, ay * 1.03), side(stops[i + 1], bx * 1.06, by * 1.06)]
       const [hx, hy] = [Math.abs(ax) === 1 ? ax : 0, Math.abs(ay) === 1 ? ay : 0]
@@ -126,8 +126,8 @@ export function fly(play: () => void) {
   // Loose things left between the places, to fly past.
   const BITS: [string, number, number, number][] = [
     ['<p class="note">Sun up. Start anywhere</p>', 1.18, 0.12, 190], ['<img src="eagle.webp" alt="">', 2.86, 0.02, 250], ['<p class="scrawl">down here</p>', 3.02, 0.72, 220],
-    ['<img src="bootprint.webp" alt="">', 4.02, 2.18, 230], ['<p class="note">Night shift. The agent keeps going</p>', 3.45, 2.2, 210], ['<img src="flag.webp" alt="">', 2.86, 4.02, 260], ['<p class="scrawl">left, then left again</p>', 2.78, 4.8, 330],
-    ['<p class="note">Pin what matters</p>', 1.3, 4.2, 180], ['<p class="scrawl">what does it cost?</p>', 1.22, 4.75, 300], ['<p class="note">Keep it light</p>', -0.5, 3.92, 170], ['<p class="scrawl">almost home</p>', -1.35, 2.62, 240],
+    ['<img src="bootprint.webp" alt="">', 4.02, 2.18, 230], ['<p class="note">Night shift. The agent keeps going</p>', 3.45, 2.2, 210], ['<img src="flag.webp" alt="">', 2.86, 4.02, 260], ['<p class="scrawl">left, then left again</p>', 2.78, 6.5, 330],
+    ['<p class="note">Pin what matters</p>', 1.47, 5.98, 180], ['<p class="scrawl">what does it cost?</p>', 0.3, 5.3, 300], ['<p class="note">Keep it light</p>', -0.5, 3.92, 170], ['<p class="scrawl">almost home</p>', -1.35, 2.62, 240],
   ]
   const bits = () => {
     const box = $('bits')
@@ -227,9 +227,9 @@ export function fly(play: () => void) {
     if (root.dataset.theme !== theme) root.dataset.theme = theme
     ground?.draw(v, night, now / 1000, 1 - (1 - clamp((now - born) / 1900)) ** 4)
     for (const l of lines) l.el.style.strokeDashoffset = `${l.len * (1 - clamp((pos - stops[l.i].to + 0.25) / 1))}`
-    const c = stops[5]
+    const c = stops[ids.indexOf('cost')]
     text.draw(clamp((pos - c.from - 0.3) / (c.hold - 0.65)))
-    const load = stops[6]
+    const load = stops[ids.indexOf('load')]
     $('rows').style.setProperty('--k', String(clamp((pos - load.from + 0.6) / 0.6)))
     all.style.setProperty('--k', String(clamp((pos - last + 0.3) / 0.3)))
     all.classList.toggle('on', pos > last - 0.3)

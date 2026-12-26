@@ -25,7 +25,7 @@ An agent's edit takes the same road. `src/agent.ts` turns its request into ops f
 
 In the chat, Claude Code also sends the words of a request while it is still writing them. `src/draft.ts` reads the unfinished part, and the page shows it as a sketch. A sketch is never saved, sits in the same sandbox as any frame, and its script tags do not run. It goes away when the real thing arrives.
 
-On a canvas with more than 200 things, `web/cull.ts` hides the shapes, notes and arrows that are out of sight. Frames are never hidden, because their scripts go on.
+On a canvas with more than 200 things, `web/cull.ts` hides the shapes, notes and arrows that are out of sight. Frames are not hidden, because their scripts go on. They rest in another way, [see below](#keeping-it-light-for-the-computer).
 
 ## What is on disk
 
@@ -36,7 +36,7 @@ On a canvas with more than 200 things, `web/cull.ts` hides the shapes, notes and
 | `project/canvas/values.json` | What people set in frames, and the values frames send |
 | `project/canvas/.local.json` | The log and chats. Private to this computer, and ignored by git |
 | `project/canvas/.chat/` | Pictures given to the agent, and how the canvas was at the last messages. Private too |
-| `project/canvas/.versions/2/` | A copy of the canvas to try something else in, with the same files inside. Written `project/canvas~2` ([decision 11](decisions/0011-versions-are-copies.md)) |
+| `project/canvas/.versions/2/` | A copy of the canvas to try something else in, with the same files inside. Written `project/canvas~2` ([decision 12](decisions/0012-versions-are-copies.md)) |
 | `project/design.css`, `project/notes.md`, `project/assets/` | The look, the memory, added files |
 
 `upgrade` in `src/store.ts` opens canvases made by older versions. Undo history lives in memory only.
@@ -59,6 +59,33 @@ They are kept apart from `canvas.json`, and are not steps to undo.
 - Previews of web links refuse addresses on your computer or local network (`src/links.ts`).
 - Agents started by the chat get Skitter's tools and web search, and nothing else (`src/brains.ts`). They stay open between messages, with the same limits ([decision 10](decisions/0010-chat-stays-open.md)).
 - Several agents answering side by side can add things, but only change what they made themselves (`Board.fence`). An agent in a version cannot reach the original by its old name (`homeOf` in `src/chat.ts`).
+
+## A canvas in one file
+
+`npm run build` also makes `dist/sent.html`: the same page as the app, in a single file. `src/send.ts` puts a canvas or a whole project in it as JSON. When that file is opened, `web/sent.ts` answers everything the page would ask the server, from what is in the file, so the rest of `web/` does not know the difference. Frames get their page from `src/page.ts`, the same one the server uses, with the same walls.
+
+`unpack` in `src/send.ts` makes a new project out of such a file. It checks every address in it, because anyone can write one.
+
+## Keeping it light for the computer
+
+`web/pace.ts` decides how often each frame draws. It looks again 90 ms after the camera, the pointer or the canvas changes.
+
+| On the screen | Draws |
+|---|---|
+| In use, under the pointer, on the slide, making sound, or used in the last minute | as often as it likes |
+| One of the 4 biggest, with a longest side of 420 pixels or more | as often as it likes |
+| 180 pixels or more | 12 times a second |
+| 40 to 180 pixels | 6 times a second |
+| Smaller, or out of sight | not at all. 6 times a second if someone used it before |
+
+- **Awake before you arrive.** `Camera.heading` is where a flight ends. A frame counts as in view when it is in view now or will be there.
+- **Inside the frame**, `src/frame.js` puts its own `requestAnimationFrame` in front of the browser's. Slow frames share one beat, by the computer's clock. Each on its own beat would make the browser put the screen together again for every one of them.
+- **Standing still.** The frame's `performance.now` and its CSS and SVG animations stop too, and go on from there. `Date.now` and timers go on, so clocks stay right.
+- **Leaving memory**, only in the desktop app and only with 7 frames or more. While a frame stands clear on the screen, the app takes a picture of it. After 30 seconds further than one screen away, the picture takes its place. It never happens to a frame that was touched, makes sound, or has an arrow. A frame that is changed comes back by itself, so its size and errors are known.
+- **Always at full speed**: pictures for agents (`see`), and what is being presented.
+- **Turning it off**: `Ctrl K`, "Let every frame run at full speed". It is remembered in the browser as `skitter-pace`.
+
+Shapes, notes and arrows have nothing to do with this. `web/cull.ts` hides those when they are out of sight on a full canvas.
 
 ## Keeping it light for agents
 

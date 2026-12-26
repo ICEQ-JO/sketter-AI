@@ -1,6 +1,8 @@
+import { PACK, packed } from './sent.ts'
+
 export const SHOT = new URLSearchParams(location.search).get('shot')
 /** The address of an uploaded file. */
-export const fileUrl = (w: { project: string }, src: string) => (/^https?:/.test(src) ? src : `/files/${w.project}/${encodeURIComponent(src)}`)
+export const fileUrl = (w: { project: string }, src: string) => (/^https?:/.test(src) ? src : PACK ? packed(src) : `/files/${w.project}/${encodeURIComponent(src)}`)
 // Georgian is left alone: its capitals are a second alphabet that many fonts do not have.
 export const pretty = (s: string) => s.replace(/-/g, ' ').replace(/^(?!\p{Script=Georgian})./u, (c) => c.toUpperCase()).replace(/(?<![\p{L}\p{N}_])(ai|api|dns|ui|ux|css|html|mcp|sql|http)(?![\p{L}\p{M}\p{N}_])/giu, (w) => w.toUpperCase())
 export type Say = (text: string, action?: { name: string; run: () => void }) => void

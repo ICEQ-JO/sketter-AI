@@ -16,6 +16,8 @@ export class Camera {
   onChange = () => {}
   /** Space the floating panels take, so nothing is centered behind them. */
   inset = { l: 0, t: 0, r: 0, b: 0 }
+  /** Where a flight ends, while it is on its way. */
+  heading: (Rect & { k: number }) | null = null
   private frame = 0
   private settle = 0
 
@@ -50,7 +52,7 @@ export class Camera {
     if (this.scale !== this.k) this.world?.style.setProperty('--ik', String(1 / (this.scale = this.k)))
   }
 
-  stop = () => (cancelAnimationFrame(this.frame), void (this.rest = null))
+  stop = () => (cancelAnimationFrame(this.frame), (this.heading = null), void (this.rest = null))
 
   /** Travel that is still to come: pixels on screen, and zoom around a point. */
   private rest: { x: number; y: number; z: number; px: number; py: number; ms: number; t: number } | null = null
@@ -135,6 +137,7 @@ export class Camera {
     const { l, t: top, r: right, b: bottom } = this.inset
     const k = Math.max(0.02, Math.min(max, Math.max(80, b.width - l - right - pad * 2) / Math.max(1, r.w), Math.max(80, b.height - top - bottom - pad * 2) / Math.max(1, r.h)))
     const path = interpolateZoom([this.x, this.y, b.width / this.k], [r.x + r.w / 2 + (right - l) / 2 / k, r.y + r.h / 2 + (bottom - top) / 2 / k, b.width / k])
+    this.heading = { x: r.x + r.w / 2 - b.width / 2 / k, y: r.y + r.h / 2 - b.height / 2 / k, w: b.width / k, h: b.height / k, k }
     const time = now || calm() ? 0 : Math.min(1100, Math.max(260, path.duration * 0.6))
     const start = performance.now()
     const step = (t0: number) => {
@@ -145,6 +148,7 @@ export class Camera {
       this.k = b.width / w
       this.apply()
       if (t < 1) this.frame = requestAnimationFrame(step)
+      else this.heading = null
     }
     if (time) this.frame = requestAnimationFrame(step)
     else step(start)

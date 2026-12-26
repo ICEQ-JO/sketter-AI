@@ -295,6 +295,8 @@ test('pictures stay inside the canvas folder and go with the thread', async () =
   const r = chat.ask(b, { pics: [name, 'no.png'] }, port)
   await idle(b, r.chat)
   assert.deepEqual(thread(b, r.chat).msgs[0].pics, [name])
+  const told = fs.readFileSync(path.join(process.env.SKITTER_FAKE_DIR!, `claude-${thread(b, r.chat).session}.json`), 'utf8')
+  assert.ok(told.includes(`Pictures with this message: \\"${name}\\"`))
   chat.remove(b, r.chat, port)
   assert.ok(!fs.existsSync(chat.picture(b, name)))
 })

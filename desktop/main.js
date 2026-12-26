@@ -220,6 +220,8 @@ const say = (message, detail) => asked && ((asked = false), dialog.showMessageBo
 function updates() {
   const ours = (e) => e.senderFrame?.origin === BASE && e.senderFrame === win?.webContents.mainFrame
   ipcMain.handle('news', (e) => (ours(e) ? news : null))
+  // A picture of a part of our own window, for a frame that is about to leave memory.
+  ipcMain.handle('snap', async (e, r) => ours(e) && [r?.x, r?.y, r?.w, r?.h].every(Number.isFinite) ? (await win.webContents.capturePage({ x: Math.round(r.x), y: Math.round(r.y), width: Math.max(1, Math.round(r.w)), height: Math.max(1, Math.round(r.h)) })).toJPEG(82) : null)
   ipcMain.on('menu', (e, x, y) => ours(e) && Menu.getApplicationMenu().popup({ window: win, x: Math.round(+x), y: Math.round(+y) }))
   ipcMain.on('dark', (e, dark) => {
     if (!ours(e) || typeof dark !== 'boolean') return

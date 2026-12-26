@@ -22,6 +22,15 @@ Pick who answers next to the message box: [Claude Code](https://claude.com/claud
 - **Undo what this drew** takes back one reply, also an older one. What you and others did since stays. It works for the last eight replies that drew something, until Skitter restarts.
 - **Try 3 ways** asks three agents at once. Their drawings stand side by side, each with a name that says how it differs. **Keep** the one you like, and bring the others back if you change your mind. Or ask for a mix. Three agents also use three times the tokens.
 
+#### Showing it a picture
+
+Paste a picture into the chat box, drop it there, or press the picture button. This works on the first page too. Up to six go with one message. Then say what it is for, or pick one of the buttons:
+
+- **Use this style** takes its colors, type, shapes and mood, and gives the whole project that look. You can also start from **Look**, then **Take it from a picture**.
+- **Rebuild it here** makes what the picture shows out of real things you can change.
+
+A picture that is on the canvas already works too: select it and ask. Pictures you send are kept in the project's `assets` folder, and go to the agent you use.
+
 ### Any agent through MCP
 
 The easy way is to let the agent do it. Paste this into any agent that can run commands:
@@ -115,7 +124,7 @@ Press `F` to follow a link. `#project/canvas/item` in the address bar leads stra
 
 - **Shapes and arrows**: hand-drawn or clean, nine shapes, five fills. Arrows connect to anything, including frames, videos and files.
 - **Sections**: move a section and its contents move too. See [Presenting](#presenting).
-- **Frames**: anything HTML, CSS and JavaScript can draw. Each runs sandboxed, away from the app and your files.
+- **Frames**: anything HTML, CSS and JavaScript can draw. Each runs sandboxed, away from the app and your files. Small ones move a little less often to save power, and what you look at or use runs at full speed. To turn that off, press `Ctrl K` and choose "Let every frame run at full speed".
 - **Links**: YouTube, X, LinkedIn posts, Vimeo, Loom, Figma, Spotify, SoundCloud, TikTok, Instagram, Reddit, Google Maps, Google Docs, CodePen. A PDF link becomes the PDF. Any other website is a page you click and use: scroll it, follow its links, fill in its forms. **Card** makes it small, and **Reader** keeps a copy of its words beside it. Many sites refuse to be shown inside another page. The desktop app opens them anyway, and in a browser you get a picture that scrolls. Videos, embeds and websites load only when you click them, so many of them stay light.
 - **Files**: PDF with selectable text, DOCX, images, video, audio, HTML, Markdown, CSV tables, text and code. PPTX and XLSX need LibreOffice installed. Search looks inside them.
 - **Notes, text and pen drawings.**
@@ -162,6 +171,18 @@ Press `Shift+P` or Present. The canvas itself becomes the plan: every stop has a
 - Click into a website and it gets your keys, so you can type. Move the pointer off it and the arrow keys and clicker turn slides again.
 - An agent can set up the talk for you: ask it what to show and in which order.
 - An agent can keep working on the canvas meanwhile. A slide that listens for clicks keeps them.
+
+### Books
+
+Open a project from the first page to see its canvases as chapters. Drag them into order, or use `Alt` + left and right arrow. **Present all** goes through every chapter as one talk, and a small bar on each canvas leads to the one before and after.
+
+### Sending a canvas
+
+Press Send on a canvas, or on a project for all of its chapters. You get one HTML file to mail, message or put on any website. It opens in a browser without Skitter: look around, use the frames, present. Nothing in it can be changed.
+
+- Your chats, your notes for agents and your marks are not in it. Everything else on the canvas is, so look at it before you send it.
+- YouTube plays on its own page, a Word file is a download, and websites and posts need the internet.
+- To change it, drop the file on the first page of Skitter. It becomes a new project of your own. Frames in it run sealed off, as they always do.
 
 ### Finding your way
 

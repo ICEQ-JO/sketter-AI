@@ -1,4 +1,4 @@
-# 11. Another way is a copy of the canvas
+# 12. Another way is a copy of the canvas
 
 **Decided.** Going another way from a message copies the canvas together with the thread. The copy is a **version**: it stands as a tab above the canvas, and can take the place of the original or be deleted. Trying 3 ways is one reply in one thread, with a drawing for each way and **Keep** on each of them.
 

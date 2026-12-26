@@ -10,7 +10,7 @@ import { Composer, take, type Asking } from './chat/composer.tsx'
 import { Flow } from './chat/flow.tsx'
 import { Live, readable, type Act, type Again } from './chat/message.tsx'
 import { Queue } from './chat/queue.tsx'
-import { deleting, draftKey, jump, look, meet, setDraft, unremove, unseen, useStore } from './chat/store.ts'
+import { deleting, draftKey, draftOf, jump, look, meet, setDraft, unremove, unseen, useStore } from './chat/store.ts'
 import { Threads } from './chat/threads.tsx'
 import { goVersion } from './versions.tsx'
 import type { Say } from './util.ts'
@@ -225,7 +225,7 @@ function Bar({ p, chat, show, use, drops, over, below, composer }: { p: Props; c
             </div>
           </div>
         )}
-        {p.blank && !chat && p.ready && <div className="ideas">{IDEAS.slice(0, 3).map((i) => <button type="button" key={i} onClick={() => use(i)}>{i}</button>)}</div>}
+        {p.blank && !chat && p.ready && !draftOf(draftKey(p.where)).pics.length && <div className="ideas">{IDEAS.slice(0, 3).map((i) => <button type="button" key={i} onClick={() => use(i)}>{i}</button>)}</div>}
       </div>
       {working && <Wave />}
       {below}
