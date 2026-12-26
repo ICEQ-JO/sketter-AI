@@ -621,7 +621,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
   const sendMark = async (text: string) => {
     const id = await saveMark(text)
     const free = !state?.chats.some((c) => c.id === chat && c.busy)
-    const r = id && (await post<{ chat: string }>('chat', { ...where, chat: free ? (chat ?? undefined) : undefined, text: '', marks: [id], ...brainNow() }))
+    const r = id && (await post<{ chat: string }>('chat', { ...where, chat: free ? (chat ?? undefined) : undefined, text: '', marks: [id], ...brainNow(free ? state?.chats.find((c) => c.id === chat) : undefined) }))
     if (r) setChat(r.chat)
   }
 
@@ -679,9 +679,10 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       p = { x: p.x + (size?.w ?? 760) + 60, y: p.y }
     }
     setBusy('')
-    if (!ids.length) return
+    if (!ids.length) return ids
     setSel(ids)
     setTimeout(() => fit(ids), 80)
+    return ids
   }
   const addFrame = async (w: number, h: number, title: string) => {
     setPop(null)
@@ -1517,7 +1518,7 @@ export function Board({ where, info, open, refresh, say }: { where: Where; info:
       </div>
       <input ref={fileInput} type="file" multiple hidden onChange={(e) => (addFiles([...e.target.files!]), (e.target.value = ''))} />
       {!quiet && (
-        <ChatPanel where={where} chats={state.chats} ready={info.chat} docked={chatOn} setDocked={(v) => (setChatOn(v), localStorage.setItem('skitter-dock', v ? '1' : '0'))} width={dockW} setWidth={(w) => (setDockW(Math.round(w)), localStorage.setItem('skitter-dock-w', String(Math.round(w))))} goName={goName} onConnect={() => setDialog('connect')} marks={marks.map((m) => m.id)} blank={!all.length && !sketches.some((d) => d.items.length)} about={chosen.map((i) => ({ id: i.id, title: linkName(i) === i.id ? kindOf(i.type) : linkName(i).slice(0, 40) }))} pick={pick} open={chat} setOpen={setChat}
+        <ChatPanel where={where} chats={state.chats} ready={info.chat} docked={chatOn} setDocked={(v) => (setChatOn(v), localStorage.setItem('skitter-dock', v ? '1' : '0'))} width={dockW} setWidth={(w) => (setDockW(Math.round(w)), localStorage.setItem('skitter-dock-w', String(Math.round(w))))} goName={goName} onConnect={() => setDialog('connect')} marks={marks.map((m) => m.id)} blank={!all.length && !sketches.some((d) => d.items.length)} about={chosen.map((i) => ({ id: i.id, title: linkName(i) === i.id ? kindOf(i.type) : linkName(i).slice(0, 40) }))} pick={pick} open={chat} setOpen={setChat} onFiles={(files) => addFiles(files)}
           onDrop={(id) => (leave(), setSel(id ? sel.filter((s) => s !== id) : []))} onClearPick={() => setPick(null)} onGo={(id) => { const a = parts.find((x) => x.id === id) ?? find(id); if (a) visit(a) }} />
       )}
       {!SHOT && <PeekCard where={where} off={!!inside || moving || step !== null} />}

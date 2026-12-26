@@ -88,6 +88,7 @@ export type Chat = {
   queue?: (Said & { id: string })[] // sent while it was working, waiting for their turn
   held?: boolean // the queue waits for the person, because a turn was stopped or failed
   from?: { chat: string; msg: string } // forked from that thread: the last message they share
+  fork?: { session: string; after?: string; before?: string } // the agent has not made its own copy yet
   way?: { group: string; n: number; of: number } // one of several directions tried side by side
 }
 

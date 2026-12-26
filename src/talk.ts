@@ -1,6 +1,11 @@
 // A conversation with an agent that stays open, so it can be steered, stopped and forked.
 import type { Brain, Effort, Tokens } from './types.ts'
-import type { Link } from './brains.ts'
+import { majorOf, programOf, type Link } from './brains.ts'
+import { claude } from './talk-claude.ts'
+import { codex } from './talk-codex.ts'
+import { oneShot } from './talk-once.ts'
+import { opencode } from './talk-opencode.ts'
+import { Unable } from './talk-proc.ts'
 
 /** What an agent says while it works, in one shape for all of them. */
 export type Heard = {
@@ -35,3 +40,21 @@ export type Start = {
   gone(why: string): void
 }
 export type Open = (brain: Brain, s: Start) => Promise<Talk>
+
+export const open: Open = async (brain, s) => {
+  const once = () => oneShot(brain, s)
+  const p = programOf(brain)
+  if (!p) throw new Error('That agent is not on this computer.')
+  // Version 1 of OpenCode has no way to stay open.
+  if (brain === 'opencode' && (await majorOf(brain, p)) < 2) return once()
+  try {
+    return await LIVE[brain](s)
+  } catch (e) {
+    // A conversation that is gone is the caller's to handle. Anything else: the old way still works.
+    if (e instanceof Unable) throw e
+    console.error(`${brain} did not stay open, so it starts once for each message: ${(e as Error).message}`)
+    return once()
+  }
+}
+const LIVE: Record<Brain, (s: Start) => Promise<Talk>> = { claude, codex, opencode }
+
