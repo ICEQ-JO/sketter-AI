@@ -127,7 +127,7 @@ describe('the chat', () => {
     await page.waitForSelector('#ask')
     await soon(async () => assert.equal(await page.$eval('#ask', (e) => (e as HTMLTextAreaElement).value), 'half a thought'))
     await page.focus('#ask')
-    await press('Control a')
+    await page.evaluate(() => (document.activeElement as HTMLTextAreaElement).select()) // Ctrl+A does not do this on a Mac
     await press('Backspace')
   })
 
@@ -161,7 +161,7 @@ describe('the chat', () => {
   step('makes a new version of an edited message, and goes between them', async () => {
     await page.$eval('.msg.user [aria-label="Edit"]', (e) => (e as HTMLElement).click())
     await page.waitForSelector('.edit textarea:focus')
-    await press('Control a')
+    await page.evaluate(() => (document.activeElement as HTMLTextAreaElement).select()) // Ctrl+A does not do this on a Mac
     await page.keyboard.type('hello again')
     await press('Enter')
     await says(reply, 'ok: hello again')
