@@ -2,7 +2,7 @@
 
 What people will notice in each version. The newest is first.
 
-## Next
+## 0.8.1, 26 December 2026
 
 - OpenCode in the chat: the list shows only models that can draw, says which are free, and is complete each time. OpenCode's own free models only work inside OpenCode, so they are greyed out. When your usual model is one of those, Default is too.
 - When the service behind a model has a problem, the chat says so and what to do.
