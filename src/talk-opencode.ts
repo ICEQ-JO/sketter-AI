@@ -1,8 +1,7 @@
-// OpenCode 2 stays open as its own local server, one for each conversation, with a password made for it.
-// It listens on 127.0.0.1 only, and ends when its input closes, so it never outlives Skitter.
-import { randomBytes } from 'node:crypto'
+// OpenCode 2 stays open as its own local server, one for each conversation.
 import { command, desk, modelName, plainError, programOf, skitterTool } from './brains.ts'
-import { beat, child, steers, turns, Unable } from './talk-proc.ts'
+import { about, here, serve } from './opencode.ts'
+import { beat, steers, turns, Unable } from './talk-proc.ts'
 import type { Say, Start, Talk } from './talk.ts'
 
 const body = (s: Say) => ({ text: s.text, ...(s.pics?.length && { files: s.pics.map((p, i) => ({ uri: `data:${p.mime};base64,${p.data}`, name: `picture-${i + 1}.${p.mime.split('/')[1]}` })) }) })
@@ -11,11 +10,9 @@ const toolName = (n: string) => TOOL[n] ?? skitterTool(n)
 
 export async function opencode(s: Start): Promise<Talk> {
   const c = await command('opencode', s.link)
-  const password = randomBytes(24).toString('hex')
   const turn = turns(s.on)
   const steer = steers(turn.tell)
   const events = new AbortController()
-  let url = ''
   let session = ''
   let closed = false
   let open = false
@@ -30,38 +27,15 @@ export async function opencode(s: Start): Promise<Talk> {
   const fate = new Map<string, boolean>()
   const decided = new Map<string, () => void>()
   const decide = (id: string, read: boolean) => (fate.set(id, read), decided.get(id)?.(), steer.settle(id, read))
-  let ready: (v: boolean) => void
-  const listening = new Promise<boolean>((yes) => {
-    const slow = setTimeout(() => yes(false), 30_000)
-    ready = (v) => (clearTimeout(slow), yes(v))
+  const { p, up, api, events: hear } = serve(programOf('opencode')!, c.env, (why) => {
+    clearTimeout(stuck)
+    failed = why
+    events.abort()
+    steer.drop()
+    if (closed) return
+    turn.done(stopping ? {} : { error: why })
+    if (open) s.gone(why)
   })
-
-  const p = child({ command: c.command, args: [...programOf('opencode')!.before, 'serve', '--hostname', '127.0.0.1', '--port', '0', '--stdio'], env: { ...c.env, OPENCODE_SERVER_PASSWORD: password } }, {
-    line(m) {
-      if (m.url) (url = m.url), ready(true)
-    },
-    exit(why) {
-      clearTimeout(stuck)
-      ready(false)
-      failed = why
-      events.abort()
-      steer.drop()
-      if (closed) return
-      turn.done(stopping ? {} : { error: why })
-      if (open) s.gone(why)
-    },
-  })
-  const auth = { authorization: 'Basic ' + Buffer.from(`opencode:${password}`).toString('base64') }
-  async function api(method: string, path: string, data?: object): Promise<any> {
-    const r = await fetch(`${url}/api${path}`, { method, headers: { ...auth, 'content-type': 'application/json' }, body: data && JSON.stringify(data), signal: AbortSignal.timeout(30_000) })
-    const text = await r.text()
-    if (!r.ok) {
-      let why = text.slice(0, 300)
-      try { why = JSON.parse(text).message ?? why } catch {}
-      throw Object.assign(new Error(why || `OpenCode answered ${r.status}`), { status: r.status })
-    }
-    return text ? JSON.parse(text) : {}
-  }
   const at = () => `/session/${session}`
   /** Take a waiting message out. True when it had not been read. The reply to this is the same either way. */
   async function unqueue(id: string) {
@@ -115,7 +89,7 @@ export async function opencode(s: Start): Promise<Talk> {
   const names = new Map<string, string>()
 
   async function listen() {
-    const r = await fetch(`${url}/api/event`, { headers: auth, signal: events.signal })
+    const r = await hear(events.signal)
     if (!r.ok || !r.body) throw new Error(`OpenCode answered ${r.status}`)
     let first!: () => void
     const connected = new Promise<void>((yes, no) => ((first = yes), setTimeout(() => no(new Error('OpenCode sent no events')), 15_000).unref()))
@@ -159,21 +133,20 @@ export async function opencode(s: Start): Promise<Talk> {
   }
 
   try {
-    if (!(await listening)) throw new Error(failed ?? 'OpenCode did not start its server.')
+    await up()
     await listen()
     // The walls are the agent's rules. Without them this would be an agent with a shell and files.
-    const here = `?location[directory]=${encodeURIComponent(desk())}`
     const name = modelName(s.model)
     const ref = name?.includes('/') ? { providerID: name.slice(0, name.indexOf('/')), id: name.slice(name.indexOf('/') + 1).split('#')[0] } : undefined
     let rules: { action: string; resource: string; effect: string }[] | undefined
     for (let tries = 0; !rules && tries < 20; tries++) {
-      rules = (await api('GET', `/agent${here}`)).data.find((a: any) => a.id === 'skitter')?.permissions
+      rules = (await api('GET', `/agent${here()}`)).data.find((a: any) => a.id === 'skitter')?.permissions
       if (!rules) await new Promise((r) => setTimeout(r, 100))
     }
     const shut = (rules ?? []).map((r) => `${r.action} ${r.resource} ${r.effect}`).lastIndexOf('* * deny')
     if (shut < 0 || rules!.slice(shut).some((r) => r.effect !== 'deny' && !/^(skitter_\*|webfetch|websearch)$/.test(r.action))) throw new Error('OpenCode did not take the limits it was given')
     // How much it can remember, and which ways of thinking the model has.
-    const info = await (ref ? api('GET', `/model${here}`).then((r) => r.data.find((m: any) => m.id === ref.id && m.providerID === ref.providerID)) : api('GET', `/model/default${here}`).then((r) => r.data)).catch(() => undefined)
+    const info = await about(api, ref).catch(() => undefined)
     window = info?.limit?.context ?? 0
     const model = ref && { ...ref, ...(s.effort && info?.variants?.some((v: any) => v.id === s.effort) && { variant: s.effort }) }
     if (!s.session) session = (await api('POST', '/session', { agent: 'skitter', ...(model && { model }), location: { directory: desk() } })).data.id

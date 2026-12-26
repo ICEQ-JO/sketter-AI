@@ -80,7 +80,8 @@ export type Msg = Said & {
   point?: string // the agent's own name for this place in the conversation, to fork from
 }
 export type Brain = 'claude' | 'codex' | 'opencode'
-export type Model = { id: string; name: string; from?: string }
+/** off: it does not work in the chat. usual: what the agent uses when none is picked. */
+export type Model = { id: string; name: string; from?: string; free?: boolean; off?: boolean; usual?: boolean }
 export const EFFORTS = ['low', 'medium', 'high'] as const
 export type Effort = (typeof EFFORTS)[number]
 /** The session belongs to the agent that made it. */

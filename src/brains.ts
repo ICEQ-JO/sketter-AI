@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { persona } from './guide.ts'
+import { listed } from './opencode.ts'
 import type { Heard as Said } from './talk.ts'
 import type { Brain, Effort, Model, Tokens } from './types.ts'
 
@@ -176,6 +177,11 @@ const opencode: Kind = {
     return out
   },
   async models(p, major) {
+    // Its server knows which models can draw. The plain list of names is the way back.
+    if (major >= 2) {
+      const list = await listed(p).catch(() => [])
+      if (list.length) return list
+    }
     const ids = (await say(p, ['models', ...(major >= 2 ? ['--standalone'] : [])])).split('\n').map((l) => l.trim()).filter((l) => /^[\w.-]+\/\S+$/.test(l))
     return ids.map((id) => ({ id, name: id.slice(id.indexOf('/') + 1).replace(/^~/, ''), from: id.slice(0, id.indexOf('/')) }))
   },
@@ -187,8 +193,10 @@ const opencode: Kind = {
 export function plainError(s: unknown) {
   let t = String(s ?? 'The agent stopped with an error.')
   try { const j = JSON.parse(t); t = String(j.error?.message ?? j.detail ?? j.message ?? t) } catch {}
-  // Its free models refuse anyone who turns its own tools off, and call that a used up limit.
-  return /^Free usage limit reached/.test(t) ? 'OpenCode’s free models do not work in this chat. They need OpenCode’s own tools, and Skitter keeps those off so the agent cannot touch your files. OpenCode calls this a usage limit, but yours may be fine. Pick another model below.' : t
+  // OpenCode keeps its free models for itself, and calls that a used up limit.
+  if (/^Free usage limit reached|free tier can only be used/i.test(t)) return 'OpenCode’s free models only work inside OpenCode, not in this chat. Pick another model below.'
+  if (/^Provider returned error\.?$/.test(t)) return 'The service that runs this model had a problem. Try again, or pick another model below.'
+  return t
 }
 
 const KINDS: Record<Brain, Kind> = { claude, codex, opencode }

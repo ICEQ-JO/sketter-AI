@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { plainError } from '../src/brains.ts'
+import { models, plainError } from '../src/brains.ts'
 import { open, type Heard, type Say, type Start, type Talk } from '../src/talk.ts'
 import type { Brain } from '../src/types.ts'
 
@@ -235,9 +235,29 @@ test('no program outlives a Skitter that is killed', { skip: process.platform ==
   await until(() => mine.every((x) => !alive(x.pid)), 'a program was left running')
 })
 
-test('OpenCode: a free model that turns our limits down is not called a used up allowance', () => {
+test('OpenCode: the list has the models that can draw, once all of them are in', async () => {
+  process.env.SKITTER_FAKE_LATE = '400'
+  process.env.SKITTER_FAKE_USUAL = '1'
+  try {
+    assert.deepEqual(await models('opencode'), [
+      { id: 'fake/small:free', name: 'small:free', from: 'fake', free: true },
+      { id: 'fake/fake-model', name: 'fake-model', from: 'fake' },
+      { id: 'opencode/big-pickle', name: 'big-pickle', from: 'opencode', off: true, usual: true },
+    ])
+    // Asked too early, it would not know how much the model can remember.
+    const c = await talk('opencode', { model: 'fake/fake-model' })
+    await c.ask('hello')
+    assert.ok(c.last('full') > 0)
+    c.close()
+  } finally {
+    delete process.env.SKITTER_FAKE_LATE
+    delete process.env.SKITTER_FAKE_USUAL
+  }
+})
+
+test('OpenCode: a free model that only works inside it is not called a used up allowance', () => {
   const said = plainError('Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.')
-  assert.match(said, /do not work in this chat/)
+  assert.match(said, /only work inside OpenCode/)
   assert.match(said, /Pick another model/)
   assert.equal(plainError('{"error":{"message":"Rate limited"}}'), 'Rate limited')
 })
