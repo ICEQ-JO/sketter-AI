@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { plainError } from '../src/brains.ts'
 import { open, type Heard, type Say, type Start, type Talk } from '../src/talk.ts'
 import type { Brain } from '../src/types.ts'
 
@@ -232,4 +233,11 @@ test('no program outlives a Skitter that is killed', { skip: process.platform ==
   assert.equal(mine.length, 3)
   p.kill('SIGKILL')
   await until(() => mine.every((x) => !alive(x.pid)), 'a program was left running')
+})
+
+test('OpenCode: a free model that turns our limits down is not called a used up allowance', () => {
+  const said = plainError('Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.')
+  assert.match(said, /do not work in this chat/)
+  assert.match(said, /Pick another model/)
+  assert.equal(plainError('{"error":{"message":"Rate limited"}}'), 'Rate limited')
 })

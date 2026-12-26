@@ -22,6 +22,7 @@ What people will notice in each version. The newest is first.
 - Edit a message, try again, or fork from any point. The old thread is kept, and arrows go between the versions.
 - Undo what any of the last eight replies drew, not only the last one. What came after stays.
 - Try 2 or 3 ways: several agents draw their own version side by side, and you keep one.
+- OpenCode's free models do not work in the chat, and it now says why instead of blaming your usage limit.
 - Choose how hard the agent thinks, and see when its memory is almost full.
 - Each step of a reply leads to its place on the canvas. Threads can be searched and renamed, and a deleted one can be brought back for a moment.
 - What you were writing is still there after a reload.

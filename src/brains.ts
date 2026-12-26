@@ -185,8 +185,10 @@ const opencode: Kind = {
 
 /** Some wrap the reason in JSON. */
 export function plainError(s: unknown) {
-  const t = String(s ?? 'The agent stopped with an error.')
-  try { const j = JSON.parse(t); return String(j.error?.message ?? j.detail ?? j.message ?? t) } catch { return t }
+  let t = String(s ?? 'The agent stopped with an error.')
+  try { const j = JSON.parse(t); t = String(j.error?.message ?? j.detail ?? j.message ?? t) } catch {}
+  // Its free models refuse anyone who turns its own tools off, and call that a used up limit.
+  return /^Free usage limit reached/.test(t) ? 'OpenCode’s free models do not work in this chat. They need OpenCode’s own tools, and Skitter keeps those off so the agent cannot touch your files. OpenCode calls this a usage limit, but yours may be fine. Pick another model below.' : t
 }
 
 const KINDS: Record<Brain, Kind> = { claude, codex, opencode }
