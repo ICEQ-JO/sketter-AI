@@ -103,7 +103,8 @@ export function BrainPicker({ chat }: { chat?: Chat }) {
   if (!now) return null
   const list = got?.brain === tab ? got : null
   const words = q.toLowerCase().split(/\s+/).filter(Boolean)
-  const shown = (list?.models ?? []).filter((m) => words.every((w) => `${m.name} ${m.id}`.toLowerCase().includes(w)))
+  const shown = (list?.models ?? []).filter((m) => words.every((w) => `${m.name} ${m.id} ${m.free ? 'free' : ''}`.toLowerCase().includes(w)))
+  const first = shown.find((m) => !m.off)
   const mine = () => chat && moved.add(chat.id)
   const back = () => box.current?.querySelector('button')?.focus()
   const pick = (m: Model | null) => (mine(), choose(tab!, m), setOpen(false), setQ(''), back())
@@ -114,9 +115,11 @@ export function BrainPicker({ chat }: { chat?: Chat }) {
     choose(now!, kept, e)
   }
   const on = (id?: string) => tab === now && model === id
-  const row = (m: Model | null) => <button type="button" role="option" key={m?.id ?? ''} aria-selected={on(m?.id)} title={m?.id} onClick={() => pick(m)}><span>{m?.name ?? 'Default'}{!m && <small>What {SHORT[tab!]} normally uses</small>}</span>{on(m?.id) && <Check />}</button>
+  const why = <p>OpenCode’s own free models only work inside OpenCode. Pick another one.</p>
+  const usual = list?.models.find((m) => m.usual)
+  const row = (m: Model | null) => <button type="button" role="option" key={m?.id ?? ''} aria-selected={on(m?.id)} title={m?.id ?? usual?.id} disabled={(m ?? usual)?.off} onClick={() => pick(m)}><span>{m?.name ?? 'Default'}{!m && <small>{usual?.name ?? `What ${SHORT[tab!]} normally uses`}</small>}</span>{m?.free && !m.off && <small>Free</small>}{on(m?.id) && <Check />}</button>
   return (
-    <div className="brain" ref={box} onKeyDown={(e) => { if (e.key === 'Escape' && open) e.stopPropagation(), e.preventDefault(), setOpen(false), back(); if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault(), shown[0] && pick(shown[0]) }}>
+    <div className="brain" ref={box} onKeyDown={(e) => { if (e.key === 'Escape' && open) e.stopPropagation(), e.preventDefault(), setOpen(false), back(); if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault(), first && pick(first) }}>
       <button type="button" className="brain-now" aria-haspopup="dialog" aria-expanded={open} aria-label={`Agent: ${SHORT[now]}, model: ${name ?? 'default'}${effort ? `, thinking: ${HARD[effort]}` : ''}`} title="Choose the agent, model and how hard it thinks" onClick={() => (setTab(now), setQ(''), setOpen(!open))}><b>{SHORT[now]}</b><span>{name ?? 'Default'}{effort && `, ${HARD[effort].toLowerCase()}`}</span><ChevronDown /></button>
       {open && (
         <div className="popover brain-pop" popover="manual" ref={pop} role="dialog" aria-label="Agent and model">
@@ -127,7 +130,9 @@ export function BrainPicker({ chat }: { chat?: Chat }) {
                 {list.models.length > 9 && <label><Search aria-hidden /><input autoFocus value={q} placeholder={`Search ${list.models.length} models`} aria-label="Search models" onChange={(e) => setQ(e.target.value)} /></label>}
                 <div className="models" role="listbox" aria-label="Model">
                   {!words.length && row(null)}
+                  {!words.length && usual?.off && why}
                   {shown.map((m, i) => [m.from && m.from !== shown[i - 1]?.from && <h4 key={`from ${m.from}`}>{m.from}</h4>, row(m)])}
+                  {(words.length || !usual?.off) && shown.some((m) => m.off) && why}
                   {!!words.length && !shown.length && <p>No model called that.</p>}
                 </div>
                 {list.error && <p>Could not get the list of models. {list.error}</p>}
