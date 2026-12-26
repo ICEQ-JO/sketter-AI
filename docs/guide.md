@@ -6,7 +6,22 @@
 
 ### Chat inside the app
 
-Pick who answers next to the message box: [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli) or [OpenCode](https://opencode.ai) (1 or 2), and any model it offers you. You can switch in the middle of a thread. This runs the program already on your computer, so install one and sign in to it once. Skitter never sees your account. In the chat, the agent can use the canvas and search the web, but it cannot run commands or read your files. Ask from the bar at the bottom, or open the chat beside the canvas to read longer answers. Names in a reply take you to that place. Each reply shows its time and tokens, and one button undoes everything it did.
+Pick who answers next to the message box: [Claude Code](https://claude.com/claude-code), [Codex](https://developers.openai.com/codex/cli) or [OpenCode](https://opencode.ai) (1 or 2), and any model it offers you. You can switch in the middle of a thread. This runs the program already on your computer, so install one and sign in to it once. Skitter never sees your account. In the chat, the agent can use the canvas and search the web, but it cannot run commands or read your files. Ask from the bar at the bottom, or open the chat beside the canvas to read longer answers. Names in a reply take you to that place. Each reply shows its time and tokens.
+
+#### While it works
+
+- `Enter` puts your next message in line. You can change it, remove it, or send it now.
+- `Ctrl+Enter` steers: the agent reads it in the middle of its work and changes course. If it was already finishing, your message is simply next.
+- **Stop** ends the turn. What was in line waits until you press Send.
+- Paste, drop or add pictures. Any other file you drop on the chat goes on the canvas, and the agent is told about it.
+
+#### Going another way
+
+- **Edit** a message, press **Try again**, or **Fork from here**. Each makes a new thread that remembers everything up to that point. The old thread stays as it was, and small arrows go between the versions.
+- **Undo what this drew** takes back one reply, also an older one. What you and others did since stays. It works for the last eight replies that drew something, until Skitter restarts.
+- **Try 3 ways** asks three agents at once. Each draws its own version beside the others and cannot change what was there. **Keep this one** removes the rest. Three agents also use three times the tokens.
+
+Forks share one canvas. Only the conversation is copied, not the drawing.
 
 ### Any agent through MCP
 

@@ -68,7 +68,7 @@ const server = http.createServer(async (req, res) => {
 
     // Another site cannot read a reply, but could still load a picture or video from here, or hold a stream open.
     // Browsers say where a request comes from. Agents and the app's own pages pass.
-    if (req.method === 'GET' && (root === 'api' || root === 'files') && /^(cross|same)-site$/.test(String(req.headers['sec-fetch-site']))) return json({ error: 'forbidden' }, 403)
+    if (req.method === 'GET' && (root === 'api' || root === 'files' || root === 'pics') && /^(cross|same)-site$/.test(String(req.headers['sec-fetch-site']))) return json({ error: 'forbidden' }, 403)
 
     if (root === 'frame') {
       const board = store.get(a, b)
@@ -88,6 +88,7 @@ const server = http.createServer(async (req, res) => {
       return res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${store.design(a).replace(/<\/style/gi, '')}</style><style>@layer base{${FRAME_CSS}}</style><script>${FRAME_JS}</script></head><body><script>addEventListener('message', (e) => { if (e.source === parent && typeof e.data?.draft === 'string') document.body.innerHTML = e.data.draft }); parent.postMessage({ sk: 'draft' }, '*')</script></body></html>`)
     }
     if (root === 'files') return file(path.join(store.assets(a), path.basename(b)), req, res, true)
+    if (root === 'pics') return file(chat.picture(store.get(a, b), c), req, res, true)
     if (root !== 'api') {
       const f = path.join(DIST, path.normalize(url.pathname))
       const ok = f.startsWith(DIST + path.sep) && fs.existsSync(f) && fs.statSync(f).isFile()
@@ -138,6 +139,8 @@ const server = http.createServer(async (req, res) => {
       const n = (k: string) => (q.has(k) ? Number(q.get(k)) : undefined)
       return json({ ids: board.apply([await agent.fileOp(board, q.get('name') || 'file', data, { x: n('x'), y: n('y'), w: n('w'), h: n('h'), free: true })], 'user') })
     }
+
+    if (a === 'chat-picture') return json({ name: chat.addPicture(store.get(q.get('project')!, q.get('canvas')!), String(req.headers['content-type']), await body(req, 10e6)) })
 
     let d: any
     try {
@@ -193,16 +196,16 @@ const server = http.createServer(async (req, res) => {
         if (d.text) board.problems.set(d.id, `frame says: ${String(d.text).replace(/[\s\p{Cc}]+/gu, ' ').slice(0, 300)}`)
         else board.problems.delete(d.id)
         return json({ ok: true })
-      case 'chat': return json({ chat: chat.ask(board, d, PORT) })
-      case 'chat-undo': chat.takeBack(board); return json({ ok: true })
       case 'notes': store.setNotes(d.project, String(d.text ?? '')); return json({ ok: true })
-      case 'chat-stop': chat.stop(board, d.chat); return json({ ok: true })
-      case 'chat-delete':
-        chat.stop(board, d.chat)
-        board.side.chats = board.side.chats.filter((x) => x.id !== d.chat)
-        board.saveSide()
-        board.push('user', [])
-        return json({ ok: true })
+      case 'chat': return json(chat.ask(board, d, PORT))
+      case 'chat-fork': return json(chat.fork(board, d, PORT))
+      case 'chat-queue': chat.waiting(board, d, PORT); return json({ ok: true })
+      case 'chat-go': chat.goOn(board, d.chat, PORT); return json({ ok: true })
+      case 'chat-stop': chat.stop(board, d.chat, PORT); return json({ ok: true })
+      case 'chat-undo': chat.takeBack(board, String(d.msg)); return json({ ok: true })
+      case 'chat-keep': chat.keep(board, d.chat, PORT); return json({ ok: true })
+      case 'chat-rename': chat.rename(board, d.chat, d.title); return json({ ok: true })
+      case 'chat-delete': chat.remove(board, d.chat, PORT); return json({ ok: true })
     }
     json({ error: 'not found' }, 404)
   } catch (e) {

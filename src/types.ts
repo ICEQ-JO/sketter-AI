@@ -60,11 +60,37 @@ export type Doc = { items: Item[]; arrows: Arrow[] }
 /** who tells agents apart, so each hears about what the others did. */
 export type Entry = { rev: number; by: By; who?: string; id: string; text: string; content?: boolean; at: number }
 
-export type Msg = { role: By; text: string; steps?: { name: string; detail: string }[]; about?: string[]; marks?: { id: string; text: string; on?: string }[]; error?: boolean; secs?: number; tokens?: { fresh: number; cached: number; out: number }; made?: { id: string; name: string }[]; undo?: boolean; brain?: Brain; model?: string }
+export type Tokens = { fresh: number; cached: number; out: number }
+/** ids: what it was about on the canvas, so people can go there. */
+export type Step = { name: string; detail: string; ids?: string[] }
+/** What a person sends. pics are files in the canvas's .chat folder. */
+export type Said = { text: string; about?: string[]; marks?: { id: string; text: string; on?: string }[]; pics?: string[]; pick?: string }
+export type Msg = Said & {
+  id: string; role: By; at?: number
+  steered?: boolean // said while the agent was working, and heard in the middle of it
+  steps?: Step[]; error?: boolean; stopped?: boolean; secs?: number; tokens?: Tokens
+  made?: { id: string; name: string }[]
+  undo?: boolean // what it did to the canvas can be taken back
+  brain?: Brain; model?: string; effort?: Effort
+  point?: string // the agent's own name for this place in the conversation, to fork from
+}
 export type Brain = 'claude' | 'codex' | 'opencode'
 export type Model = { id: string; name: string; from?: string }
+export const EFFORTS = ['low', 'medium', 'high'] as const
+export type Effort = (typeof EFFORTS)[number]
 /** The session belongs to the agent that made it. */
-export type Chat = { id: string; title: string; brain?: Brain; session?: string; spent?: { fresh: number; cached: number; out: number }; msgs: Msg[]; busy?: boolean; status?: string }
+export type Chat = {
+  id: string; title: string; msgs: Msg[]; at?: number
+  brain?: Brain; model?: string; effort?: Effort
+  session?: string; spent?: Tokens
+  full?: number // how much of the agent's memory is used, 0 to 1
+  busy?: boolean; status?: string
+  queue?: (Said & { id: string })[] // sent while it was working, waiting for their turn
+  held?: boolean // the queue waits for the person, because a turn was stopped or failed
+  from?: { chat: string; msg: string } // forked from that thread: the last message they share
+  fork?: { session: string; after?: string; before?: string } // the agent has not made its own copy yet
+  way?: { group: string; n: number; of: number } // one of several directions tried side by side
+}
 
 /** v maps a frame id to a version, so the browser knows when to reload it. */
 export type State = { project: string; canvas: string; rev: number; doc: Doc; v: Record<string, string>; design: string; notes: string; canUndo: boolean; canRedo: boolean; log: Entry[]; chats: Chat[] }

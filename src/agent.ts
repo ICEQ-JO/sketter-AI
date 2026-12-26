@@ -9,7 +9,7 @@ import { tellValues } from './live.ts'
 import { idOf } from './names.ts'
 import { article, download, nameOf, preview, recognise, CARD, PAGE } from './links.ts'
 import { picture, shoot } from './shot.ts'
-import { arrowName, Oops, SIZES, type Board, type Store } from './store.ts'
+import { agentOf, arrowName, Oops, SIZES, type Board, type Store } from './store.ts'
 import { linkName, linksIn } from './wiki.ts'
 import type { Arrange, Item, Op } from './types.ts'
 
@@ -180,11 +180,12 @@ export function drawing(b: Board, text: string, o: Drawing = {}): Op[] {
   const d = parsed(text)
   if (!d.nodes.length) throw new Oops('The diagram is empty.')
   const have = new Map(b.snap.doc.items.map((i) => [i.id, i]))
-  // A new card never takes over something that already has its name.
+  // A new card never takes over something that already has its name, and neither does one of several directions.
+  const me = agentOf.getStore()
   const renamed = new Map<string, string>()
   const used = new Set([...have.keys(), ...d.nodes.map((n) => n.id)])
   for (const n of d.nodes) {
-    if (!n.style.card || !have.has(n.id) || have.get(n.id)!.card) continue
+    if (!have.has(n.id) || !(n.explicit && me && b.fenced(me, n.id)) && (!n.style.card || have.get(n.id)!.card)) continue
     let k = 2
     while (used.has(`${n.id}-${k}`)) k++
     renamed.set(n.id, `${n.id}-${k}`)
