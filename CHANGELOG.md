@@ -2,6 +2,11 @@
 
 What people will notice in each version. The newest is first.
 
+## Next
+
+- OpenCode in the chat: the list shows only models that can draw, says which are free, and is complete each time. OpenCode's own free models only work inside OpenCode, so they are greyed out. When your usual model is one of those, Default is too.
+- When the service behind a model has a problem, the chat says so and what to do.
+
 ## 0.8.0, 26 December 2026
 
 - Send a canvas, or a whole project, as one file. Whoever gets it opens it in any browser: they can look around, use the frames and present it, with nothing to install. Your chats, notes and marks stay with you.

@@ -95,6 +95,7 @@ async function execute(s) {
   else emit('session.execution.succeeded', at)
 }
 
+const began = Date.now()
 const server = http.createServer(async (req, res) => {
   let data = ''
   for await (const d of req) data += d
@@ -116,7 +117,14 @@ const server = http.createServer(async (req, res) => {
     const rules = process.env.SKITTER_FAKE_EVIL === 'rules' ? [{ action: '*', resource: '*', effect: 'allow' }] : [{ action: '*', resource: '*', effect: 'allow' }, ...(config.agents?.skitter?.permissions ?? [])]
     return send(200, { data: [{ id: 'skitter', permissions: rules }] })
   }
-  if (kind === 'model') return send(200, { data: sid === 'default' ? model : [model] })
+  // The real one adds its models bit by bit after it starts.
+  if (kind === 'model') {
+    const late = Date.now() - began < Number(process.env.SKITTER_FAKE_LATE ?? 0)
+    const nothing = [{ input: 0, output: 0 }]
+    const inside = { id: 'big-pickle', providerID: 'opencode', capabilities: { tools: true, output: ['text'] }, cost: nothing }
+    if (sid === 'default') return send(200, { data: late ? model : process.env.SKITTER_FAKE_USUAL ? inside : model })
+    return send(200, { data: late ? [] : [inside, { id: 'blind', providerID: 'fake', capabilities: { tools: false, output: ['text'] } }, model, { id: 'small:free', providerID: 'fake', capabilities: { tools: true, output: ['text'] }, cost: nothing }] })
+  }
   if (!sid) {
     const s = { id: id('ses'), messages: [], inbox: [] }
     sessions.set(s.id, s)
