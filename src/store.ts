@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { areas, mini, nameOf, slides } from './areas.ts'
@@ -10,10 +10,10 @@ import { linkName, type Place, type Ref } from './wiki.ts'
 import { PRESETS } from './design.ts'
 import { arrange } from './diagram.ts'
 import { inside, route } from './geometry.ts'
-import { idOf, SLUG } from './names.ts'
+import { baseOf, idOf, SLUG, versionOf } from './names.ts'
 import { clean, empty, tellValues, type Lives } from './live.ts'
 import { loose } from './types.ts'
-import type { Arrow, ArrowStyle, By, Chat, Doc, Draft, End, Entry, Item, Op, Push, State, Sketch, Tree } from './types.ts'
+import type { Arrow, ArrowStyle, By, Chat, Doc, Draft, End, Entry, Item, Op, Push, State, Sketch, Tree, Version } from './types.ts'
 
 /** A problem worth telling the user or agent about. */
 export class Oops extends Error {}
@@ -24,7 +24,9 @@ const WIRED = 150 // between live frames, so the values on an arrow can be read
 const LIVE = /\blive\(|<(input|select|textarea|output)\b[^>]*\bname=/i
 
 export type Snap = { doc: Doc; html: Record<string, string> }
-type Side = { rev: number; seen: number; log: Entry[]; chats: Chat[] }
+/** What makes a folder a version. old: this is what the canvas was before a version took its place. brought: the threads that came along then. */
+export type Try = { name: string; old?: boolean; brought?: string[] }
+type Side = { rev: number; seen: number; log: Entry[]; chats: Chat[]; try?: Try }
 
 export const SIZES: Record<string, { w: number; h: number; auto?: boolean }> = {
   slide: { w: 1280, h: 720, auto: false },
@@ -196,6 +198,16 @@ function carry(on: Snap, before: Snap, after: Snap): Snap {
   return { doc, html }
 }
 
+/** A thread as it was left, also by an older version. Nothing runs in it, and what was still waiting waits for the person. */
+function mend(c: Chat) {
+  c.busy = false
+  delete c.status
+  if (c.queue?.length) c.held = true
+  for (const m of c.msgs) (m.id ??= randomUUID()), delete m.undo, delete m.back, m.ways?.forEach((w) => (delete w.busy, delete w.status))
+  const last = c.msgs.at(-1)
+  if (last?.role === 'agent' && last.secs === undefined && !last.error) last.stopped = true
+}
+
 /** Drawings used to be kept apart from other items. */
 function upgrade(raw: Partial<Doc> & { ink?: { id: string; pts: number[] }[] }): Doc {
   const { ink = [], items = [], arrows = [] } = raw
@@ -241,17 +253,23 @@ export class Board {
   dead = false
   /** Pages that are watching, to be let go when it is. */
   ends = new Set<() => void>()
-  /** The canvas as it would be without what one agent did in its turn, by agent. */
+  /** The canvas as it would be without what one agent did in one turn. While the turn runs, by says whose it is. */
   shadows = new Map<string, Snap>()
+  private by = new Map<string, string>()
+  /** Everything an agent made that works beside others on the same question. */
+  made = new Map<string, Set<string>>()
 
   constructor(store: Store, project: string, canvas: string) {
     this.store = store
     this.project = project
     this.canvas = canvas
-    this.dir = path.join(store.dir, project, canvas)
+    this.dir = store.folder(project, canvas)
     if (fs.existsSync(this.file('canvas.json'))) this.snap = this.load()
     this.side = { ...this.side, ...(helper(this.file('.local.json')) as Partial<Side>) }
-    for (const c of this.side.chats) c.busy = false
+    for (const c of this.side.chats) mend(c)
+    // One that worked for a message goes with it. Older versions had threads like that without one.
+    this.side.chats = this.side.chats.filter((c) => !c.way?.in || this.side.chats.some((p) => p.id === c.way!.in))
+    for (const c of this.side.chats) if (c.way && !c.way.in) delete c.way
     this.loadLives()
   }
   private file = (name: string) => path.join(this.dir, name)
@@ -324,11 +342,24 @@ export class Board {
   get name() {
     return `${this.project}/${this.canvas}`
   }
+  /** The canvas this is a version of, or itself. */
+  get base() {
+    return baseOf(this.canvas)
+  }
+  /** Fill a new folder, or put something else in this one. It is not a step in what people do on it. */
+  settleIn(snap: Snap, lives: Lives) {
+    this.snap = snap
+    this.lives = {}
+    this.forget()
+    for (const [id, v] of Object.entries(lives)) if (snap.html[id] !== undefined) this.setLive(id, v)
+    this.late = true
+    this.save()
+  }
 
   state(): State {
-    const design = this.store.design(this.project)
+    const design = this.store.design(this.project, this.canvas)
     const v = Object.fromEntries(Object.entries(this.snap.html).map(([id, h]) => [id, hash(h + design)]))
-    return { project: this.project, canvas: this.canvas, rev: this.side.rev, doc: this.snap.doc, v, design, notes: this.store.notes(this.project), canUndo: this.past.length > 0, canRedo: this.future.length > 0, log: this.side.log.slice(-60), chats: this.side.chats }
+    return { project: this.project, canvas: this.canvas, rev: this.side.rev, doc: this.snap.doc, v, design, notes: this.store.notes(this.project), canUndo: this.past.length > 0, canRedo: this.future.length > 0, log: this.side.log.slice(-60), chats: this.side.chats.filter((c) => !c.way), ...this.store.family(this.project, this.canvas) }
   }
 
   /** Write what is not on disk yet, also what failed before. Frames go first, so canvas.json never names one that is not there. */
@@ -378,6 +409,7 @@ export class Board {
     for (const l of this.listeners) l(p)
   }
   pushChat(chat: Chat) {
+    if (chat.way) return
     for (const l of this.listeners) l({ chat })
   }
 
@@ -401,6 +433,8 @@ export class Board {
     const rev = ++this.side.rev
     for (const c of changes) this.side.log.push({ rev, by, ...(by === 'agent' && agentOf.getStore() && { who: agentOf.getStore() }), at: Date.now(), ...c })
     this.side.log = this.side.log.slice(-300)
+    const mine = by === 'agent' && this.made.get(agentOf.getStore() ?? '')
+    if (mine) for (const c of changes) mine.add(c.id)
     this.shade(before, by === 'agent' ? agentOf.getStore() : undefined)
     this.save()
     this.push(by, changes.map((c) => c.id))
@@ -409,7 +443,50 @@ export class Board {
 
   /** Everyone else's changes also happen on the canvas without an agent's turn. */
   private shade(before: Snap, by?: string) {
-    for (const [who, s] of this.shadows) if (who !== by) this.shadows.set(who, carry(s, before, this.snap))
+    for (const [who, s] of this.shadows) if ((this.by.get(who) ?? who) !== by) this.shadows.set(who, carry(s, before, this.snap))
+  }
+  shadow(id: string, agent: string) {
+    this.shadows.set(id, this.snap)
+    this.by.set(id, agent)
+  }
+  renameShadow(from: string, to: string) {
+    this.shadow(to, this.by.get(from)!)
+    this.shadows.set(to, this.shadows.get(from)!)
+    this.shadows.delete(from)
+    this.by.delete(from)
+  }
+  /** The turn is over: what this agent does next is someone else's work to it. Only the newest are kept. */
+  settle(id: string, keep: boolean, most: number) {
+    this.by.set(id, '')
+    if (!keep) this.shadows.delete(id), this.by.delete(id)
+    const done = [...this.shadows.keys()].filter((k) => this.by.get(k) === '')
+    for (const k of done.slice(0, Math.max(0, done.length - most))) {
+      this.shadows.delete(k), this.by.delete(k)
+      for (const c of this.side.chats) for (const m of c.msgs) if (m.id === k) delete m.undo
+    }
+  }
+  /** One of several agents that try different directions at once may only change what it made itself. */
+  fence(agent: string) {
+    this.made.set(agent, new Set())
+    this.shadow(`way ${agent}`, agent)
+  }
+  unfence(agent: string) {
+    this.shadows.delete(`way ${agent}`)
+    this.by.delete(`way ${agent}`)
+    this.made.delete(agent)
+  }
+  /** Whether this belongs to someone else, for an agent that may only change its own. */
+  fenced(agent: string, id: string) {
+    const { items = [], arrows = [] } = this.shadows.get(`way ${agent}`)?.doc ?? {}
+    return items.some((i) => i.id === id) || arrows.some((a) => a.id === id)
+  }
+  private outside(ops: Op[], agent: string) {
+    if (!this.shadows.has(`way ${agent}`)) return
+    for (const o of ops) {
+      const ids = o.op === 'design' ? ['the look'] : 'ids' in o ? o.ids : 'id' in o ? [o.id] : []
+      const not = ids.find((id) => o.op === 'design' || this.fenced(agent, id))
+      if (not) this.fail(`you are trying one of several directions, so ${not} cannot be changed. Add new things instead, or change what you made`)
+    }
   }
 
   need(doc: Doc, id: string): Item {
@@ -434,11 +511,14 @@ export class Board {
   /** Apply a list of changes. All or nothing. Returns the ids that were touched. */
   apply(ops: Op[], by: By): string[] {
     this.alive()
+    const me = by === 'agent' && agentOf.getStore()
+    if (me) this.outside(ops, me)
     const before = this.snap
     const doc = structuredClone(before.doc)
     const html = { ...before.html }
     const log: Omit<Entry, 'rev' | 'by' | 'at'>[] = []
-    const taken = () => new Set([...doc.items.map((i) => i.id), ...doc.arrows.map((a) => a.id), 'design'])
+    let used = new Set<string>() // empty: count again
+    const taken = () => (used.size ? used : (used = new Set([...doc.items.map((i) => i.id), ...doc.arrows.map((a) => a.id), 'design'])))
     const fresh = (want: string) => {
       const base = idOf(want) || 'item'
       const t = taken()
@@ -466,6 +546,7 @@ export class Board {
           // Sections sit behind what they hold.
           if (item.type === 'section') doc.items.unshift(item)
           else doc.items.push(item)
+          used.add(item.id)
           batch.push(item)
           if (item.type === 'html') (html[item.id] = o.html ?? ''), reborn.push(item.id)
           log.push({ id: item.id, text: item.type === 'mark' ? `+ ${markLine(doc, item)}` : `+ ${item.id} (${item.shape ?? item.type}${item.title || item.text ? ` ${JSON.stringify((item.title || item.text)!.slice(0, 80))}` : ''}) at ${item.x},${item.y} ${item.w}x${item.h}${item.type === 'ink' ? over(doc, item) : ''}` })
@@ -515,6 +596,7 @@ export class Board {
             doc.items = doc.items.filter((i) => i.id !== id)
             doc.arrows = doc.arrows.filter((a) => a.id !== id && a.from !== id && a.to !== id)
             delete html[id]
+            used.clear()
             log.push({ id, text: arrow ? `- arrow ${arrowName(arrow)}` : `- ${id}`, content: !arrow })
           }
           break
@@ -525,7 +607,7 @@ export class Board {
           const old = by === 'agent' ? doc.arrows.find((a) => a.from === from && a.to === to) : undefined
           const clean = Object.fromEntries(Object.entries(style).filter(([, v]) => v !== undefined)) as ArrowStyle
           if (old) Object.assign(old, clean)
-          else doc.arrows.push({ id: fresh(id || 'arrow'), from, to, ...clean })
+          else doc.arrows.push({ id: fresh(id || 'arrow'), from, to, ...clean }), used.add(doc.arrows.at(-1)!.id)
           log.push({ id: old?.id ?? doc.arrows.at(-1)!.id, text: `${old ? '~' : '+'} arrow ${arrowName({ from, to })}${style.label ? ` "${style.label}"` : ''}` })
           break
         }
@@ -589,7 +671,7 @@ export class Board {
 
   /** Take on a new state. Links to anything it renames follow, here and on other canvases, and none is taken over by a new thing with an old name. */
   private become(next: Snap, by: By, log: Omit<Entry, 'rev' | 'by' | 'at'>[] = [], pin = true) {
-    const old = this.store.links()
+    const old = this.store.links(this)
     // In order, because the first of two things with one name is the one a link finds.
     const was = JSON.stringify([...this.names()])
     this.snap = next
@@ -733,12 +815,23 @@ export class Board {
     return 'pushed'
   }
 
+  /** The steps up to here lead to another canvas than this one. */
+  forget() {
+    this.past = []
+    this.future = []
+  }
+  /** Bring back what one step took away, with everything that came after it still there. */
+  regain(gone: Snap, had: Snap, why: string) {
+    this.alive()
+    this.revert(carry(this.snap, gone, had), why)
+  }
+
   /** Take back everything since a moment, as one step that can itself be undone. */
-  revert(to: Snap) {
+  revert(to: Snap, why = 'The user took back everything you did in your last turn') {
     const before = this.snap
     this.remember(before)
     this.become(to, 'user', [], false)
-    this.commit(before, 'user', [{ id: 'canvas', text: 'The user took back everything you did in your last turn', content: true }])
+    this.commit(before, 'user', [{ id: 'canvas', text: why, content: true }])
     this.told()
   }
 
@@ -872,6 +965,47 @@ export class Store {
     fs.mkdirSync(dir, { recursive: true })
   }
 
+  /** Where a canvas is kept. Its versions are inside it, so they are renamed, moved and deleted with it. */
+  folder = (project: string, canvas: string) => {
+    const v = versionOf(canvas)
+    return v ? path.join(this.dir, project, v.base, '.versions', v.n) : path.join(this.dir, project, canvas)
+  }
+  private numbers(project: string, canvas: string) {
+    try {
+      return fs.readdirSync(path.join(this.folder(project, baseOf(canvas)), '.versions')).filter((n) => versionOf(`x~${n}`) && fs.existsSync(path.join(this.folder(project, `${baseOf(canvas)}~${n}`), 'canvas.json'))).sort((a, b) => +a - +b)
+    } catch {
+      return []
+    }
+  }
+  /** The other versions of a canvas that can be opened. */
+  versions = (project: string, canvas: string) => this.numbers(project, canvas).flatMap((n) => { try { return [this.open(project, `${baseOf(canvas)}~${n}`)] } catch { return [] } })
+  /** What a page needs to know about them. before: what a version took the place of. */
+  family(project: string, canvas: string): { versions: Version[]; before?: Version } {
+    const list = this.versions(project, canvas)
+    if (!list.length) return { versions: [] }
+    const about = (b: Board): Version => ({ canvas: b.canvas, name: b.side.try?.name ?? 'Original', busy: b.side.chats.some((c) => c.busy) })
+    const old = list.find((b) => b.side.try?.old)
+    const rest = list.filter((b) => b !== old)
+    return { versions: rest.length ? [{ ...about(this.open(project, baseOf(canvas))), name: 'Original' }, ...rest.map(about)] : [], ...(old && { before: about(old) }) }
+  }
+  /** Pages on the other versions show what is new here, such as an agent that is done. */
+  tell(b: Board) {
+    for (const o of [...this.boards.values()]) if (o !== b && o.project === b.project && o.base === b.base && o.listeners.size) o.push('user', [])
+  }
+  /** A new version of a canvas, holding what it is given. */
+  branch(from: Board, snap: Snap, name: string): Board {
+    const last = Math.max(1, ...this.numbers(from.project, from.canvas).map(Number))
+    const canvas = `${from.base}~${last + 1}`
+    const own = path.join(from.dir, 'design.css')
+    const b = new Board(this, from.project, canvas)
+    b.side.try = { name }
+    if (fs.existsSync(own)) writeSafe(path.join(b.dir, 'design.css'), fs.readFileSync(own, 'utf8'))
+    b.settleIn(snap, from.lives)
+    if (b.unsaved) throw new Oops(`The copy could not be saved: ${b.unsaved}`)
+    this.boards.set(b.name, b)
+    return b
+  }
+
   names() {
     // A Mac may list a name with its accents apart. Use the joined one wherever it opens the same folder.
     const whole = (d: string, name: string) => (fs.existsSync(path.join(d, name.normalize('NFC'))) ? name.normalize('NFC') : name)
@@ -880,48 +1014,78 @@ export class Store {
   }
 
   /** Everything the home page shows: names, dates and a sketch of each canvas. */
-  tree = (): Tree => this.names().map(({ project, canvases }) => ({ project, look: this.look(project), canvases: canvases.map((name) => {
+  tree = (): Tree => this.names().map(({ project, canvases }) => ({ project, look: this.look(project), ordered: this.order(project).length > 0, canvases: this.sorted(project, canvases).map((name) => {
     try {
       this.get(project, name)
       return this.small(project, name)
     } catch (e) {
-      return { name, at: 0, count: 0, mini: [], lines: [], parts: [], last: '', busy: false, marks: 0, broken: (e as Error).message }
+      return { name, at: 0, news: 0, count: 0, mini: [], lines: [], parts: [], last: '', busy: false, marks: 0, broken: (e as Error).message }
     }
   }) }))
+  /** The order people gave the canvases of a project. A plain file, like the rest. */
+  order(project: string): string[] {
+    try {
+      const list = JSON.parse(fs.readFileSync(path.join(this.dir, project, 'book.json'), 'utf8')).order
+      return Array.isArray(list) ? list.map(String) : []
+    } catch {
+      return []
+    }
+  }
+  private sorted(project: string, canvases: string[]) {
+    const order = this.order(project)
+    const at = (c: string) => (order.includes(c) ? order.indexOf(c) : order.length)
+    return canvases.toSorted((a, b) => at(a) - at(b))
+  }
+  setOrder(project: string, order: unknown) {
+    const have = this.names().find((t) => t.project === project)?.canvases
+    if (!have || !Array.isArray(order)) throw new Oops(`no project "${project}"`)
+    writeSafe(path.join(this.dir, project, 'book.json'), JSON.stringify({ order: order.filter((c) => have.includes(c)) }, null, 1))
+  }
+
   /** One canvas in small, for a card that links to it. */
   sketch = (project: string, name: string): Sketch => ({ ...this.small(project, name), project, look: this.look(project) })
 
   private look(project: string) {
     const css = this.design(project)
-    const token = (k: string) => css.match(new RegExp(`--${k}:\\s*([^;]+);`))?.[1].trim() ?? ''
+    // It colors the app's own page, so it may not ask for a picture from somewhere.
+    const token = (k: string) => css.match(new RegExp(`--${k}:\\s*([^;]+);`))?.[1].trim().replace(/^.*(url|image|src|\\).*$/is, '') ?? ''
     return { bg: token('bg'), fg: token('fg'), accent: token('accent') }
   }
   private small(project: string, name: string): Tree[number]['canvases'][number] {
     const b = this.open(project, name)
     const items = b.snap.doc.items.filter((i) => i.type !== 'mark')
-    const at = b.side.log.at(-1)?.at ?? fs.statSync(path.join(this.dir, project, name, 'canvas.json')).mtimeMs
+    const at = b.side.log.at(-1)?.at ?? fs.statSync(path.join(this.folder(project, name), 'canvas.json')).mtimeMs
     const parts = areas(items).flatMap((a): { id: string; name: string; x: number; y: number; w: number; h: number }[] => (a.name ? [a] : a.sections.map((s) => ({ ...s, name: s.title })))).filter((a) => a.name)
     const mid = new Map(items.map((i) => [i.id, [i.x + i.w / 2, i.y + i.h / 2]]))
     const lines = b.snap.doc.arrows.slice(0, 400).flatMap((a) => (typeof a.from === 'string' && typeof a.to === 'string' && mid.has(a.from) && mid.has(a.to) ? [[...mid.get(a.from)!, ...mid.get(a.to)!].map(Math.round)] : []))
     // What was last said here, so you remember what this was about.
     const last = b.side.chats[0]?.msgs.findLast((m) => m.role === 'user')?.text ?? ''
     return {
-      name, at, count: items.length, parts: parts.slice(0, 12).map(({ id, name, x, y, w, h }) => ({ id, name, x, y, w, h })), lines, last: last.slice(0, 140), busy: b.side.chats.some((c) => c.busy), marks: b.snap.doc.items.length - items.length,
+      name, at, news: b.side.log.findLast((l) => l.by === 'agent')?.at ?? 0, count: items.length, parts: parts.slice(0, 12).map(({ id, name, x, y, w, h }) => ({ id, name, x, y, w, h })), lines, last: last.slice(0, 140), busy: [b, ...this.versions(project, name)].some((x) => x.side.chats.some((c) => c.busy)), marks: b.snap.doc.items.length - items.length,
       mini: items.slice(0, 500).map(mini),
     }
   }
 
   private web = new Web()
   /** Every link in every canvas. Only canvases that changed since last time are read again. */
-  links = () => this.web.read(this.all())
+  links = (from?: { project: string; canvas: string }) => {
+    if (!from || !versionOf(from.canvas)) return this.web.read(this.all())
+    const key = `${from.project}/${from.canvas}`
+    return (this.webs.get(key) ?? this.webs.set(key, new Web()).get(key)!).read(this.all(from))
+  }
+  private webs = new Map<string, Web>()
   /** Every canvas that can be read, as it was last read. One that needs repair does not hold up the others. */
-  all = () => this.names().flatMap(({ project, canvases }) => canvases.flatMap((canvas) => { try { return [this.open(project, canvas)] } catch { return [] } }))
+  all = (from?: { project: string; canvas: string }) => {
+    // Seen from a version, it stands where its canvas is. Nothing else sees versions, or every name would be there twice.
+    const v = from && versionOf(from.canvas) ? from : undefined
+    return this.names().flatMap(({ project, canvases }) => canvases.flatMap((canvas) => { try { return [this.open(project, v?.project === project && baseOf(v.canvas) === canvas ? v.canvas : canvas)] } catch { return [] } }))
+  }
   private broken = new Map<string, { at: string; why: Error }>()
   private open(project: string, canvas: string): Board {
     const key = `${project}/${canvas}`
     const have = this.boards.get(key)
     if (have) return have
-    const at = stamp(path.join(this.dir, key, 'canvas.json'))
+    const at = stamp(path.join(this.folder(project, canvas), 'canvas.json'))
     const was = this.broken.get(key)
     if (was?.at === at) throw was.why
     try {
@@ -937,15 +1101,15 @@ export class Store {
 
   /** Where [[target]] leads, seen from one canvas. */
   resolve(project: string, canvas: string, target: string): Ref | null {
-    return this.links().go(target, { project, canvas })
+    return this.links({ project, canvas }).go(target, { project, canvas })
   }
 
   /** Where each link written on a canvas leads, or null for a name nothing has yet. */
-  leads = (project: string, canvas: string) => Object.fromEntries(this.links().all.filter((l) => l.project === project && l.canvas === canvas).map((l) => [l.target, l.to]))
+  leads = (project: string, canvas: string) => Object.fromEntries(this.links({ project, canvas }).all.filter((l) => l.project === project && l.canvas === canvas).map((l) => [l.target, l.to]))
 
   /** For each item on a canvas, everything anywhere that links to it with [[ ]]. Links to the canvas itself are under ''. */
   backlinks(project: string, canvas: string): Record<string, Ref[]> {
-    return Object.fromEntries([...(this.links().back.get(`${project}/${canvas}`) ?? [])].map(([id, list]) => [id, list.filter((l, n) => list.findIndex((o) => o.id === l.id && o.project === l.project && o.canvas === l.canvas) === n).map(({ project, canvas, id, name }) => ({ project, canvas, id, name }))]))
+    return Object.fromEntries([...(this.links({ project, canvas }).back.get(`${project}/${canvas}`) ?? [])].map(([id, list]) => [id, list.filter((l, n) => list.findIndex((o) => o.id === l.id && o.project === l.project && o.canvas === l.canvas) === n).map(({ project, canvas, id, name }) => ({ project, canvas, id, name }))]))
   }
 
   /**
@@ -958,9 +1122,9 @@ export class Store {
     let count = 0
     // A changed link can sit in the first line of a note, which renames that note too.
     for (let round = 0; round < 4; round++) {
-      const now = this.links()
+      const now = this.links(home)
       if (now === old) break
-      const names = new Map(this.all().map((b) => [b.name, b.names()]))
+      const names = new Map(this.all(home).map((b) => [b.name, b.names()]))
       const edits = new Map<Board, { map: Relink; ids: Set<string> }>()
       for (const l of old.all) {
         if (!l.to) continue
@@ -973,6 +1137,7 @@ export class Store {
         const next = keep(l.target, l.to, { ...moved(l.to), name }, here, now.go)
         if (!next) continue
         const from = this.open(here.project, here.canvas)
+        if (home && home.base !== home.canvas && from !== home) continue // a version changes nothing but itself
         const e = edits.get(from) ?? edits.set(from, { map: new Map(), ids: new Set() }).get(from)!
         e.map.set(l.target, next)
         e.ids.add(l.id)
@@ -1017,7 +1182,7 @@ export class Store {
     return out.slice(0, 80)
   }
 
-  private under = (project: string, canvas?: string) => [...this.boards].filter(([k]) => (canvas ? k === `${project}/${canvas}` : k.startsWith(`${project}/`)))
+  private under = (project: string, canvas?: string) => [...this.boards].filter(([k]) => (canvas ? k === `${project}/${canvas}` || k.startsWith(`${project}/${canvas}~`) : k.startsWith(`${project}/`)))
   private idle(project: string, canvas?: string) {
     if (this.under(project, canvas).some(([, b]) => b.side.chats.some((c) => c.busy))) throw new Oops('The agent is working there. Stop it or wait for it to finish first.')
   }
@@ -1034,10 +1199,23 @@ export class Store {
     if (fs.existsSync(target)) throw new Oops(`"${to}" already exists.`)
     this.idle(project, canvas)
     const old = this.links()
+    const order = canvas ? this.order(project) : []
     fs.renameSync(from, target)
+    if (order.length) this.setOrder(project, order.map((c) => (c === canvas ? to : c)))
     this.release(project, canvas)
     // Links that named the old place name the new one.
     this.hold(old, 'user', { moved: (p) => (p.project !== project || (canvas && p.canvas !== canvas) ? p : canvas ? { ...p, canvas: to } : { ...p, project: to }) })
+  }
+
+  /** Takes in a project made in another folder, under a name nothing here has. Its own links follow. */
+  adopt(from: Store, project: string) {
+    let to = project
+    for (let n = 2; fs.existsSync(path.join(this.dir, to)); n++) to = `${project}-${n}`
+    if (to !== project) from.rename(project, undefined, to)
+    const old = this.links()
+    fs.renameSync(path.join(from.dir, to), path.join(this.dir, to))
+    this.hold(old, 'user')
+    return to
   }
 
   assets(project: string) {
@@ -1047,7 +1225,7 @@ export class Store {
   }
 
   get(project: string, canvas: string, create = false): Board {
-    if (!SLUG.test(project) || !SLUG.test(canvas) || canvas === 'assets') throw new Oops(`bad canvas "${project}/${canvas}". Use project/canvas with lowercase letters, numbers and dashes`)
+    if (!SLUG.test(project) || !(SLUG.test(canvas) || versionOf(canvas)) || canvas === 'assets') throw new Oops(`bad canvas "${project}/${canvas}". Use project/canvas with lowercase letters, numbers and dashes`)
     const key = `${project}/${canvas}`
     let b = this.boards.get(key)
     try {
@@ -1058,8 +1236,8 @@ export class Store {
       b = undefined
     }
     if (b) return b
-    if (fs.existsSync(path.join(this.dir, key, 'canvas.json'))) return this.open(project, canvas)
-    if (!create) throw new Oops(`no canvas "${key}"`)
+    if (fs.existsSync(path.join(this.folder(project, canvas), 'canvas.json'))) return this.open(project, canvas)
+    if (!create || versionOf(canvas)) throw new Oops(`no canvas "${key}"`)
     // A new canvas can have a name that links already use for something else.
     const old = this.links()
     // New projects start with the house look.
@@ -1073,11 +1251,11 @@ export class Store {
 
   /** Deleting moves the folder to .trash, so nothing is lost by a slip. */
   trash(project: string, canvas?: string) {
-    if (!SLUG.test(project) || (canvas !== undefined && !SLUG.test(canvas))) throw new Oops('That cannot be deleted.')
-    const from = path.join(this.dir, project, canvas ?? '')
+    if (!SLUG.test(project) || (canvas !== undefined && !SLUG.test(canvas) && !versionOf(canvas))) throw new Oops('That cannot be deleted.')
+    const from = canvas ? this.folder(project, canvas) : path.join(this.dir, project)
     if (!fs.existsSync(from)) throw new Oops('That no longer exists.')
     this.idle(project, canvas)
-    const token = `${Date.now()}-${project}${canvas ? `-${canvas}` : ''}`
+    const token = `${Date.now()}-${project}${canvas ? `-${canvas.replace('~', '-version-')}` : ''}`
     const to = path.join(this.dir, '.trash', token)
     fs.mkdirSync(path.dirname(to), { recursive: true })
     fs.renameSync(from, to)
@@ -1085,9 +1263,10 @@ export class Store {
     return token
   }
   restore(token: string, project: string, canvas?: string) {
-    if (!/^\d+-[\p{L}\p{N}\p{M}-]+$/u.test(token) || !SLUG.test(project) || (canvas && !SLUG.test(canvas))) throw new Oops('That cannot be restored.')
+    if (!/^\d+-[\p{L}\p{N}\p{M}-]+$/u.test(token) || !SLUG.test(project) || (canvas && !SLUG.test(canvas) && !versionOf(canvas))) throw new Oops('That cannot be restored.')
     const from = path.join(this.dir, '.trash', token)
-    const to = path.join(this.dir, project, canvas ?? '')
+    const to = canvas ? this.folder(project, canvas) : path.join(this.dir, project)
+    if (canvas && versionOf(canvas) && !fs.existsSync(this.folder(project, baseOf(canvas)))) throw new Oops('The canvas it belongs to no longer exists.')
     if (!fs.existsSync(from)) throw new Oops('That is no longer in the trash.')
     if (fs.existsSync(to)) throw new Oops(`"${canvas ?? project}" already exists.`)
     fs.mkdirSync(path.dirname(to), { recursive: true })
@@ -1117,11 +1296,14 @@ export class Store {
     this.setNotes(project, lines.filter((l) => l !== hit[0]).join('\n'))
   }
 
-  design(project: string) {
-    const f = path.join(this.dir, project, 'design.css')
+  /** A version can have its own look, so trying one out changes no other canvas. */
+  design(project: string, canvas = '') {
+    const own = versionOf(canvas) && path.join(this.folder(project, canvas), 'design.css')
+    const f = own && fs.existsSync(own) ? own : path.join(this.dir, project, 'design.css')
     return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : PRESETS.Plain
   }
   setDesign(project: string, css: string, from: Board) {
+    if (versionOf(from.canvas)) return writeSafe(path.join(from.dir, 'design.css'), css)
     writeSafe(path.join(this.dir, project, 'design.css'), css)
     for (const b of this.boards.values()) if (b !== from && b.project === project) b.push('user', [])
   }

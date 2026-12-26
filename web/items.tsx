@@ -4,6 +4,7 @@ import type { Item } from '../src/types.ts'
 import { measure, post, type Where } from './api.ts'
 import { fill } from '../src/live.ts'
 import { Ink, Shape } from './shapes.tsx'
+import { framePage, PACK } from './sent.ts'
 import { fileUrl, SHOT } from './util.ts'
 import { lone, seconds } from '../src/wiki.ts'
 import { hasLinks, Pdf, rich, TextFile, useSpot, Video } from './docs.tsx'
@@ -13,24 +14,27 @@ import { LinkCard } from './wl.tsx'
 
 
 /** Loads the new version behind the old one, so edits never flash white. While someone types in it, the old one stays. */
-function Frame({ item, where, v, held }: { item: Item; where: Where; v: string; held: boolean }) {
+function Frame({ item, where, v, held, away }: { item: Item; where: Where; v: string; held: boolean; away?: string }) {
   const last = `/frame/${where.project}/${where.canvas}/${item.id}?v=${v}`
   const [shown, setShown] = useState(last)
   const url = held ? shown : last
   const now = useRef(url)
   now.current = url
-  const both = shown === url ? [url] : [shown, url]
-  return both.map((u) => (
+  // Taken out of memory, a picture stands in for it, and stays until the page is back.
+  const [still, setStill] = useState(away)
+  useEffect(() => void (away && setStill(away)), [away])
+  const both = away ? [] : shown === url ? [url] : [shown, url]
+  return [still && <img key="still" className="stand-in" src={still} alt="" draggable={false} />, ...both.map((u) => (
     <iframe
-      key={u} src={u} title={item.title || item.id} data-frame={item.id} data-current={u === url || undefined}
+      key={u} {...(PACK ? { srcDoc: framePage(where.canvas, item.id) } : { src: u })} title={item.title || item.id} data-frame={item.id} data-current={u === url || undefined}
       sandbox="allow-scripts" allow="fullscreen" style={{ zIndex: u === shown ? 1 : 0 }}
-      onLoad={() => u === url && setTimeout(() => now.current === u && setShown(u), 120)}
+      onLoad={() => u === url && (setTimeout(() => now.current === u && setShown(u), 120), still && setTimeout(() => setStill(undefined), 260))}
     />
-  ))
+  ))]
 }
 
 /** A frame while an agent writes it. The page inside swaps in what there is so far. */
-export function Sketch({ item, html, code, project }: { item: Item; html: string; code: boolean; project: string }) {
+export function Sketch({ item, html, code, where: { project, canvas } }: { item: Item; html: string; code: boolean; where: Where }) {
   const ref = useRef<HTMLIFrameElement>(null)
   const [on, setOn] = useState(false)
   useEffect(() => {
@@ -42,7 +46,7 @@ export function Sketch({ item, html, code, project }: { item: Item; html: string
   return (
     <div className={`item is-html sketch ${html ? '' : 'blank'} ${code ? 'code' : ''}`} style={{ left: item.x, top: item.y, width: item.w, height: item.h }}>
       <div className="tag">{item.title || item.id}{code && ', making it work'}</div>
-      <div className="body"><iframe ref={ref} src={`/draft/${project}`} title={item.title || 'Being drawn'} sandbox="allow-scripts" tabIndex={-1} /></div>
+      <div className="body"><iframe ref={ref} src={`/draft/${project}/${canvas}`} title={item.title || 'Being drawn'} sandbox="allow-scripts" tabIndex={-1} /></div>
     </div>
   )
 }
@@ -201,16 +205,18 @@ function Words({ item, where, got, editing, onDone }: { item: Item; where: Where
 function YouTube({ item, live, woken }: { item: Item; live: boolean; woken: boolean }) {
   const at = useSpot(item.id)
   const base = item.src!.split('?')[0]
+  // YouTube does not play in a page that was opened from a disk.
+  if (PACK && location.protocol === 'file:') return <a className="poster" href={`https://www.youtube.com/watch?v=${base.split('/').at(-1)}`} target="_blank" rel="noreferrer"><img src={`https://i.ytimg.com/vi/${base.split('/').at(-1)}/hqdefault.jpg`} alt={item.title} draggable={false} /><Play aria-hidden /><span className="goes">Watch on YouTube</span></a>
   if (!live) return <div className="poster"><img src={`https://i.ytimg.com/vi/${base.split('/').at(-1)}/hqdefault.jpg`} alt={item.title} draggable={false} referrerPolicy="no-referrer" /><Play aria-hidden /></div>
   const src = at ? `${base}?start=${seconds(at.at)}&autoplay=1` : woken ? `${item.src}${item.src!.includes('?') ? '&' : '?'}autoplay=1` : item.src
   return <iframe key={at?.n} src={src} title={item.title} allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture; fullscreen" referrerPolicy="strict-origin-when-cross-origin" />
 }
 
-function Body({ item, where, v, held, got, editing, awake, onDone }: { item: Item; where: Where; v: string; held: boolean; got?: string; editing: boolean; awake: Awake; onDone: Typed }) {
+function Body({ item, where, v, held, away, got, editing, awake, onDone }: { item: Item; where: Where; v: string; held: boolean; away?: string; got?: string; editing: boolean; awake: Awake; onDone: Typed }) {
   const live = awake > 0
   const src = item.src ?? ''
   switch (item.type) {
-    case 'html': return <Frame item={item} where={where} v={v} held={held} />
+    case 'html': return <Frame item={item} where={where} v={v} held={held} away={away} />
     case 'ink': return <Ink i={item} />
     case 'section': return null
     case 'shape':
@@ -220,7 +226,7 @@ function Body({ item, where, v, held, got, editing, awake, onDone }: { item: Ite
     case 'video': return <Video id={item.id} src={fileUrl(where, src)} />
     case 'audio': return <Video id={item.id} src={fileUrl(where, src)} audio />
     case 'pdf': return <Pdf id={item.id} url={fileUrl(where, src)} width={item.w} />
-    case 'docx': return <Docx url={fileUrl(where, src)} title={item.title} />
+    case 'docx': return PACK ? <a className="filecard" href={fileUrl(where, src)} download={item.title}><FileText aria-hidden /> {item.title}</a> : <Docx url={fileUrl(where, src)} title={item.title} />
     case 'web': return <Web item={item} where={where} live={live} />
     case 'file': return item.text ? <TextFile name={item.src || item.title} text={item.text} /> : <a className="filecard" href={fileUrl(where, src)} download><FileText aria-hidden /> {item.title}</a>
     case 'youtube': return <YouTube item={item} live={live} woken={awake === 2} />
@@ -249,12 +255,12 @@ type Typed = (typed: string | null, was: string) => void
 /** 0: a still. 1: loaded to be shown, as in a presentation. 2: the person opened it. */
 export type Awake = 0 | 1 | 2
 
-/** held: someone is typing in this frame, so it does not load again yet. got: the values its arrows bring, for {names} in its text. wired: part of a chain, so it runs even out of sight. holes: its controls, which work without opening it first. */
-type Props = { item: Item; where: Where; v: string; held?: boolean; got?: string; wired?: boolean; holes?: string; cls: string; awake: Awake; n?: number; inside: boolean; editing: boolean; onDone: (id: string, field: 'text' | 'title', typed: string | null, was: string) => void }
+/** away: a picture of a frame that left memory. held: someone is typing in this frame, so it does not load again yet. got: the values its arrows bring, for {names} in its text. wired: part of a chain, so it runs even out of sight. holes: its controls, which work without opening it first. */
+type Props = { item: Item; where: Where; v: string; held?: boolean; got?: string; wired?: boolean; holes?: string; cls: string; awake: Awake; away?: string; n?: number; inside: boolean; editing: boolean; onDone: (id: string, field: 'text' | 'title', typed: string | null, was: string) => void }
 
 export const DRAWN = new Set(['shape', 'ink', 'note', 'text', 'section'])
 
-export const ItemView = memo(function ItemView({ item, where, v, held = false, got, wired, holes, cls, awake, n = 0, inside, editing, onDone }: Props) {
+export const ItemView = memo(function ItemView({ item, where, v, held = false, got, wired, holes, cls, awake, away, n = 0, inside, editing, onDone }: Props) {
   const ref = useRef<HTMLDivElement>(null)
   const [near, setNear] = useState(false)
   // Heavy things load the first time they come near the screen.
@@ -270,8 +276,8 @@ export const ItemView = memo(function ItemView({ item, where, v, held = false, g
     <div ref={ref} className={`item is-${item.type} ${cls} ${inside ? 'inside' : ''}`} data-id={item.id} style={{ left: item.x, top: item.y, width: item.w, height: item.h, '--c': `var(--c-${color})`, '--n': n } as React.CSSProperties}>
       {(!light || item.type === 'section') && <Tag item={item} editing={editing && item.type === 'section'} onDone={(t, was) => onDone(item.id, 'title', t, was)} />}
       {item.type === 'section' && ['t', 'r', 'b', 'l'].map((s) => <i key={s} className={`edge ${s}`} />)}
-      <div className="body">{(near || light || wired) && <Body item={item} where={where} v={v} held={held} got={got} editing={editing} awake={awake} onDone={(t, was) => onDone(item.id, 'text', t, was)} />}</div>
+      <div className="body">{(near || light || wired) && <Body item={item} where={where} v={v} held={held} away={away} got={got} editing={editing} awake={awake} onDone={(t, was) => onDone(item.id, 'text', t, was)} />}</div>
       {!inside && !editing && item.type !== 'section' && <div className="shield" style={holes ? { clipPath: `path(evenodd, "M-9 -9H${item.w + 9}V${item.h + 9}H-9Z${holes}")` } : undefined} />}
     </div>
   )
-}, (a, b) => a.v === b.v && a.held === b.held && a.got === b.got && a.wired === b.wired && a.holes === b.holes && a.cls === b.cls && a.awake === b.awake && a.inside === b.inside && a.editing === b.editing && a.onDone === b.onDone && a.n === b.n && (a.item === b.item || JSON.stringify(a.item) === JSON.stringify(b.item)))
+}, (a, b) => a.v === b.v && a.held === b.held && a.got === b.got && a.wired === b.wired && a.holes === b.holes && a.cls === b.cls && a.awake === b.awake && a.away === b.away && a.inside === b.inside && a.editing === b.editing && a.onDone === b.onDone && a.n === b.n && (a.item === b.item || JSON.stringify(a.item) === JSON.stringify(b.item)))

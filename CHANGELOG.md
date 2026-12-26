@@ -2,6 +2,31 @@
 
 What people will notice in each version. The newest is first.
 
+## 0.8.0, 26 December 2026
+
+- Send a canvas, or a whole project, as one file. Whoever gets it opens it in any browser: they can look around, use the frames and present it, with nothing to install. Your chats, notes and marks stay with you.
+- Drop a file like that on the first page of Skitter, or press Open a file, to get your own copy to change. Up to 280 MB of pictures, videos and documents fit in one.
+- A project is a book: put its canvases in order as chapters, go from one to the next, and present all of them as one talk.
+- Put a PDF, picture, video, website or document on an empty canvas and choose what to make of it: Explain it, Map it or Make a talk.
+- Give the agent a picture: paste it, drop it on the chat box or press the picture button, on the first page too. Use this style takes its colors, type and mood for the whole project. Look can start from a picture as well, and a picture on the canvas can be selected and used the same way.
+- When an agent worked while you were away, the canvas says what is new and shows it.
+- Watch it being made: see a canvas come together, thing by thing.
+- Canvases full of moving frames take much less power. Small ones draw less often, tiny ones rest, and what you look at or use runs at full speed. In the desktop app, frames nobody has looked at for a while leave memory and come back as you return. Ctrl K, then "Let every frame run at full speed", turns it off.
+- An empty canvas uses no power when nobody is moving: the dunes lie down after 12 seconds.
+- Agents can say where a diagram goes, and a section they move takes what is in it along. An arrow back goes around instead of over the first one.
+- Long section names use two lines instead of being cut off.
+- After a click on a slide, the arrow keys and Esc keep working.
+- On a touch screen, one finger moves the canvas. It moves a thing only when that is selected first.
+- The chat is new. The agent stays open between messages, so it answers sooner.
+- Write while the agent works: your message waits in line, or `Ctrl+Enter` lets the agent hear it right away and change course. What waits can be changed, removed or sent at once.
+- Try something else from any reply: you get a copy of the canvas with its own chat, as a tab above the canvas. The original stays as it was. Use the one you like, and go back if you change your mind. Editing a message works the same way.
+- Undo what any of the last eight replies drew, not only the last one. What came after stays.
+- Try 2 or 3 ways: several agents draw side by side in one reply, each with a name that says how it differs. Keep one, ask for a mix, or bring the others back.
+- OpenCode's free models do not work in the chat, and it now says why instead of blaming your usage limit.
+- Choose how hard the agent thinks, and see when its memory is almost full.
+- Each step of a reply leads to its place on the canvas. Threads can be searched and renamed, and a deleted one can be brought back for a moment.
+- What you were writing is still there after a reload.
+
 ## 0.7.0, 25 December 2026
 
 - Presenting goes topic by topic, and says which topic and section you are in.

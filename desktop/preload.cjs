@@ -6,6 +6,7 @@ if (location.origin === process.argv.find((a) => a.startsWith('--skitter='))?.sl
     onNews: (f) => { const on = (_, n) => f(n); ipcRenderer.on('news', on); return () => ipcRenderer.off('news', on) },
     update: () => ipcRenderer.send('update'),
     menu: (x, y) => ipcRenderer.send('menu', x, y),
+    snap: (r) => ipcRenderer.invoke('snap', r),
     dark: (on) => ipcRenderer.send('dark', on),
     mac: process.platform === 'darwin',
   })

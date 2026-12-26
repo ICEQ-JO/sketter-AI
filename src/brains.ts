@@ -3,21 +3,21 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { persona } from './guide.ts'
-import type { Brain, Model } from './types.ts'
+import type { Heard as Said } from './talk.ts'
+import type { Brain, Effort, Model, Tokens } from './types.ts'
 
 // The agents the chat can run. Each is the user's own, unmodified program. It signs in by itself:
 // Skitter never sees, stores or asks for an account or key.
 
 export type Link = { command: string; args: string[]; env: Record<string, string> }
-type Program = { command: string; before: string[] }
-/** What an agent says while it works, in one shape for all of them. */
-export type Heard = {
-  session?: string; status?: string; think?: boolean; text?: string; more?: string; result?: string; tool?: string; writing?: string
-  step?: { name: string; input: Record<string, unknown> }; tokens?: { fresh: number; cached: number; out: number }; soFar?: { fresh: number; cached: number; out: number }; error?: string; done?: boolean
-}
+export type Program = { command: string; before: string[] }
+/** One-shot Codex only counts the whole thread so far. */
+export type Heard = Said & { soFar?: Tokens }
+/** fork: go on with a copy of the session, up to and with the message called at. */
+type Run = { session?: string; model?: string; effort?: Effort; fork?: { at?: string } }
 type Kind = {
   name: string; bins: string[]; env: string; install: string; signIn: string
-  run(o: { link: Link; session?: string; model?: string; major: number }): { args: string[]; env?: Record<string, string> }
+  run(o: Run & { link: Link; major: number }): { args: string[]; env?: Record<string, string> }
   hear(m: any): Heard[]
   models(p: Program, major: number): Promise<Model[]>
   /** Commands that add Skitter to the agent's own settings. The first may fail. */
@@ -39,7 +39,9 @@ export function behind(cmd: string): Program | null {
 }
 function locate(names: string[]): Program | null {
   const dirs = (process.env.PATH ?? '').split(path.delimiter).filter(Boolean)
-  for (const n of names)
+  for (const n of names) {
+    // A script named directly runs with this Node on every system. The tests use it for their fake agents.
+    if (path.isAbsolute(n) && /\.m?js$/.test(n) && fs.existsSync(n)) return { command: process.execPath, before: [n] }
     for (const d of path.isAbsolute(n) ? [''] : dirs)
       for (const end of WINDOWS && !path.extname(n) ? ['.exe', '.cmd'] : ['']) {
         const f = path.join(d, n + end)
@@ -51,6 +53,7 @@ function locate(names: string[]): Program | null {
         const p = behind(f)
         if (p) return p
       }
+  }
   return null
 }
 
@@ -63,24 +66,25 @@ export const desk = () => {
   fs.mkdirSync(d, { recursive: true })
   return d
 }
-const say = (p: Program, args: string[], timeout = 25_000) => new Promise<string>((yes, no) => {
+export const say = (p: Program, args: string[], timeout = 25_000) => new Promise<string>((yes, no) => {
   const c = execFile(p.command, [...p.before, ...args], { cwd: desk(), env: cleanEnv(), timeout, maxBuffer: 2e7, windowsHide: true }, (e, out, err) => (e ? no(new Error((err || out || e.message).trim().split('\n').slice(-3).join(' ').slice(0, 300))) : yes(out)))
   c.stdin?.end()
 })
 
-const toml = (v: unknown): string => (Array.isArray(v) ? `[${v.map(toml).join(',')}]` : v && typeof v === 'object' ? `{${Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}=${toml(x)}`).join(',')}}` : JSON.stringify(v))
+export const toml = (v: unknown): string => (Array.isArray(v) ? `[${v.map(toml).join(',')}]` : v && typeof v === 'object' ? `{${Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}=${toml(x)}`).join(',')}}` : JSON.stringify(v))
 const envFlags = (flag: string, env: Record<string, string>) => Object.entries(env).flatMap(([k, v]) => [flag, `${k}=${v}`])
-const skitterTool = (n: string) => n.replace(/^(mcp__skitter__|skitter_)/, '')
+export const skitterTool = (n: string) => n.replace(/^(mcp__skitter__|skitter_)/, '')
 
 const claude: Kind = {
   name: 'Claude Code', bins: ['claude'], env: 'SKITTER_CLAUDE', install: 'https://claude.com/claude-code', signIn: 'claude',
-  run: ({ link, session, model }) => ({
+  run: ({ link, session, model, effort, fork }) => ({
     args: [
       '-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
       '--restricted', '--strict-mcp-config', '--mcp-config', JSON.stringify({ mcpServers: { skitter: link } }),
       '--tools', 'WebSearch,WebFetch', '--allowedTools', 'mcp__skitter,WebSearch,WebFetch',
       '--disable-slash-commands', '--system-prompt', persona,
-      ...(session ? ['--resume', session] : []), ...(model ? ['--model', model] : []),
+      ...(session ? ['--resume', session] : []), ...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : []),
+      ...(fork ? ['--fork-session', ...(fork.at ? ['--resume-session-at', fork.at] : [])] : []),
     ],
   }),
   hear(m) {
@@ -111,18 +115,24 @@ const claude: Kind = {
 }
 
 // Codex keeps its own tools for code. None of them are needed to draw. Older versions skip names they do not know.
-const NO_CODE = Object.fromEntries(['shell_tool', 'unified_exec', 'plugins', 'apps', 'hooks', 'multi_agent', 'goals', 'image_generation', 'browser_use', 'computer_use'].map((k) => [k, false]))
+export const NO_CODE = Object.fromEntries(['shell_tool', 'unified_exec', 'plugins', 'apps', 'hooks', 'multi_agent', 'goals', 'image_generation', 'browser_use', 'computer_use', 'view_image'].map((k) => [k, false]))
 const codexHome = (...p: string[]) => path.join(process.env.CODEX_HOME || home('.codex'), ...p)
+export const rulesFile = () => {
+  const f = path.join(desk(), 'persona.md')
+  fs.writeFileSync(f, persona)
+  return f
+}
+/** Codex runs without its settings file, with the servers and hooks in it, but the model chosen there still counts. */
+export function usualModel() {
+  const own = text(codexHome('config.toml')).split(/^\s*\[/m)[0]
+  return /^\s*model_provider\s*=/m.test(own) ? undefined : own.match(/^\s*model\s*=\s*["']([\w.:/-]+)["']/m)?.[1]
+}
 const codex: Kind = {
   name: 'Codex', bins: ['codex'], env: 'SKITTER_CODEX', install: 'https://developers.openai.com/codex/cli', signIn: 'codex login',
-  run({ link, session, model }) {
-    const rules = path.join(desk(), 'persona.md')
-    fs.writeFileSync(rules, persona)
-    // Its settings file is left out, with the servers and hooks in it, but the model chosen there still counts.
-    const own = text(codexHome('config.toml')).split(/^\s*\[/m)[0]
-    const usual = /^\s*model_provider\s*=/m.test(own) ? undefined : own.match(/^\s*model\s*=\s*["']([\w.:/-]+)["']/m)?.[1]
-    const set = { sandbox_mode: 'read-only', approval_policy: 'never', model_instructions_file: rules, features: NO_CODE, 'mcp_servers.skitter': { ...link, default_tools_approval_mode: 'approve' } }
-    return { args: ['exec', ...(session ? ['resume'] : []), '--json', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', ...((model ?? usual) ? ['-m', (model ?? usual)!] : []), ...Object.entries(set).flatMap(([k, v]) => ['-c', `${k}=${toml(v)}`]), ...(session ? [session] : []), '-'] }
+  run({ link, session, model, effort, fork }) {
+    const usual = usualModel()
+    const set = { sandbox_mode: 'read-only', approval_policy: 'never', model_instructions_file: rulesFile(), features: NO_CODE, 'mcp_servers.skitter': { ...link, default_tools_approval_mode: 'approve' }, ...(effort && { model_reasoning_effort: effort }) }
+    return { args: ['exec', ...(session ? [fork ? 'fork' : 'resume'] : []), '--json', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check', ...((model ?? usual) ? ['-m', (model ?? usual)!] : []), ...Object.entries(set).flatMap(([k, v]) => ['-c', `${k}=${toml(v)}`]), ...(session ? [session] : []), '-'] }
   },
   hear(m) {
     const i = m.item
@@ -147,13 +157,13 @@ const codex: Kind = {
 const openHome = (f: string) => path.join(process.env.XDG_CONFIG_HOME || home('.config'), 'opencode', f)
 const opencode: Kind = {
   name: 'OpenCode', bins: ['opencode2', 'opencode'], env: 'SKITTER_OPENCODE', install: 'https://opencode.ai', signIn: 'opencode auth login',
-  run({ link, session, model, major }) {
+  run({ link, session, model, effort, fork, major }) {
     const server = { type: 'local', command: [link.command, ...link.args], environment: link.env }
     // Version 2 renamed most settings.
     const config = major >= 2
       ? { mcp: { servers: { skitter: { ...server, codemode: false } } }, agents: { skitter: { mode: 'primary', system: persona, permissions: [['*', 'deny'], ['skitter_*', 'allow'], ['webfetch', 'allow'], ['websearch', 'allow']].map(([action, effect]) => ({ action, resource: '*', effect })) } } }
       : { mcp: { skitter: { ...server, enabled: true } }, agent: { skitter: { mode: 'primary', prompt: persona, permission: { '*': 'deny', 'skitter_*': 'allow', webfetch: 'allow', websearch: 'allow' } } } }
-    return { args: ['run', ...(major >= 2 ? ['--standalone'] : []), '--format', 'json', '--agent', 'skitter', ...(session ? ['--session', session] : []), ...(model ? ['--model', model] : [])], env: { OPENCODE_CONFIG_CONTENT: JSON.stringify(config) } }
+    return { args: ['run', ...(major >= 2 ? ['--standalone'] : []), '--format', 'json', '--agent', 'skitter', ...(session ? ['--session', session] : []), ...(fork ? ['--fork'] : []), ...(model ? ['--model', effort && major >= 2 ? `${model.split('#')[0]}#${effort}` : model] : [])], env: { OPENCODE_CONFIG_CONTENT: JSON.stringify(config) } }
   },
   hear(m) {
     const p = m.part
@@ -174,9 +184,11 @@ const opencode: Kind = {
 }
 
 /** Some wrap the reason in JSON. */
-function plainError(s: unknown) {
-  const t = String(s ?? 'The agent stopped with an error.')
-  try { const j = JSON.parse(t); return String(j.error?.message ?? j.detail ?? j.message ?? t) } catch { return t }
+export function plainError(s: unknown) {
+  let t = String(s ?? 'The agent stopped with an error.')
+  try { const j = JSON.parse(t); t = String(j.error?.message ?? j.detail ?? j.message ?? t) } catch {}
+  // Its free models refuse anyone who turns its own tools off, and call that a used up limit.
+  return /^Free usage limit reached/.test(t) ? 'OpenCode’s free models do not work in this chat. They need OpenCode’s own tools, and Skitter keeps those off so the agent cannot touch your files. OpenCode calls this a usage limit, but yours may be fine. Pick another model below.' : t
 }
 
 const KINDS: Record<Brain, Kind> = { claude, codex, opencode }
@@ -193,17 +205,21 @@ function programs() {
 export const brains = () => BRAINS.map((id) => ({ id, name: KINDS[id].name, here: !!programs()[id], install: KINDS[id].install, signIn: KINDS[id].signIn }))
 export const pickBrain = (want: unknown, before?: Brain): Brain | undefined => (isBrain(want) && programs()[want] ? want : before && programs()[before] ? before : BRAINS.find((b) => programs()[b]))
 
+export const programOf = (b: Brain) => programs()[b]
 const majors = new Map<string, Promise<number>>()
-const majorOf = (b: Brain, p: Program) => {
+export const majorOf = (b: Brain, p: Program) => {
   if (b !== 'opencode') return Promise.resolve(0)
   const key = [p.command, ...p.before].join(' ')
   if (!majors.has(key)) majors.set(key, say(p, ['--version'], 10_000).then((v) => Number(v.match(/(\d+)\.\d+\.\d+/)?.[1] ?? 1), () => (majors.delete(key), 1)))
   return majors.get(key)!
 }
 
-export async function command(b: Brain, link: Link, session?: string, model?: string) {
-  const p = programs()[b]!
-  const r = KINDS[b].run({ link, session, model: model && /^[\w~][\w.:/~#@+-]*$/.test(model) ? model : undefined, major: await majorOf(b, p) })
+/** A model name goes on a command line, so only the usual shapes pass. */
+export const modelName = (m?: string) => (m && /^[\w~][\w.:/~#@+-]*$/.test(m) ? m : undefined)
+export async function command(b: Brain, link: Link, session?: string, model?: string, more?: Pick<Run, 'effort' | 'fork'>) {
+  const p = programs()[b]
+  if (!p) throw new Error('That agent is not on this computer.')
+  const r = KINDS[b].run({ link, session, model: modelName(model), ...more, major: await majorOf(b, p) })
   return { command: p.command, args: [...p.before, ...r.args], env: { ...cleanEnv(), ...r.env } }
 }
 

@@ -74,7 +74,8 @@ export async function shoot(url: string, w: number, h: number, max = 1000) {
     await page.setViewport({ width: Math.round(w), height: Math.min(4000, Math.round(h)), deviceScaleFactor: Math.min(1, max / Math.max(w, Math.min(h, 4000))) })
     await settle(page, url)
     const over = await page.evaluate('document.body.scrollHeight - innerHeight') as number
-    return { data: await calm(page, () => page.screenshot({ type: 'jpeg', quality: 72, encoding: 'base64' })), errors, over }
+    const wide = await page.evaluate('document.documentElement.scrollWidth - innerWidth') as number
+    return { data: await calm(page, () => page.screenshot({ type: 'jpeg', quality: 72, encoding: 'base64' })), errors, over, wide }
   })
 }
 

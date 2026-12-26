@@ -4,12 +4,13 @@ import path from 'node:path'
 import { deck, holds } from './deck.ts'
 import { PRESETS } from './design.ts'
 import { cardSize, headSize, layoutBoard, layoutFlow, parseDiagram, sizeFor } from './diagram.ts'
-import { keep, textOf, toPdf, typeOf } from './files.ts'
+import { keep, pictureType, textOf, toPdf, typeOf } from './files.ts'
+import { inside, type Rect } from './geometry.ts'
 import { tellValues } from './live.ts'
 import { idOf } from './names.ts'
 import { article, download, nameOf, preview, recognise, CARD, PAGE } from './links.ts'
 import { picture, shoot } from './shot.ts'
-import { arrowName, Oops, SIZES, type Board, type Store } from './store.ts'
+import { agentOf, arrowName, Oops, SIZES, type Board, type Store } from './store.ts'
 import { linkName, linksIn } from './wiki.ts'
 import type { Arrange, Item, Op } from './types.ts'
 
@@ -127,7 +128,7 @@ export async function read(b: Board, ids?: string[]) {
   const back = b.store.backlinks(b.project, b.canvas)
   for (const id of ids) {
     if (id === 'design') {
-      out.push(`design.css\n${b.store.design(b.project)}`)
+      out.push(`design.css\n${b.store.design(b.project, b.canvas)}`)
       continue
     }
     const i = b.need(b.snap.doc, id)
@@ -169,22 +170,30 @@ const parsed = (text: string) => {
 }
 
 /** Text in, native shapes out. Names that already exist are updated or linked to, never duplicated or moved. */
-type Drawing = { title?: string; near?: string; clean?: boolean; line?: 'curve' | 'straight' | 'elbow' }
+type Drawing = { title?: string; near?: string; x?: number; y?: number; clean?: boolean; line?: 'curve' | 'straight' | 'elbow' }
 export async function diagram(b: Board, text: string, o: Drawing = {}) {
   const ops = drawing(b, text, o)
   const rev = b.side.rev
   return finish(b, b.apply(ops, 'agent'), rev)
 }
 
+const around = (l: { from: string; to: string }, get: (id: string) => Rect | undefined) => {
+  const [a, z] = [get(l.from), get(l.to)]
+  if (!a || !z) return {}
+  const s = Math.max(z.x - a.x - a.w, a.x - z.x - z.w) >= Math.max(z.y - a.y - a.h, a.y - z.y - z.h) ? 'bottom' : 'right'
+  return { fromSide: s, toSide: s } as const
+}
+
 export function drawing(b: Board, text: string, o: Drawing = {}): Op[] {
   const d = parsed(text)
   if (!d.nodes.length) throw new Oops('The diagram is empty.')
   const have = new Map(b.snap.doc.items.map((i) => [i.id, i]))
-  // A new card never takes over something that already has its name.
+  // A new card never takes over something that already has its name, and neither does one of several directions.
+  const me = agentOf.getStore()
   const renamed = new Map<string, string>()
   const used = new Set([...have.keys(), ...d.nodes.map((n) => n.id)])
   for (const n of d.nodes) {
-    if (!n.style.card || !have.has(n.id) || have.get(n.id)!.card) continue
+    if (!have.has(n.id) || !(n.explicit && me && b.fenced(me, n.id)) && (!n.style.card || have.get(n.id)!.card)) continue
     let k = 2
     while (used.has(`${n.id}-${k}`)) k++
     renamed.set(n.id, `${n.id}-${k}`)
@@ -222,7 +231,7 @@ export function drawing(b: Board, text: string, o: Drawing = {}): Op[] {
     const head = o.title ? big + 52 : 0
     // Grow out of what it connects to, or take open space.
     const kin = o.near ?? d.links.map((l) => (have.has(l.from) && !have.has(l.to) ? l.from : have.has(l.to) && !have.has(l.from) ? l.to : '')).find(Boolean)
-    const at = b.place({ w: w + pad * 2, h: h + pad * 2 + head }, kin)
+    const at = Number.isFinite(o.x) && Number.isFinite(o.y) ? { x: o.x!, y: o.y! } : b.place({ w: w + pad * 2, h: h + pad * 2 + head }, kin)
     if (o.title) ops.push({ op: 'add', item: { id: `${idOf(o.title)}-title`, type: 'text', text: o.title, x: at.x, y: at.y, ...headSize(o.title, big), size: big, auto: true, ...(o.clean && { font: 'clean' }) } })
     for (const g of groups) {
       if (!g.ids.length) continue
@@ -235,7 +244,12 @@ export function drawing(b: Board, text: string, o: Drawing = {}): Op[] {
       ops.push({ op: 'add', item: { type: 'shape', shape: 'round', fill: n.style.color ? 'tint' : 'none', ...n.style, ...(o.clean && { clean: true, font: 'clean' as const }), id: n.id, text: n.text, w: n.w, h: n.h, x: at.x + pad + p.x - mx, y: at.y + pad + head + p.y - my } })
     }
   }
-  for (const l of d.links) ops.push({ op: 'arrow', arrow: { line: o.line ?? 'curve', ...(o.clean && { clean: true }), ...l } })
+  for (const [n, l] of d.links.entries()) {
+    // The way back goes around, or both arrows would be one line with two heads and their words on top of each other.
+    const back = [...b.snap.doc.arrows, ...d.links.slice(0, n)].some((a) => a.from === l.to && a.to === l.from) && l.from !== l.to
+    const side = back ? around(l, (id) => (pos.has(id) ? { ...pos.get(id)!, ...boxes.find((x) => x.id === id)! } : have.get(id))) : {}
+    ops.push({ op: 'arrow', arrow: { line: o.line ?? 'curve', ...(o.clean && { clean: true }), ...side, ...l } })
+  }
   return ops
 }
 
@@ -267,6 +281,7 @@ export async function write(b: Board, items: WriteItem[], links: string[] | unde
       }
     } else if (exists) throw new Oops(`"${i.id}" already exists. Use edit to change it`)
     else if (i.url) ops.push(await anyLink(b, i.url, place))
+    else if (i.file && pictureOf(b, i.file)) ops.push(await fileOp(b, `${i.title ?? 'picture'}${path.extname(i.file)}`, fs.readFileSync(chatFile(b, i.file)), place))
     else if (i.file) {
       if (!localFiles) throw new Oops('files from this computer can only be added by the user in this chat. Ask them to drop it on the canvas')
       const file = path.resolve(i.file.replace(/^~(?=\/)/, os.homedir()))
@@ -300,11 +315,17 @@ export async function edit(b: Board, changes: Change[] = [], links?: string[], a
     if (arrow && !del) ops.push({ op: 'set-arrow', id: arrow.id, props: { ...(props.text !== undefined && { label: props.text }), ...(props.color && { color: props.color }) } })
     else if (del) ops.push({ op: 'del', ids: [arrow?.id ?? id] })
     else if (id === 'design' && find !== undefined) {
-      const css = b.store.design(b.project)
+      const css = b.store.design(b.project, b.canvas)
       if (css.split(find).length !== 2) throw new Oops(`"${find.slice(0, 60)}" must appear exactly once in design.css`)
       ops.push({ op: 'design', css: css.replace(find, () => replace ?? '') })
     } else {
       if (find !== undefined) ops.push({ op: 'replace', id, find, replace: replace ?? '' })
+      // A section takes what is in it along, as it does under a person's hand. With a new size as well, only its edges change.
+      const box = b.snap.doc.items.find((i) => i.id === id)
+      if (box?.type === 'section' && props.w === undefined && props.h === undefined) {
+        const [dx, dy] = [(props.x ?? box.x) - box.x, (props.y ?? box.y) - box.y]
+        if (dx || dy) for (const i of b.snap.doc.items) if (i !== box && inside(box, i) && !changes.some((c) => c.id === i.id && (c.x !== undefined || c.y !== undefined || c.delete))) ops.push({ op: 'set', id: i.id, props: { x: i.x + dx, y: i.y + dy } })
+      }
       if (Object.keys(props).length) ops.push({ op: 'set', id, props: { ...props, ...(props.h !== undefined && b.snap.doc.items.find((i) => i.id === id)?.type !== 'note' && { auto: false }) } })
     }
   }
@@ -322,14 +343,16 @@ export async function edit(b: Board, changes: Change[] = [], links?: string[], a
 function talk(b: Board, ids: string[]) {
   const stops = deck(b.snap.doc.items, b.snap.doc.arrows)
   const set = (id: string, turn?: number, skip?: boolean): Op => ({ op: 'set', id, props: { turn, skip } })
-  const chosen = [...new Set(ids.map((id) => {
+  const asked = ids.map((id) => {
     b.need(b.snap.doc, id)
     return stops.find((s) => s.id === id) ?? stops.find((s) => holds(s, [id])) ?? (() => { throw new Oops(`"${id}" cannot be presented by itself`) })()
-  }))]
+  })
+  const chosen = [...new Set(asked)]
   b.apply(chosen.length ? stops.map((s) => (chosen.includes(s) ? set(s.id, chosen.indexOf(s) + 1, false) : set(s.id, undefined, true))) : stops.map((s) => set(s.id)), 'agent')
   const now = deck(b.snap.doc.items, b.snap.doc.arrows).filter((s) => !s.out)
   const under = [...new Set(ids)].flatMap((id) => { const s = now.find((s) => s.slide && s.more.some((m) => m.id === id || m.ids.includes(id))); return s ? [`${id} is beside ${s.id}: press down there to see it`] : [] })
-  return join(`The talk: ${now.map((s, n) => `${n + 1} ${s.id}`).join(', ')}`, ...under)
+  const same = chosen.flatMap((s) => { const all = [...new Set(ids.filter((_, n) => asked[n] === s))]; return all.length > 1 && !under.some((u) => all.some((id) => u.startsWith(`${id} `))) ? [`${all.join(' and ')} are one stop: an arrow or a section joins them`] : [] })
+  return join(`The talk: ${now.map((s, n) => `${n + 1} ${s.id}`).join(', ')}`, ...under, ...same)
 }
 
 /** Tries the memory change on a copy of the notes, so it can be refused before anything changes. Returns what saves it. */
@@ -352,6 +375,8 @@ async function finish(b: Board, touched: string[], rev: number) {
   if (frames.length && b.listeners.size) await sleep(1300)
   const items = touched.map((id) => b.snap.doc.items.find((i) => i.id === id)).filter((i) => !!i)
   const clash = b.clashes(touched)
+  // With no page open, what was said about the frame before this change is old.
+  if (!b.listeners.size) for (const id of frames) b.problems.delete(id)
   const trouble = b.report(frames)
   // Only when it happens, so it costs nothing otherwise.
   const to = items.length ? b.store.leads(b.project, b.canvas) : {}
@@ -362,12 +387,24 @@ async function finish(b: Board, touched: string[], rev: number) {
   return join(`ok: ${items.map((i) => `${i.id} @${i.x},${i.y} ${i.w}x${i.h}`).join(', ') || touched.join(', ')}`, state, b.news())
 }
 
+const chatFile = (b: Board, name: string) => path.join(b.dir, '.chat', name)
+/** A picture the user gave in the chat. It has a name there, and no place on the canvas. */
+export function pictureOf(b: Board, name: string) {
+  if (name !== path.basename(name) || b.snap.doc.items.some((i) => i.id === name)) return null
+  const f = chatFile(b, name)
+  const data = /\.(png|jpe?g|webp)$/i.test(name) && fs.existsSync(f) ? fs.readFileSync(f) : null
+  const mime = data && pictureType(data)
+  return mime ? { data: data.toString('base64'), mime } : null
+}
+
 export async function see(b: Board, ids: string[] | undefined, base: string) {
+  const given = ids?.map((id) => pictureOf(b, id)).filter((p) => !!p) ?? []
+  if (given.length) return { pictures: given, text: join(given.length < ids!.length ? 'Only the pictures. Call see again for what is on the canvas.' : '', b.news()) }
   const items = ids?.map((id) => b.need(b.snap.doc, id))
   const one = items?.length === 1 ? items[0] : undefined
-  const shot: { data: string; errors: string[]; over?: number } =
+  const shot: { data: string; errors: string[]; over?: number; wide?: number } =
     one?.type === 'html'
       ? await shoot(`${base}/frame/${b.name}/${one.id}`, one.w, one.h)
       : await shoot(`${base}/?shot=${encodeURIComponent(ids?.join(',') || 'all')}#${b.name}`, 1400, 900, 1200)
-  return { image: shot.data, text: join(one?.type === 'html' && shot.over! > 6 ? `The content is ${shot.over}px taller than the frame, so the bottom is cut off.` : '', shot.errors.length ? `Script errors: ${shot.errors.join('; ')}` : '', b.news()) }
+  return { image: shot.data, text: join(one?.type === 'html' && shot.over! > 6 ? `The content is ${shot.over}px taller than the frame, so the bottom is cut off.` : '', one?.type === 'html' && shot.wide! > 6 ? `The content is ${shot.wide}px wider than the frame.` : '', shot.errors.length ? `Script errors: ${shot.errors.join('; ')}` : '', b.news()) }
 }

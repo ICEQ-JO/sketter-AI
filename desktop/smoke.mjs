@@ -49,6 +49,10 @@ try {
   const made = (await call('write', { canvas: 'smoke/one', items: [{ id: 'doc', file: pdf }] }))[0].text
   check('an agent reads a PDF', /Skitter reads this/.test((await call('read', { canvas: 'smoke/one', ids: ['doc'] }))[0].text) || (console.log(made), false))
 
+  const sent = await fetch(`http://127.0.0.1:${port}/api/send?project=smoke`).then((r) => r.text())
+  const opened = await fetch(`http://127.0.0.1:${port}/api/open`, { method: 'POST', headers: { 'x-skitter': '1' }, body: sent }).then((r) => r.json())
+  check('a canvas is sent as a file and opened again', opened.project === 'smoke-2')
+
   app.kill()
   await gone()
   t0 = Date.now()

@@ -8,7 +8,7 @@ import net from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
 import { after, before, describe, it } from 'node:test'
-import puppeteer, { type Browser, type Frame, type KeyInput, type Page } from 'puppeteer-core'
+import puppeteer, { type Browser, type ElementHandle, type Frame, type KeyInput, type Page } from 'puppeteer-core'
 import { findChrome } from '../../src/shot.ts'
 import type { Doc, Draft, Item, Op } from '../../src/types.ts'
 
@@ -64,7 +64,8 @@ const one = (canvas: string, id: string) => saved(canvas).items.find((i) => i.id
 const place = ({ x, y, w, h }: Item) => [x, y, w, h]
 
 const box = (id: string, x: number, y: number, more: Partial<Item> = {}): Op => ({ op: 'add', item: { id, type: 'shape', shape: 'round', text: id, x, y, w: 180, h: 90, ...more } })
-const frame = (id: string, x: number, html: string, [w, h] = [1280, 720]): Op => ({ op: 'add', item: { id, type: 'html', title: id, x, y: 0, w, h }, html })
+/** It keeps its size. One that fits its content shrinks a moment after it loads, and a click on its middle can miss. */
+const frame = (id: string, x: number, html: string, [w, h] = [1280, 720]): Op => ({ op: 'add', item: { id, type: 'html', title: id, x, y: 0, w, h, auto: false }, html })
 
 // ---------- a person ----------
 
@@ -181,7 +182,7 @@ after(async () => {
 describe('a person', { concurrency: 4 }, () => {
   // ---------- drawing ----------
 
-  use('draws a box, types in it, drags it, and takes it back', 'box', [], async ({ page, see, gone, says, at, drag, press, pick, count }) => {
+  use('draws a box, types in it, drags it, and takes it back', 'box', [], async ({ page, see, gone, says, at, drag, press, pick, count, click }) => {
     await see('.hello')
     await pick('r', 'shape')
     await drag({ x: 400, y: 300 }, { x: 620, y: 420 }, () => see('.marquee.shape'))
@@ -209,7 +210,7 @@ describe('a person', { concurrency: 4 }, () => {
     // The buttons do the same: the drag, the words, and the box itself.
     for (const left of [1, 1, 0]) {
       const { rev } = JSON.parse(file('box', '.local.json'))
-      await page.click('[aria-label="Undo"]')
+      await click('[aria-label="Undo"]')
       await soon(() => assert.ok(JSON.parse(file('box', '.local.json')).rev > rev))
       await soon(async () => assert.equal(await count('.item'), left))
     }
@@ -364,6 +365,35 @@ describe('a person', { concurrency: 4 }, () => {
     assert.equal(file('view'), doc)
   })
 
+  use('moves the canvas with one finger, and a thing only when it is selected', 'finger', [box('one', 0, 0)], async ({ page, see, view, at }) => {
+    const swipe = async (x: number, y: number) => {
+      const t = await page.touchscreen.touchStart(x, y)
+      for (let i = 1; i <= 4; i++) await t.move(x + i * 20, y)
+      // Held still first. A quick swipe glides on, and can take the box off the screen.
+      await new Promise((r) => setTimeout(r, 150))
+      await t.end()
+    }
+    /** On a slow computer a swipe goes on arriving after it was sent, and what is measured before that has moved. */
+    const moved = async () => {
+      await soon(async () => assert.notDeepEqual(await view(), was))
+      for (let last = was, now = await view(); JSON.stringify(now) !== JSON.stringify(last); now = await view()) (last = now), await new Promise((r) => setTimeout(r, 400))
+    }
+    const before = file('finger')
+    let was = await view()
+    await swipe(500, 550)
+    await moved()
+    was = await view()
+    let p = await at('[data-id=one]')
+    await swipe(p.x, p.y)
+    await moved()
+    assert.equal(file('finger'), before)
+    p = await at('[data-id=one]')
+    await page.touchscreen.tap(p.x, p.y)
+    await see('[data-id=one].on')
+    was = await view()
+    await swipe(p.x, p.y)
+    await soon(() => assert.ok(one('finger', 'one').x > 20))
+  }, { touch: true })
   use('moves and zooms with two fingers, and a finger that was drawing leaves nothing', 'touch', [box('one', 0, 0)], async ({ page, see, gone, view, pick }) => {
     await see('.world:not(.moving)')
     const was = await view()
@@ -495,7 +525,7 @@ describe('a person', { concurrency: 4 }, () => {
   // ---------- presenting ----------
 
   const slide = (n: number) => frame(`s${n}`, n * 1500, `<h1>Slide ${n}</h1>`)
-  use('plans a talk, presents it, and comes back', 'talk', [slide(1), slide(2), slide(3)], async ({ page, see, gone, says, press, count, at, view }) => {
+  use('plans a talk, presents it, and comes back', 'talk', [slide(1), slide(2), slide(3)], async ({ page, see, gone, says, click, press, count, at, view }) => {
     await see('[data-id=s3]')
     await see('.world:not(.moving)')
     const was = await view()
@@ -506,14 +536,14 @@ describe('a person', { concurrency: 4 }, () => {
     await gone('.plan')
     await soon(async () => assert.deepEqual(await view(), was))
     // Leave one out, and take it back in.
-    await page.click('.top.right button:last-child')
+    await page.click('.top.right ::-p-text(Present)')
     await see('.plan')
-    await page.click('.plan [aria-label="Leave out s2"]')
+    await click('.plan [aria-label="Leave out s2"]')
     await soon(() => assert.equal(one('talk', 's2').skip, true))
     await soon(async () => assert.equal(await count('.plan li.in'), 2))
-    await page.click('.plan .rest button')
+    await click('.plan .rest button')
     await see('.plan [aria-label="Put in s2"]')
-    await page.click('.plan [aria-label="Put in s2"]')
+    await click('.plan [aria-label="Put in s2"]')
     await soon(async () => assert.equal(await count('.plan li.in'), 3))
     assert.ok(!one('talk', 's2').skip)
 
@@ -555,6 +585,11 @@ describe('a person', { concurrency: 4 }, () => {
     await inside('s1')
     const middle = async (id: string) => { await see(`[data-id=${id}].showing`); return at(`[data-id=${id}]`) }
     const tap = async (p: { x: number; y: number }) => page.mouse.click(p.x, p.y)
+    await tap(await middle('s1'))
+    await says('.deck .count', '2 / 4')
+    // The keys do not stay behind in the slide that was clicked.
+    await press('ArrowLeft')
+    await says('.deck .count', '1 / 4')
     await tap(await middle('s1'))
     await says('.deck .count', '2 / 4')
     const two = await inside('s2')
@@ -640,6 +675,123 @@ describe('a person', { concurrency: 4 }, () => {
     await soon(async () => assert.match((await (f = await inside('card')).$eval('p', (e) => e.textContent!)), /ordinary speed/))
     await see('.board.tool-select')
   })
+
+  // ---------- frames that rest ----------
+
+  const ticking = '<p id=n>0</p><p id=t></p><script>requestAnimationFrame(function f() { n.textContent = +n.textContent + 1; t.textContent = performance.now(); requestAnimationFrame(f) })</script>'
+
+  use('draws a small frame less often, a tiny one not at all, and goes on where it stopped', 'pace', [frame('clock', 0, ticking, [600, 400])], async ({ page, inside }) => {
+    const f = await inside('clock')
+    const read = (id: string) => f.$eval(id, (e) => +e.textContent!)
+    const now = () => f.evaluate(() => ['#n', '#t'].map((id) => +document.querySelector(id)!.textContent!))
+    // By the frame's own clock, since a busy computer does not wait exactly a second.
+    const drawn = async () => {
+      const [n, t] = await now()
+      await new Promise((r) => setTimeout(r, 1000))
+      const [m, u] = await now()
+      return m === n ? 0 : ((m - n) * 1000) / (u - t)
+    }
+    const wide = () => page.$eval('[data-id=clock]', (e) => e.getBoundingClientRect().width)
+    const zoomTo = async (px: number) => { while ((await wide()) > px) await page.keyboard.press('-'), await new Promise((r) => setTimeout(r, 60)) }
+    await page.mouse.move(5, 500)
+    await zoomTo(150)
+    await soon(async () => { const n = await drawn(); assert.ok(n > 2 && n < 8, `${n} times a second`) })
+    await zoomTo(30)
+    await soon(async () => assert.equal(await drawn(), 0))
+    const stopped = await read('#t')
+    await new Promise((r) => setTimeout(r, 1500))
+    await page.keyboard.press('0')
+    await soon(async () => assert.ok((await read('#t')) > stopped))
+    assert.ok((await read('#t')) - stopped < 1400, 'its clock stood still too')
+  })
+
+  // The desktop app takes the picture. Here a stand-in does.
+  const camera = () => {
+    if (self !== top) return
+    const w = window as any
+    const now = Date.now
+    Date.now = () => now() + (w.later ?? 0)
+    w.skitterApp = { onNews: () => () => {}, news: async () => null, dark: () => {}, snap: async () => ((w.shots = (w.shots ?? 0) + 1), new ArrayBuffer(8)) }
+    localStorage.setItem('skitter-view:web/away', JSON.stringify({ x: 300, y: 200, k: 0.4 }))
+  }
+  const rows: Op[] = [...Array(8)].map((_, i) => ({ op: 'add', item: { id: `f${i}`, type: 'html', title: `f${i}`, x: i < 1 ? 0 : 12_000, y: i * 500, w: 600, h: 400 }, html: ticking }))
+  use('takes a frame nobody saw for a while out of memory, and back when you return or it changes', 'away', rows, async ({ page, see, gone, inside }) => {
+    const page0 = '[data-id=f0] iframe'
+    const far = async (x: number) => { await page.mouse.move(900, 600); await page.mouse.wheel({ deltaX: x }) }
+    const leave = async () => {
+      await far(5000)
+      await new Promise((r) => setTimeout(r, 500))
+      await page.evaluate(() => void ((window as any).later = ((window as any).later ?? 0) + 40_000))
+      await see('[data-id=f0] .stand-in')
+      await gone(page0)
+    }
+    await inside('f0')
+    await page.waitForFunction(() => (window as any).shots > 0)
+    await leave()
+    await far(-5000)
+    await inside('f0')
+    await gone('[data-id=f0] .stand-in')
+    await leave()
+    await post('ops', { project: 'web', canvas: 'away', ops: [{ op: 'html', id: 'f0', html: '<p>New</p>' }] })
+    await see(page0)
+  }, { first: camera })
+
+  // ---------- sent and opened again ----------
+
+  const probe = '<p></p><script>const r = []; try { parent.document.title; r.push("parent") } catch {} try { localStorage.x = 1; r.push("storage") } catch {} fetch("/api/tree").then(() => r.push("network"), () => {}).then(() => document.querySelector("p").textContent = `reached: ${r}`)</script>'
+  use('opens a sent file in the browser, walled in, and drops several at once into Skitter', 'gift', [
+    { op: 'add', item: { type: 'note', id: 'early', text: 'early', x: 0, y: 600, w: 100, h: 100 } },
+    { op: 'add', item: { type: 'section', id: 'part', title: 'Part', x: 0, y: 0, w: 900, h: 500 } }, frame('game', 50, probe, [300, 200]),
+  ], async ({ page, see, inside, count }) => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-sent-'))
+    const [gift, bad, text] = ['gift.html', 'bad.html', 'letter.txt'].map((n) => path.join(dir, n))
+    const sent = await fetch(`http://localhost:${main.port}/api/send?project=web&canvas=gift`).then((r) => r.text())
+    fs.writeFileSync(gift, sent)
+    fs.writeFileSync(bad, '<script type="application/json" id="skitter-pack">{"skitter":1,"sheets":[1]}</script>')
+    fs.writeFileSync(text, 'some words')
+    await page.goto(`file://${gift}`)
+    await soon(async () => assert.equal(await (await inside('game')).$eval('p', (p) => p.textContent), 'reached: '))
+    // A section comes with the first thing in it, not before everything else.
+    await page.click('.sent-bar ::-p-text(Watch it being made)')
+    await page.click('.rewind [aria-label=Pause]')
+    await page.$eval('.rewind input', (i) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(i, '1'); i.dispatchEvent(new Event('input', { bubbles: true })) })
+    await soon(async () => assert.equal(await count('.item:not(.later)'), 1))
+    await see('[data-id=early]:not(.later)')
+
+    await page.goto(`http://localhost:${main.port}/`)
+    const input = (await page.waitForSelector('.home > input[type=file]')) as ElementHandle<HTMLInputElement>
+    await input.uploadFile(gift, text, bad, gift)
+    await see('.stage')
+    const { tree } = await fetch(`http://localhost:${main.port}/api/tree`).then((r) => r.json()) as { tree: { project: string; canvases: { name: string; count: number }[] }[] }
+    assert.deepEqual(tree.map((t) => t.project).filter((p) => /^web-/.test(p)), ['web-2', 'web-3'])
+    assert.deepEqual(tree.flatMap((t) => t.canvases).filter((c) => /^(letter|bad)/.test(c.name)).map((c) => [c.name, c.count]), [['letter', 1]])
+    fs.rmSync(dir, { recursive: true })
+  })
+  use('lets go of a value when its only arrow is deleted, right after opening', 'unplug', [frame('knob', 0, '<input type=range name=light value=70>', [300, 160]), frame('lamp', 500, '<p>none</p><script>live(({ light = 0 }) => { document.querySelector("p").textContent = "light " + light })</script>', [300, 160]), { op: 'arrow', arrow: { id: 'cord', from: 'knob', to: 'lamp' } }], async ({ page, see, inside }) => {
+    const lamp = async (says: string) => soon(async () => assert.equal(await (await inside('lamp')).$eval('p', (p) => p.textContent), says))
+    await lamp('light 70')
+    await new Promise((r) => setTimeout(r, 600)) // saved
+    await page.reload()
+    await see('.stage')
+    await lamp('light 70')
+    await post('agent/edit', { canvas: 'web/unplug', changes: [{ id: 'knob > lamp', delete: true }] })
+    await lamp('light 0')
+  })
+  use('says that a frame is too small, until it is tall enough', 'fit', [frame('list', 0, '<div style="height:400px">long</div>', [300, 200])], async () => {
+    const read = async () => ((await fetch(`http://localhost:${main.port}/api/agent/read`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-skitter': '1' }, body: '{"canvas":"web/fit"}' }).then((r) => r.json())) as { text: string }).text
+    await soon(async () => assert.match(await read(), /taller than the 300x200 frame/))
+    await post('agent/edit', { canvas: 'web/fit', changes: [{ id: 'list', h: 460 }] })
+    await soon(async () => assert.doesNotMatch(await read(), /taller than/))
+  })
+  use('closes what is new on a phone', 'news', [box('a', 0, 0)], async ({ page, see, gone }) => {
+    await post('agent/write', { canvas: 'web/news', items: [{ id: 'b', text: 'New' }] })
+    await page.goto('about:blank')
+    await page.evaluateOnNewDocument(() => { if (self === top && location.protocol === 'http:') localStorage.setItem('skitter-seen:web/news', '1000') })
+    await page.goto(`http://localhost:${main.port}/#web/news`)
+    await see('.away')
+    await page.click('.away [aria-label=Close]')
+    await gone('.away')
+  }, { width: 390, height: 780 })
 
   // ---------- getting there ----------
 

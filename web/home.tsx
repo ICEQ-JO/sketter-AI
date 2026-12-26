@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUp, ChevronDown, MapPin, MousePointerClick, Presentation, Route, Workflow, MoreHorizontal, Moon, Plug, Plus, Search, X } from 'lucide-react'
+import { ArrowUp, ChevronDown, FileUp, MapPin, MousePointerClick, Presentation, Route, Workflow, MoreHorizontal, Moon, Plug, Plus, Search, X } from 'lucide-react'
 import type { Sketch, Tree } from '../src/types.ts'
 import type { Info } from './App.tsx'
 import { BrainPicker, brainNow } from './brain.tsx'
 import { slug } from '../src/names.ts'
-import { post, type Where } from './api.ts'
+import { AddPicture, Pics, usePictures } from './pictures.tsx'
+import { openSent, post, upload, type Where } from './api.ts'
+import { Book, SendDialog } from './book.tsx'
 import { calm } from './camera.ts'
 import { Connect } from './connect.tsx'
 import { AppMenu, Update } from './update.tsx'
@@ -55,8 +57,12 @@ export function Home({ info, refresh, open, say }: { info: Info; refresh: () => 
   const [q, setQ] = useState('')
   const [found, setFound] = useState<Found[] | null>(null)
   const [idea, setIdea] = useState('')
+  const pics = usePictures()
   const [starting, setStarting] = useState(false)
   const [make, setMake] = useState<number | null>(null)
+  const [sending, setSending] = useState(false)
+  const [over, setOver] = useState(false) // a file is held over the page
+  const fileIn = useRef<HTMLInputElement>(null)
   const find = useRef<HTMLInputElement>(null)
   const say2 = useRef<HTMLTextAreaElement>(null)
 
@@ -98,8 +104,9 @@ export function Home({ info, refresh, open, say }: { info: Info; refresh: () => 
     const words = slug(text.replace(/^(please\s+)?(draw|make|create|explain|map|show|build|design|help me)\s+(me\s+)?(a|an|the|how|with)?\s*/i, '')).split('-').slice(0, 5).join('-')
     const w = { project: into, canvas: free(into, words || 'untitled') }
     const flight = new Promise((done) => setTimeout(done, calm() ? 0 : 900))
-    if (await post('create', w)) {
-      const r = await post<{ chat: string }>('chat', { ...w, text: make === null ? text : `${text}\n\n${MAKE[make][2]}`, ...brainNow() })
+    const given = (await post('create', w)) && (await pics.send(w))
+    if (given) {
+      const r = await post<{ chat: string }>('chat', { ...w, text: make === null ? text : `${text}\n\n${MAKE[make][2]}`, pics: given, ...brainNow() })
       if (r) sessionStorage.setItem('skitter-chat', r.chat)
       await flight
       location.hash = `${w.project}/${w.canvas}`
@@ -125,6 +132,16 @@ export function Home({ info, refresh, open, say }: { info: Info; refresh: () => 
       { name: canvas ? 'Delete canvas' : 'Delete project', off: !canvas && !tree.find((t) => t.project === project)?.canvases.length, line: true, run: () => trash(project, canvas) },
     ] })
   }
+  /** A sent canvas opens as it is. Anything else starts a new canvas, which asks what to make of it. */
+  const take = async (all: File[]) => {
+    const { sent, rest: files } = await openSent(all)
+    if (sent) refresh()
+    if (!files.length) return void (sent && (location.hash = `${sent.project}/${sent.canvas}`))
+    const w = { project: into, canvas: free(into, slug(files[0].name.replace(/\.[^.]+$/, '')).slice(0, 40) || 'untitled') }
+    if (!(await post('create', w))) return
+    for (const [n, f] of files.entries()) await upload(w, f, { x: n * 760, y: 0 })
+    location.hash = `${w.project}/${w.canvas}`
+  }
   const goto = (id: string) => () => sessionStorage.setItem('skitter-goto', id)
   const facts = (c: Card) => <>{!shown && <><Tile name={c.project} />{pretty(c.project)}, </>}{c.broken ? <em title={c.broken}>needs repair</em> : !c.count ? (shown ? 'Empty' : 'empty') : shown ? ago(c.at).replace(/^./, (x) => x.toUpperCase()) : ago(c.at).toLowerCase()}{!!c.marks && <em title="Marks waiting for the agent"><MapPin />{c.marks}</em>}</>
   const renaming = (c: Card) => <NewName label="Canvas name" value={pretty(c.name)} button="Rename" onCancel={() => setNaming(null)} onName={(n) => rename(c.project, c.name, n)} />
@@ -146,7 +163,9 @@ export function Home({ info, refresh, open, say }: { info: Info; refresh: () => 
   const [typing, setTyping] = useState(false)
 
   return (
-    <main className={`home ${starting ? 'going' : ''}`}>
+    <main className={`home ${starting ? 'going' : ''} ${over ? 'waiting' : ''}`} onDragOver={(e) => e.dataTransfer.types.includes('Files') && (e.preventDefault(), setOver(true))} onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node) && setOver(false)} onDrop={(e) => e.dataTransfer.files.length && (e.preventDefault(), setOver(false), void take([...e.dataTransfer.files]))}>
+      <input ref={fileIn} type="file" multiple hidden onChange={(e) => (void take([...e.target.files!]), (e.target.value = ''))} />
+      {over && <div className="drop-here"><h2>Drop it to start</h2><p>A PDF, a document, pictures, or a canvas someone sent you</p></div>}
       <i className="grab" aria-hidden />
       <header className="head-bar">
         <h1><Mark />Skitter</h1>
@@ -177,12 +196,14 @@ export function Home({ info, refresh, open, say }: { info: Info; refresh: () => 
             <h2>What are we making?</h2>
             <p>{info.chat ? 'Describe it, and watch it get drawn on a canvas.' : 'Install Claude Code, Codex or OpenCode to make things by asking.'}</p>
             {info.chat && (
-              <form onSubmit={(e) => (e.preventDefault(), start())} onFocus={() => setTyping(true)} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setTyping(false)}>
+              <form {...pics.box} onSubmit={(e) => (e.preventDefault(), start())} onFocus={() => setTyping(true)} onBlur={(e) => !e.currentTarget.contains(e.relatedTarget) && setTyping(false)}>
                 <div className="ask">
-                  {!idea && <Examples list={make === null ? MAKE.map((m) => m[1]) : [MAKE[make][1]]} />}
+                  {!idea && <Examples list={pics.list.length ? ['A landing page in this style', 'Slides that look like this', 'Rebuild this, so I can change it'] : make === null ? MAKE.map((m) => m[1]) : [MAKE[make][1]]} />}
                   <textarea ref={say2} dir="auto" rows={1} value={idea} disabled={starting} aria-label="What to make" onChange={(e) => setIdea(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && (e.preventDefault(), start())} />
                 </div>
+                <Pics p={pics} />
                 <div className="how">
+                  <AddPicture add={pics.add} />
                   {!shown && projects.length > 1 && <label className="into" title="The project it goes in"><Tile name={into} /><select aria-label="Project" value={into} onChange={(e) => setTarget(e.target.value)}>{projects.map((t) => <option key={t.project} value={t.project}>{pretty(t.project)}</option>)}</select><ChevronDown aria-hidden /></label>}
                   <BrainPicker />
                   <button className="send word" disabled={!idea.trim() || starting}>{starting ? 'On the way' : 'Make it'}<ArrowUp /></button>
@@ -192,6 +213,7 @@ export function Home({ info, refresh, open, say }: { info: Info; refresh: () => 
             <div className="make" role="group" aria-label="Ways to start">
               {info.chat && MAKE.map(([n, , , Icon], k) => <button type="button" key={n} aria-pressed={make === k} onClick={() => (setMake(make === k ? null : k), say2.current?.focus())}><Icon />{n}</button>)}
               <button type="button" onClick={() => blank(into)}><Plus />Blank canvas</button>
+              <button type="button" onClick={() => fileIn.current!.click()}><FileUp />Open a file</button>
             </div>
           </section>
 
@@ -210,12 +232,13 @@ export function Home({ info, refresh, open, say }: { info: Info; refresh: () => 
                   {adding ? <NewName label="Project name" onCancel={() => setAdding(false)} onName={(n) => (setAdding(false), open({ project: n, canvas: 'main' }))} /> : <button className="icon" title="New project" aria-label="New project" onClick={() => setAdding(true)}><Plus /></button>}
                 </nav>
               </header>
-              <ul className="cards">{cards.map(card)}</ul>
+              {shown ? <Book key={shown} t={tree.find((t) => t.project === shown)!} say={say} refresh={refresh} onSend={() => setSending(true)} more={(c) => naming === `${c.project}/${c.name}` ? renaming(c) : <button className="icon" aria-label={`More for ${pretty(c.name)}`} onClick={(e) => more(e, c.project, c.name)}><MoreHorizontal /></button>} /> : <ul className="cards">{cards.map(card)}</ul>}
             </section>
           )}
         </>
       )}
       {menu && <Menu {...menu} onClose={() => setMenu(null)} />}
+      {sending && shown && <SendDialog project={shown} book={1} onClose={() => setSending(false)} />}
       {connect && <Connect mcp={info.mcp} env={info.mcpEnv} dir={info.dir} brains={info.brains} onClose={() => setConnect(false)} />}
     </main>
   )
