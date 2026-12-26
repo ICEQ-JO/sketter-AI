@@ -369,6 +369,8 @@ describe('a person', { concurrency: 4 }, () => {
     const swipe = async (x: number, y: number) => {
       const t = await page.touchscreen.touchStart(x, y)
       for (let i = 1; i <= 4; i++) await t.move(x + i * 20, y)
+      // Held still first. A quick swipe glides on, and can take the box off the screen.
+      await new Promise((r) => setTimeout(r, 150))
       await t.end()
     }
     /** On a slow computer a swipe goes on arriving after it was sent, and what is measured before that has moved. */
