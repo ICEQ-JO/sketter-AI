@@ -8,8 +8,10 @@ import * as agent from './agent.ts'
 import * as chat from './chat.ts'
 import { active, LINK } from './desktop.ts'
 import { PRESETS } from './design.ts'
-import { MIME } from './files.ts'
+import { keep, MIME, pictureType } from './files.ts'
 import { arriving } from './live.ts'
+import { FRAME_CSP, page } from './page.ts'
+import { facts, pack, unpack, wrap } from './send.ts'
 import { closeBrowser } from './shot.ts'
 import { agentOf, Oops, Store } from './store.ts'
 import { SHAPES, type Item, type Op } from './types.ts'
@@ -23,12 +25,9 @@ const BASE = `http://localhost:${PORT}`
 const store = new Store(process.env.SKITTER_DIR ?? (INSTALLED ? path.join(os.homedir(), 'Skitter') : path.join(ROOT, 'projects')))
 const FRAME_JS = fs.readFileSync(path.join(import.meta.dirname, 'frame.js'), 'utf8')
 const FRAME_CSS = fs.readFileSync(path.join(import.meta.dirname, 'frame.css'), 'utf8')
-const CDN = 'https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://esm.sh'
-
-// Frames run agent-written code, so they get their own empty origin and almost no network.
-const FRAME_CSP = `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' ${CDN}; style-src 'unsafe-inline' https:; font-src https: data:; img-src https: data: blob:; media-src https: data: blob:; connect-src ${CDN}; worker-src blob:; frame-ancestors 'self'`
+const VIEWER = path.join(DIST, 'sent.html')
 // Only this app may put a frame inside a page.
-const FRAME_HEAD = { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': FRAME_CSP, 'x-frame-options': 'SAMEORIGIN', 'cache-control': 'no-store' }
+const FRAME_HEAD = { 'content-type': 'text/html; charset=utf-8', 'content-security-policy': `sandbox allow-scripts; ${FRAME_CSP}; frame-ancestors 'self'`, 'x-frame-options': 'SAMEORIGIN', 'cache-control': 'no-store' }
 /** What to type to connect an agent to this copy of Skitter. */
 const MCP = LINK ? [LINK.command, ...LINK.args] : ['node', path.join(import.meta.dirname, INSTALLED ? 'mcp.js' : 'mcp.ts')]
 const MINE = { command: MCP[0], args: MCP.slice(1), env: LINK?.env ?? {} }
@@ -75,17 +74,13 @@ const server = http.createServer(async (req, res) => {
       const html = board.snap.html[c]
       if (html === undefined) return json({ error: 'not found' }, 404)
       res.writeHead(200, FRAME_HEAD)
-      const design = store.design(a).replace(/<\/style/gi, '')
-      // design.css goes first so its @import lines are valid.
-      // Its values come with it, so it opens as it was left, also in a picture of it.
-      const began = JSON.stringify({ ...board.lives[c], got: arriving(board.snap.doc, board.lives, c) }).replace(/</g, '\\u003c')
-      return res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${design}</style><style>@layer base{${FRAME_CSS}}</style><script>window.skBegan=${began}</script><script>${FRAME_JS}</script></head><body>${html}</body></html>`)
+      return res.end(page(html, { design: store.design(a), css: FRAME_CSS, js: FRAME_JS, began: { ...board.lives[c], got: arriving(board.snap.doc, board.lives, c) } }))
     }
     if (root === 'draft') {
       if (!store.names().some((t) => t.project === a)) return json({ error: 'not found' }, 404)
       // A frame that is still being written. The same walls, and its script tags do not run yet.
       res.writeHead(200, FRAME_HEAD)
-      return res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${store.design(a).replace(/<\/style/gi, '')}</style><style>@layer base{${FRAME_CSS}}</style><script>${FRAME_JS}</script></head><body><script>addEventListener('message', (e) => { if (e.source === parent && typeof e.data?.draft === 'string') document.body.innerHTML = e.data.draft }); parent.postMessage({ sk: 'draft' }, '*')</script></body></html>`)
+      return res.end(page(`<script>addEventListener('message', (e) => { if (e.source === parent && typeof e.data?.draft === 'string') document.body.innerHTML = e.data.draft }); parent.postMessage({ sk: 'draft' }, '*')</script>`, { design: store.design(a), css: FRAME_CSS, js: FRAME_JS }))
     }
     if (root === 'files') return file(path.join(store.assets(a), path.basename(b)), req, res, true)
     if (root === 'pics') return file(chat.picture(store.get(a, b), c), req, res, true)
@@ -115,6 +110,16 @@ const server = http.createServer(async (req, res) => {
       if (a === 'linked') return json(linked(store.get(q.get('project')!, q.get('canvas')!), q.get('id') || undefined, store.all(), store.links()))
       if (a === 'linkmap') return json(linkMap(store.all(), store.links()))
       if (a === 'resolve') return json({ to: store.resolve(q.get('project')!, q.get('canvas')!, q.get('to') ?? '') })
+      if (a === 'send') {
+        if (!fs.existsSync(VIEWER)) throw new Oops('The app is not built yet. Run: npm run build')
+        const viewer = fs.readFileSync(VIEWER, 'utf8')
+        const [project, canvas] = [q.get('project')!, q.get('canvas') || undefined]
+        const p = pack(store, project, canvas, { css: FRAME_CSS, js: FRAME_JS })
+        if (q.has('facts')) return json(facts(p, viewer.length))
+        const name = `${canvas ?? project}.html`
+        res.writeHead(200, { 'content-type': 'application/octet-stream', 'cache-control': 'no-store', 'content-disposition': `attachment; filename="canvas.html"; filename*=UTF-8''${encodeURIComponent(name)}` })
+        return res.end(wrap(viewer, p))
+      }
       if (a === 'events') {
         const board = store.get(q.get('project')!, q.get('canvas')!)
         res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store' })
@@ -140,6 +145,7 @@ const server = http.createServer(async (req, res) => {
       return json({ ids: board.apply([await agent.fileOp(board, q.get('name') || 'file', data, { x: n('x'), y: n('y'), w: n('w'), h: n('h'), free: true })], 'user') })
     }
 
+    if (a === 'open') return json(unpack(store, (await body(req, 400e6)).toString()))
     if (a === 'chat-picture') return json({ name: chat.addPicture(store.get(q.get('project')!, q.get('canvas')!), String(req.headers['content-type']), await body(req, 10e6)) })
 
     let d: any
@@ -173,6 +179,7 @@ const server = http.createServer(async (req, res) => {
       return json({ joined: joined(MINE) })
     }
     if (a === 'rename') return store.rename(d.project, d.canvas, d.to), json({ ok: true })
+    if (a === 'order') return store.setOrder(String(d.project), d.order), json({ ok: true })
     if (a === 'restore') return store.restore(String(d.token), d.project, d.canvas), json({ ok: true })
     if (a === 'trash') return json({ token: store.trash(d.project, d.whole ? undefined : d.canvas) })
     const board = store.get(d.project, d.canvas, a === 'create')

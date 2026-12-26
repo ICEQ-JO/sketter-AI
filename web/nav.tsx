@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, Bookmark, ChevronDown, ChevronUp, Map as MapIcon, Search, X } from 'lucide-react'
+import { PACK } from './sent.ts'
 import { nameOf, spotOf, type Area } from '../src/areas.ts'
 import { inside } from '../src/geometry.ts'
 import type { Item } from '../src/types.ts'
@@ -165,7 +166,7 @@ const side = (a: Rect, c: { x: number; y: number }) => {
 }
 
 /** Places just out of sight, pointed at from the edge of the view. */
-export function Edges({ parts, cam, refresh, onGo }: { parts: Area[]; cam: Camera; refresh: React.RefObject<() => void>; onGo: (r: Rect) => void }) {
+export function Edges({ parts, cam, chapters, refresh, onGo }: { parts: Area[]; cam: Camera; chapters: boolean; refresh: React.RefObject<() => void>; onGo: (r: Rect) => void }) {
   const box = useRef<HTMLDivElement>(null)
   const named = useMemo(() => parts.filter((a) => a.name), [parts])
   const place = () => {
@@ -181,7 +182,7 @@ export function Edges({ parts, cam, refresh, onGo }: { parts: Area[]; cam: Camer
       // One per direction is a signpost. More would be a crowd.
       .filter((o, k, all) => all.findIndex((q) => side(q.a, c) === side(o.a, c)) === k)
     const [W, H, inset] = [cam.stage.clientWidth, cam.stage.clientHeight, cam.inset]
-    const taken: Rect[] = []
+    const taken: Rect[] = chapters ? [{ x: W / 2 - 150, y: PACK ? 20 : H - 109, w: 300, h: 43 }] : []
     for (const [n, b] of [...el.children].entries()) if (!out.some((o) => o.n === n)) (b as HTMLElement).style.display = 'none'
     for (const { a, n } of out) {
       const b = el.children[n] as HTMLElement

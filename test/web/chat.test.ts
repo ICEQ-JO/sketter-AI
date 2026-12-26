@@ -187,7 +187,7 @@ describe('the chat', () => {
     await soon(() => assert.deepEqual([texts().includes('alpha'), texts().includes('beta')], [false, true]))
   })
 
-  step('takes a pasted picture to the agent', async () => {
+  const paste = async () => {
     await page.focus('#ask')
     await page.evaluate(async () => {
       const c = document.createElement('canvas')
@@ -199,11 +199,22 @@ describe('the chat', () => {
       document.querySelector('#ask')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
     })
     await page.waitForSelector('.thumbs li:not(.going) img')
+  }
+  step('takes a pasted picture to the agent', async () => {
+    await paste()
     await write('look')
     await says(reply, 'ok: look (1 pictures)')
     // Made smaller on the way, and still there to see.
     await soon(async () => assert.equal(await page.$eval('.msg.user .pics img', (e) => (e as HTMLImageElement).naturalWidth), 1568))
     assert.ok(!saved().items.some((i) => i.type === 'image'), 'the picture also landed on the canvas')
+  })
+
+  step('takes the style of a picture with one press', async () => {
+    await idle()
+    await paste()
+    await page.click('.quick ::-p-text(Use this style)')
+    await soon(async () => assert.match(await page.$eval('.msg.agent:last-of-type, .msg.agent', () => [...document.querySelectorAll('.msg.agent')].at(-1)!.textContent!), /Take the look of this project.*\(1 pictures\)/s))
+    assert.equal(await page.$('.thumbs'), null)
   })
 
   step('works on a phone', async () => {

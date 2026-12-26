@@ -7,7 +7,7 @@ export const picUrl = (w: Where, name: string) => `/pics/${encodeURIComponent(w.
 const LONG = 1568
 const MAX = 10 * 1024 * 1024
 
-async function shrink(f: File): Promise<Blob> {
+export async function shrink(f: File): Promise<Blob> {
   if (f.type === 'image/gif') return f // drawing it again would stop it moving
   const img = await createImageBitmap(f).catch(() => null)
   if (!img) throw new Error('This picture cannot be read.')
@@ -31,6 +31,25 @@ async function shrink(f: File): Promise<Blob> {
   return as('image/jpeg', 0.88)
 }
 
+/** Keeps it with the canvas, for the chat only. Its name there. */
+export const put = (w: Where, body: Blob, moved?: (part: number) => void) => new Promise<string>((ok, no) => {
+  if (body.size > MAX) throw new Error('This picture is over 10 MB.')
+  const x = new XMLHttpRequest()
+  x.open('POST', `/api/chat-picture?${new URLSearchParams(w)}`)
+  x.setRequestHeader('content-type', body.type)
+  x.setRequestHeader('x-skitter', '1')
+  x.upload.onprogress = (e) => e.lengthComputable && moved?.(e.loaded / e.total)
+  x.onload = () => {
+    let j: { name?: string; error?: string } = {}
+    try {
+      j = JSON.parse(x.responseText)
+    } catch {}
+    x.status === 200 && j.name ? ok(j.name) : no(new Error(j.error ?? 'Could not add the picture.'))
+  }
+  x.onerror = () => no(new Error('Cannot reach Skitter.'))
+  x.send(body)
+})
+
 export type Upload = { id: number; key: string; name: string; url: string; done: number; error?: string }
 export const uploads: Upload[] = []
 let n = 0
@@ -47,24 +66,7 @@ export async function addPicture(w: Where, key: string, f: File) {
   uploads.push(u)
   changed()
   try {
-    const body = await shrink(f)
-    if (body.size > MAX) throw new Error('This picture is over 10 MB.')
-    const name = await new Promise<string>((ok, no) => {
-      const x = new XMLHttpRequest()
-      x.open('POST', `/api/chat-picture?${new URLSearchParams(w)}`)
-      x.setRequestHeader('content-type', body.type)
-      x.setRequestHeader('x-skitter', '1')
-      x.upload.onprogress = (e) => e.lengthComputable && ((u.done = e.loaded / e.total), changed())
-      x.onload = () => {
-        let j: { name?: string; error?: string } = {}
-        try {
-          j = JSON.parse(x.responseText)
-        } catch {}
-        x.status === 200 && j.name ? ok(j.name) : no(new Error(j.error ?? 'Could not add the picture.'))
-      }
-      x.onerror = () => no(new Error('Cannot reach Skitter.'))
-      x.send(body)
-    })
+    const name = await put(w, await shrink(f), (part) => ((u.done = part), changed()))
     if (!uploads.includes(u)) return // taken out while it was on its way
     setDraft(key, { pics: [...draftOf(key).pics, name] })
     drop(u)

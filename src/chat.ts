@@ -92,6 +92,7 @@ function words(b: Board, chat: Chat, said: Said, first: boolean) {
   const context = [
     `Canvas: ${b.name}`,
     said.about?.length && `Selected by the user: ${said.about.join(', ')}`,
+    said.pics?.length && `Pictures with this message: ${said.pics.map((p) => `"${p}"`).join(', ')}. When one is there for its style, take its colors, type, spacing, shapes and mood, not its words or subject. They are not on the canvas. To put one there: write with file.`,
     said.pick && `Pointing at: ${said.pick}`,
     chat.fork && 'This conversation is a copy that goes its own way from here. The canvas may have changed since. It is now:',
     first ? `${memory(b)}\n\n${b.outline()}\n\ndesign.css:\n${b.store.design(b.project)}` : chat.fork ? b.outline() : agentOf.run(chat.id, () => b.news()),
@@ -104,7 +105,7 @@ function words(b: Board, chat: Chat, said: Said, first: boolean) {
 }
 
 /** The end of a conversation, short enough to pass on. */
-const recap = (c: Chat) => c.msgs.map((m) => `${m.role === 'user' ? 'User' : 'Agent'}: ${m.text.slice(0, 1500)}`).join('\n').slice(-8000)
+const recap = (c: Chat) => c.msgs.map((m) => `${m.role === 'user' ? 'User' : 'Agent'}: ${m.pics?.length ? `(with pictures ${m.pics.join(', ')}) ` : ''}${m.text.slice(0, 1500)}`).join('\n').slice(-8000)
 
 // ---------- a turn ----------
 

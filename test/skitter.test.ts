@@ -6,14 +6,16 @@ import path from 'node:path'
 import test from 'node:test'
 import { outside } from '../web/cull.ts'
 import { parseHash } from '../web/hash.ts'
-import { diagram, edit, read, write, linkOp } from '../src/agent.ts'
+import { diagram, edit, pictureOf, read, see, write, linkOp } from '../src/agent.ts'
 import { areas, heading, reading } from '../src/areas.ts'
+import { pack, safe, unpack, wrap } from '../src/send.ts'
+import { paces } from '../web/pace.ts'
 import { cast, choices, deck, walk, type Stop } from '../src/deck.ts'
 import { draft, partial } from '../src/draft.ts'
 import { parseDiagram, sizeFor } from '../src/diagram.ts'
 import { idOf, SLUG, slug } from '../src/names.ts'
 import { inside, route, wide } from '../src/geometry.ts'
-import type { Item, Op } from '../src/types.ts'
+import type { Item, ItemType, Op } from '../src/types.ts'
 import { article, fetchPublic, recognise } from '../src/links.ts'
 import { arriving, carried, clean, fill, targets, tellValues } from '../src/live.ts'
 import { agentOf, arrowName, Oops, replaceText, Store } from '../src/store.ts'
@@ -716,6 +718,140 @@ test('an agent sets what is in the talk, and in which order', async () => {
   assert.deepEqual(now(), ['a', 'b', 'c'])
 })
 
+test('a picture given in the chat reaches the agent, and only as a picture', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-'))
+  const b = new Store(dir).get('p', 'c', true)
+  const kept = path.join(b.dir, '.chat')
+  fs.mkdirSync(kept, { recursive: true })
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+  fs.writeFileSync(path.join(kept, 'poster.png'), png)
+  fs.writeFileSync(path.join(kept, 'lie.png'), 'just words')
+  const seen = await see(b, ['poster.png'], '')
+  assert.deepEqual('pictures' in seen && seen.pictures, [{ data: png.toString('base64'), mime: 'image/png' }])
+  for (const no of ['lie.png', '../.chat/poster.png', 'none.png']) assert.equal(pictureOf(b, no), null, no)
+  await write(b, [{ id: 'logo', file: 'poster.png', size: [100, 100] }], undefined, false)
+  assert.deepEqual(fs.readFileSync(path.join(b.store.assets('p'), b.snap.doc.items[0].src!)), png)
+  await assert.rejects(write(b, [{ file: 'lie.png' }], undefined, false), /only be added by the user/)
+})
+
+test('a project can be sent as one file, and opened again as a copy', () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const [a, b] = [store.get('book', 'one', true), store.get('book', 'two', true)]
+  a.apply([
+    { op: 'add', item: { type: 'section', id: 'part', title: 'Part', x: 0, y: 0, w: 900, h: 600 } }, { op: 'add', item: { type: 'html', id: 'page', x: 50, y: 50, w: 300, h: 200 }, html: '<p></script><b>Hi</b></p>' },
+    { op: 'add', item: { type: 'note', id: 'say', text: 'See [[two]]', x: 500, y: 50 } }, { op: 'add', item: { type: 'mark', id: 'mark-1', text: 'secret', x: 0, y: 0 } }, { op: 'arrow', arrow: { from: 'page', to: 'say', label: 'so' } },
+  ], 'user')
+  fs.mkdirSync(store.assets('book'), { recursive: true })
+  fs.writeFileSync(path.join(store.assets('book'), 'pic.png'), 'picture')
+  b.apply([{ op: 'add', item: { type: 'image', id: 'pic', src: 'pic.png', x: 0, y: 0, w: 100, h: 100 } }], 'user')
+  store.setNotes('book', 'private words')
+  store.setOrder('book', ['two', 'one'])
+  const text = wrap('<body><script type="application/json" id="skitter-pack"></script></body>', pack(store, 'book', undefined, { css: '', js: '' }))
+  assert.doesNotMatch(text, /secret|private words/)
+  const got = unpack(store, text)
+  assert.deepEqual(got, { project: 'book-2', canvas: 'two' })
+  assert.deepEqual(store.tree().find((t) => t.project === 'book-2')!.canvases.map((c) => c.name), ['two', 'one'])
+  const one = store.get('book-2', 'one').snap
+  assert.deepEqual(one.doc.items.map((i) => i.id), ['part', 'page', 'say'])
+  assert.equal(one.html.page, a.snap.html.page)
+  assert.equal(one.doc.arrows[0].label, 'so')
+  assert.equal(fs.readFileSync(path.join(store.assets('book-2'), store.get('book-2', 'two').snap.doc.items[0].src!), 'utf8'), 'picture')
+  assert.throws(() => unpack(store, '<p>Some other page</p>'), /not a canvas sent/)
+  store.rename('book', 'one', 'first')
+  assert.deepEqual(store.order('book'), ['two', 'first'])
+})
+
+const asSent = (p: object) => wrap('<script type="application/json" id="skitter-pack"></script>', { skitter: 1, project: 'gift', design: '', files: {}, ...p } as never)
+const words = (id: string, text = id): Item => ({ id, type: 'note', title: '', text, x: 0, y: 0, w: 100, h: 100 })
+
+test('an opened copy keeps its own links, ids and frames, and has nothing to undo', () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const one = store.get('book', 'one', true)
+  const long = 'A title so long that its number does not fit in the id'
+  one.apply([{ op: 'add', item: { type: 'note', id: long, text: 'first' } }, { op: 'add', item: { type: 'html', id: long }, html: '<input name="q">' }, { op: 'add', item: { type: 'note', id: 'say', text: 'See [[two]] and [[book/two]]' } }], 'user')
+  const [first, frame] = one.snap.doc.items.map((i) => i.id)
+  one.apply([{ op: 'arrow', arrow: { from: frame, to: 'say' } }, { op: 'del', ids: [first] }], 'user')
+  one.hearLive({ [frame]: { set: { q: 'x' }, kept: {}, out: {} } }, 'page')
+  store.get('book', 'two', true).apply([{ op: 'add', item: words('b') }], 'user')
+  const got = unpack(store, wrap('<script type="application/json" id="skitter-pack"></script>', pack(store, 'book', undefined, { css: '', js: '' })))
+  const copy = store.get(got.project, 'one')
+  const { items, arrows } = copy.snap.doc
+  const at = items.find((i) => i.type === 'html')!.id
+  assert.equal(copy.snap.html[at], '<input name="q">')
+  assert.equal(copy.lives[at].set.q, 'x')
+  assert.equal(arrows[0].from, at)
+  assert.deepEqual(Object.values(store.leads(got.project, 'one')).map((r) => r!.project), ['book-2', 'book-2'])
+  assert.equal(copy.state().canUndo, false)
+})
+
+test('a damaged file leaves nothing behind, and a name that is in use is left alone', () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const good = { name: 'main', items: [words('a')], arrows: [], html: {} }
+  for (const bad of [{ sheets: [good], files: { a: null } }, { sheets: [good, { name: 'x', items: 3 }] }, { sheets: [null] }]) assert.throws(() => unpack(store, asSent(bad)), /damaged/)
+  assert.deepEqual(fs.readdirSync(store.dir), [])
+  fs.writeFileSync(path.join(store.dir, 'gift'), 'mine')
+  assert.equal(unpack(store, asSent({ sheets: [good] })).project, 'gift-2')
+  assert.equal(fs.readFileSync(path.join(store.dir, 'gift'), 'utf8'), 'mine')
+  // Windows cannot make a folder or a file called con.
+  assert.deepEqual(unpack(store, asSent({ project: 'CON', sheets: [{ ...good, name: 'nul' }] })), { project: 'con-1', canvas: 'nul-1' })
+})
+
+test('what was typed in a frame that is gone is not sent', () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const b = store.get('p', 'c', true)
+  b.apply([{ op: 'add', item: { type: 'html', id: 'form' }, html: '<input name="q">' }, { op: 'add', item: words('a') }], 'user')
+  b.hearLive({ form: { set: { q: 'my salary' }, kept: {}, out: {} } }, 'page')
+  const sent = () => JSON.stringify(pack(store, 'p', 'c', { css: '', js: '' }))
+  assert.match(sent(), /my salary/)
+  b.apply([{ op: 'del', ids: ['form'] }], 'user')
+  assert.doesNotMatch(sent(), /my salary/)
+})
+
+test('a sent file cannot bring an address that reaches into the app', () => {
+  const item = (type: ItemType, src: string) => safe({ id: 'a', type, title: '', x: 0, y: 0, w: 9, h: 9, src }, new Map([['mine.png', 'kept.png']]))
+  for (const src of ['javascript:alert(1)', 'data:text/html,x', 'http://localhost:4747/', 'http://127.0.0.1/', 'http://[::1]/', 'http://router/', 'http://router./', 'http://app.localhost:4747/', 'http://localhost./', 'file:///etc/passwd', 'other.png']) assert.equal(item('embed', src), null, src)
+  assert.equal(item('youtube', 'https://evil.example/embed/x'), null)
+  assert.equal(item('embed', 'mine.png'), null)
+  assert.equal(item('image', 'mine.png')?.src, 'kept.png')
+  assert.equal(item('web', 'https://example.com/')?.src, 'https://example.com/')
+})
+
+test('a sent file brings only things the page can show', () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  const odd = { pts: 'zz', color: 'ink);x:url(http://127.0.0.1/)', shape: 'zz', weight: 9, size: {}, w: 1e300, group: {}, more: 1, title: 'Odd' }
+  const items = [{ ...words('a'), ...odd }, { ...words('tube'), type: 'youtube' }, { ...words('site'), type: 'web', src: 'https://example.com/', meta: { title: { a: 1 }, site: 'Example' } }, { type: 'zz', id: 'b' }, null]
+  const arrows = [{ id: 'l', from: 'a', to: 'site', label: {}, line: 'zz' }, { id: 'm', from: null, to: 'a' }, { id: 'n', from: { x: 'z', y: 0 }, to: 'a' }, { id: 'o', from: 'a', to: 'a' }]
+  const { doc } = store.get(...(Object.values(unpack(store, asSent({ sheets: [{ name: 'main', items, arrows, html: {} }] }))) as [string, string])).snap
+  assert.deepEqual(doc.items, [{ ...words('a'), title: 'Odd', w: 260 }, { ...words('site'), type: 'web', src: 'https://example.com/', meta: { site: 'Example' } }])
+  assert.deepEqual(doc.arrows, [{ id: 'l', from: 'a', to: 'site' }])
+})
+
+test('what does not fit in one file is said before anything is read', () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  store.get('p', 'c', true).apply([{ op: 'add', item: { ...words('film'), type: 'video', src: 'film.mp4' } }], 'user')
+  fs.mkdirSync(store.assets('p'))
+  fs.closeSync(fs.openSync(path.join(store.assets('p'), 'film.mp4'), 'w'))
+  fs.truncateSync(path.join(store.assets('p'), 'film.mp4'), 600e6)
+  assert.throws(() => pack(store, 'p', 'c', { css: '', js: '' }), /too big for one file.*film\.mp4, 600 MB/)
+  assert.throws(() => unpack(store, asSent({ sheets: Array(501).fill({ name: 'x', items: [], arrows: [] }) })), /too much for one file/)
+})
+
+test('the colors of a project cannot make the first page ask for something', () => {
+  const store = new Store(fs.mkdtempSync(path.join(os.tmpdir(), 'skitter-test-')))
+  store.get('p', 'c', true).apply([{ op: 'design', css: ':root { --bg: url(http://127.0.0.1/x); --fg: light-dark(#111, oklch(0.9 0 0)); --accent: \\75rl(http://127.0.0.1/x); }' }], 'user')
+  assert.deepEqual(store.tree()[0].look, { bg: '', fg: 'light-dark(#111, oklch(0.9 0 0))', accent: '' })
+})
+
+test('frames draw as often as they can be seen', () => {
+  const view = { x: 0, y: 0, w: 1600, h: 900, k: 1 }
+  const box = (x: number, w: number) => ({ x, y: 0, w, h: w / 2 })
+  const rate = (list: ReturnType<typeof box>[], views = [view], use: (n: number) => 'full' | 'some' | null = () => null) => paces(list, views, use)
+  assert.deepEqual(rate([box(0, 800), box(0, 300), box(0, 100), box(0, 20), box(5000, 800)]), [null, 12, 6, 0, 0])
+  assert.deepEqual(rate([900, 800, 700, 600, 500].map((w) => box(0, w))), [null, null, null, null, 12]) // only the biggest at full speed
+  assert.deepEqual(rate([box(5000, 800)], [view, { ...view, x: 4800 }]), [null]) // awake before the camera arrives
+  assert.deepEqual(rate([box(0, 20), box(0, 20)], [view], (n) => (n ? 'some' : 'full')), [null, 6]) // in use, and used before
+})
+
 test('reading goes down a column that stands beside something tall, and across a grid', () => {
   const r = (id: string, x: number, y: number, w = 100, h = 100) => ({ id, x, y, w, h })
   const order = (...l: ReturnType<typeof r>[]) => reading(l).map((i) => i.id).join('')
@@ -1043,4 +1179,27 @@ test('long project notes are kept whole', () => {
   s.get('p', 'c', true)
   s.setNotes('p', 'line\n'.repeat(3000))
   assert.equal(s.notes('p').length, 14999)
+})
+
+test('an agent can place a diagram, move a section with what is in it, and draw a way back', async () => {
+  const b = board()
+  await diagram(b, 'group Shop {\n  Till | Takes money\n  Shelf | Holds things\n}', { x: 3000, y: 500 })
+  const at = (id: string) => b.need(b.snap.doc, id)
+  assert.ok(at('shop').x >= 3000 && at('shop').y >= 500)
+  const [x, y] = [at('till').x, at('till').y]
+  await edit(b, [{ id: 'shop', x: at('shop').x + 100, y: at('shop').y - 50 }])
+  assert.deepEqual([at('till').x, at('till').y], [x + 100, y - 50])
+  await edit(b, [{ id: 'shop', x: at('shop').x - 40, w: at('shop').w + 40 }])
+  assert.equal(at('till').x, x + 100, 'a new size only moves the edges')
+
+  await diagram(b, 'direction right\nrepo > remote: git push\nremote > repo: git fetch')
+  const [there, back] = b.snap.doc.arrows.slice(-2).map((a) => route(a, (id) => b.snap.doc.items.find((i) => i.id === id))!.mid)
+  assert.ok(Math.hypot(there.x - back.x, there.y - back.y) > 40, 'the two arrows are apart')
+})
+
+test('an agent is not told again about a problem it has fixed', async () => {
+  const b = board()
+  await write(b, [{ id: 'tall', html: '<p>hi', size: [300, 200] }], undefined, false)
+  b.problems.set('tall', 'frame says: content is 68px taller than the 300x200 frame')
+  assert.doesNotMatch(await edit(b, [{ id: 'tall', h: 300 }]), /68px/)
 })
