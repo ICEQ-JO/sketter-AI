@@ -2,7 +2,7 @@
 
 What people will notice in each version. The newest is first.
 
-## Next
+## 0.8.0, 26 December 2026
 
 - Send a canvas, or a whole project, as one file. Whoever gets it opens it in any browser: they can look around, use the frames and present it, with nothing to install. Your chats, notes and marks stay with you.
 - Drop a file like that on the first page of Skitter, or press Open a file, to get your own copy to change. Up to 280 MB of pictures, videos and documents fit in one.

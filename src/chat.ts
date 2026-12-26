@@ -477,6 +477,9 @@ function gathered(b: Board, id: string, port: number) {
   const ways = waysOf(b, id)
   if (!chat?.busy || !msg || turns.has(id) || ways.some((w) => w.busy)) return
   row(b, ways.map((w) => ({ id: w.id, ids: new Set(msg.ways!.find((x) => x.chat === w.id)?.ids) })))
+  // They cannot see each other, so two may pick the same name.
+  const names = msg.ways!.map((x) => x.name)
+  msg.ways!.forEach((x, n) => { if (names.indexOf(x.name) !== n && x.name) x.name += ` (${names.slice(0, n + 1).filter((m) => m === x.name).length})` })
   const replies = ways.map((w) => w.msgs.at(-1)!)
   chat.busy = false
   chat.at = Date.now()

@@ -207,6 +207,7 @@ test('several ways are one reply, and the one that is kept goes on', async () =>
   assert.equal(boxes(b).length, 4)
   assert.equal(b.state().chats.length, 1)
   // They stand in a row, below what was there.
+  assert.equal(new Set(msg().ways!.map((w) => w.name)).size, 3, JSON.stringify(msg().ways))
   const at = msg().ways!.map((w) => b.snap.doc.items.find((i) => w.ids.includes(i.id))!)
   assert.ok(at[0].x < at[1].x && at[1].x < at[2].x && at.every((i) => i.y === at[0].y && i.y > 200))
   const agent = (who: string, ops: Parameters<Board['apply']>[0]) => agentOf.run(who, () => b.apply(ops, 'agent'))
